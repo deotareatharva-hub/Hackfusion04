@@ -1,0 +1,46 @@
+
+from sqlalchemy import (
+    Column, Integer, String, Text, Boolean,
+    DateTime, ForeignKey
+)
+from sqlalchemy.sql import func
+
+from app.database import Base
+
+
+class Grievance(Base):
+    __tablename__ = "grievances"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    citizen_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=False)
+
+    category_code = Column(String(20), nullable=True)
+    location = Column(String(255), nullable=True)
+
+    status = Column(String(30), default="submitted")
+    priority = Column(String(20), default="medium")
+
+    is_sensitive = Column(Boolean, default=False)
+
+    department_id = Column(
+        Integer,
+        ForeignKey("departments.id"),
+        nullable=True
+    )
+
+    assigned_officer_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=True
+    )
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now()
+    )
