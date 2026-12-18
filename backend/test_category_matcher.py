@@ -7,9 +7,10 @@ test_cases = [
         "title": "Damaged road"
     },
     {
-        "ai_category": "Water Supply",
-        "title": "Water leakage"
-    },
+    "ai_category": "Water Supply and Sanitation",
+    "title": "Water leakage from pipeline",
+    "description": "There is continuous leakage from the main water supply pipeline near our residential area, causing water wastage."
+},
     {
         "ai_category": "Unknown Category",
         "title": "Unknown issue"

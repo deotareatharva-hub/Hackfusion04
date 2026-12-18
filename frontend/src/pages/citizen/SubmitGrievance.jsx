@@ -62,57 +62,86 @@ function SubmitGrievance() {
 
     const [formData, setFormData] = useState(EMPTY_FORM);
 
-    const [categories, setCategories] = useState([]);
     const [selectedCategory, setSelectedCategory] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
     const [submitted, setSubmitted] = useState(null);
+    const [aiAnalysis, setAiAnalysis] = useState(null);
+    const [analyzing, setAnalyzing] = useState(false);
 
-    useEffect(() => {
-        const fetchCategories = async () => {
-            try {
-                const response = await api.get("/api/categories/");
-                setCategories(response.data);
-            } catch (err) {
-                console.error("Category loading error:", err);
-                setError("Unable to load categories. Please refresh.");
-            }
-        };
-
-        fetchCategories();
-    }, []);
 
     const handleChange = (e) => {
-        setFormData({
-            ...formData,
-            [e.target.name]: e.target.value,
-        });
+        const { name, value } = e.target;
+
+        setFormData((prev) => ({
+            ...prev,
+            [name]: value,
+            ...(["title", "description", "location"].includes(name)
+                ? { category_code: "" }
+                : {}),
+        }));
+
+        if (["title", "description", "location"].includes(name)) {
+            setAiAnalysis(null);
+            setSelectedCategory(null);
+        }
     };
 
-    const handleCategoryChange = async (e) => {
-        const categoryCode = e.target.value;
-
-        setFormData({
-            ...formData,
-            category_code: categoryCode,
-        });
-
-        if (!categoryCode) {
-            setSelectedCategory(null);
+    const handleAnalyze = async () => {
+        if (!formData.title.trim() || !formData.description.trim()) {
+            setError("Please enter the complaint title and description first.");
             return;
         }
 
+        setAnalyzing(true);
+        setError("");
+        setAiAnalysis(null);
+        setSelectedCategory(null);
+
         try {
-            const response = await api.get(`/api/categories/${categoryCode}`);
-            setSelectedCategory(response.data);
+            const response = await api.post("/api/grievances/analyze", {
+                title: formData.title,
+                description: formData.description,
+                location: formData.location,
+            });
+
+            const result = response.data;
+            setAiAnalysis(result);
+
+            if (result.category_match_status !== "matched" || !result.category_code) {
+                setFormData((prev) => ({ ...prev, category_code: "" }));
+                setError("AI could not confidently identify an official category. Human review is required.");
+                return;
+            }
+
+            setFormData((prev) => ({
+                ...prev,
+                category_code: result.category_code,
+            }));
+
+            const categoryResponse = await api.get(
+                `/api/categories/${result.category_code}`
+            );
+
+            setSelectedCategory(categoryResponse.data);
+
         } catch (err) {
-            console.error("Failed to fetch category details:", err);
-            setSelectedCategory(null);
+            console.error("AI analysis error:", err);
+            setError(
+                err.response?.data?.detail ||
+                "Unable to analyze the grievance. Please try again."
+            );
+        } finally {
+            setAnalyzing(false);
         }
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (!aiAnalysis || !formData.category_code) {
+            setError("Please analyze your grievance with AI before submitting.");
+            return;
+        }
 
         setLoading(true);
         setError("");
@@ -255,44 +284,77 @@ function SubmitGrievance() {
                     />
                 </div>
 
-                {/* Category */}
-                <div>
-                    <label className="mb-2 block text-sm font-medium">
-                        Grievance Category *
-                    </label>
+                {/* AI Category Detection */}
+                <div className="space-y-4">
+                    <div>
+                        <h3 className="mb-2 text-sm font-semibold text-slate-800">
+                            Grievance Category
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                            Our AI will automatically identify the appropriate department and category.
+                        </p>
+                    </div>
 
-                    <select
-                        name="category_code"
-                        value={formData.category_code}
-                        onChange={handleCategoryChange}
-                        required
-                        className="w-full rounded-xl border border-beige bg-white px-4 py-3 text-sm outline-none focus:border-sage focus:ring-2 focus:ring-sage/20"
+                    <button
+                        type="button"
+                        onClick={handleAnalyze}
+                        disabled={analyzing || !formData.title.trim() || !formData.description.trim()}
+                        className="flex items-center gap-2 rounded-xl bg-sage px-5 py-3 text-sm font-semibold text-white transition hover:bg-sage/90 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                        <option value="">Select a category</option>
+                        {analyzing ? (
+                            <>
+                                <LoaderCircle size={18} className="animate-spin" />
+                                Analyzing grievance...
+                            </>
+                        ) : (
+                            <>
+                                <FileText size={18} />
+                                Detect Category with AI
+                            </>
+                        )}
+                    </button>
 
-                        {categories.map((category) => (
-                            <option
-                                key={category.category_code}
-                                value={category.category_code}
-                            >
-                                {category.category} - {category.subcategory}
-                            </option>
-                        ))}
-                    </select>
+                    {aiAnalysis?.category_match_status === "matched" && selectedCategory && (
+                        <div className="rounded-xl border border-green-200 bg-green-50 p-4">
+                            <div className="flex items-center gap-2 text-green-700">
+                                <CheckCircle2 size={20} />
+                                <span className="font-semibold">AI Category Identified</span>
+                            </div>
+
+                            <p className="mt-3 text-sm font-semibold text-slate-800">
+                                {selectedCategory.category} - {selectedCategory.subcategory}
+                            </p>
+
+                            <p className="mt-1 text-xs text-slate-600">
+                                Category Code: {selectedCategory.category_code}
+                            </p>
+
+                            <p className="mt-1 text-xs text-slate-600">
+                                AI Confidence: {(aiAnalysis.confidence * 100).toFixed(1)}%
+                            </p>
+
+                            <p className="mt-1 text-xs text-slate-600">
+                                Matching Score: {aiAnalysis.category_match_details?.match_score}%
+                            </p>
+                        </div>
+                    )}
+
+                    {aiAnalysis?.requires_human_review && (
+                        <Notice tone="warn" title="Human review required">
+                            AI could not safely verify the category. Your grievance needs human review.
+                        </Notice>
+                    )}
 
                     {selectedCategory?.sensitive && (
-                        <Notice tone="warn" title="Sensitive category" className="mt-4">
-                            <span className="inline-flex items-center gap-1.5">
-                                <ShieldAlert size={14} />
-                                This grievance will be handled as a sensitive case
-                                {selectedCategory.identity_hiding && " and your identity will be hidden from officers"}.
-                            </span>
+                        <Notice tone="warn" title="Sensitive category">
+                            This grievance will be handled as a sensitive case
+                            {selectedCategory.identity_hiding &&
+                                " and your identity will be hidden from officers"}.
                         </Notice>
                     )}
 
                     {selectedCategory && <PolicyInfo category={selectedCategory} />}
                 </div>
-
                 {/* Location */}
                 <div>
                     <label className="mb-2 flex items-center gap-2 text-sm font-medium">

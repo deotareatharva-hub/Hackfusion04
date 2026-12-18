@@ -55,6 +55,12 @@ def intake_agent(state: GrievanceState) -> GrievanceState:
         )
        
 
+        print("\n========== GEMINI RAW RESPONSE ==========")
+        print(repr(response.text))
+
+        if not response.text:
+         raise ValueError("Gemini returned an empty response")
+
         result = json.loads(response.text)
        
         

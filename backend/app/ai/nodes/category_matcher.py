@@ -64,10 +64,10 @@ def category_matcher(state: GrievanceState) -> GrievanceState:
 
             # Weighted score: actual grievance details matter most.
             final_score = (
-                category_score * 0.25
-                + subcategory_score * 0.15
-                + context_score * 0.60
-            )
+                category_score * 0.15 +
+                subcategory_score * 0.10 +
+                 context_score * 0.75
+)
 
             candidates.append({
                 "category_code": category.category_code,
