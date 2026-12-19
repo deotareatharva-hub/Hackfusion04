@@ -4,3 +4,6 @@ sqlalchemy
 psycopg[binary]
 python-dotenv
 pandas
+google-genai
+rapidfuzz
+alembic
