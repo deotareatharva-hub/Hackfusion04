@@ -7,3 +7,5 @@ pandas
 google-genai
 rapidfuzz
 alembic
+google-auth
+PyJWT[crypto]
