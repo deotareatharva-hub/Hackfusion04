@@ -8,3 +8,6 @@ pandas
 google-genai
 rapidfuzz
 alembic
+python-dotenv
+google-auth
+PyJWT[crypto]
