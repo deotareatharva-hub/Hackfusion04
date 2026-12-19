@@ -26,6 +26,9 @@ class Grievance(Base):
 
     is_sensitive = Column(Boolean, default=False)
 
+    requires_human_review = Column(Boolean, default=False, nullable=False)
+    identity_hiding = Column(Boolean, default=False, nullable=False)
+
     department_id = Column(
         Integer,
         ForeignKey("departments.id"),

@@ -24,3 +24,5 @@ class GrievanceResponse(BaseModel):
     status: str
     priority: str
     is_sensitive: bool
+    requires_human_review: bool
+    identity_hiding: bool
