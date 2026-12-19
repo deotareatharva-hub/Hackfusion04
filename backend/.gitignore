@@ -1,6 +1,7 @@
-# Environment variables
+# Environment variables (keep the example template tracked)
 .env
 .env.*
+!.env.example
 
 # Python virtual environments
 .venv/
@@ -8,7 +9,7 @@ venv/
 
 # Python cache
 __pycache__/
-*.pyc
+*.py[cod]
 
 # IDE
 .vscode/
