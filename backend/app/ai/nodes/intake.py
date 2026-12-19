@@ -1,21 +1,18 @@
-
 import json
-from google import genai
-from app.ai.state import GrievanceState
-from dotenv import load_dotenv
 import os
+
+from dotenv import load_dotenv
+from google import genai
+
+from app.ai.state import GrievanceState
 
 load_dotenv()
 
-client = genai.Client(
-    api_key=os.getenv("GEMINI_API_KEY")
-)
 
 def intake_agent(state: GrievanceState) -> GrievanceState:
     """
     Extract structured information from a citizen's grievance.
     """
-
     title = state.get("title", "")
     description = state.get("description", "")
     location = state.get("location", "")
@@ -49,29 +46,28 @@ def intake_agent(state: GrievanceState) -> GrievanceState:
     """
 
     try:
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=prompt
-        )
-       
+        api_key = os.getenv("GEMINI_API_KEY")
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is not configured.")
 
-        print("\n========== GEMINI RAW RESPONSE ==========")
-        print(repr(response.text))
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+            contents=prompt,
+        )
 
         if not response.text:
-         raise ValueError("Gemini returned an empty response")
+            raise ValueError("Gemini returned an empty response.")
 
         result = json.loads(response.text)
-       
-        
         state["ai_category"] = result.get("category", "")
         state["confidence"] = float(result.get("confidence", 0))
         state["extracted_fields"] = result.get("extracted_fields", {})
         state["missing_fields"] = result.get("missing_fields", [])
 
-    except Exception as e:
+    except Exception as exc:
         state.setdefault("errors", []).append(
-            f"Intake Agent error: {str(e)}"
+            f"Intake Agent error: {str(exc)}"
         )
 
     return state
