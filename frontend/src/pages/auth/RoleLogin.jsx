@@ -10,9 +10,9 @@ import { ROLE_HOME } from "../../config/constants";
 
 const CONFIG = {
   citizen: { title: "Citizen Login", subtitle: "Sign in to submit and track your grievances.", description: "Use your verified Google account to continue." },
-  admin: { title: "System Admin Login", subtitle: "Authorized platform administration access.", description: "Use your administrator credentials and authenticator." },
-  "department-admin": { title: "Department Admin Login", subtitle: "Access your assigned department workspace.", description: "Use the official credentials provided by your System Admin." },
-  officer: { title: "Officer Login", subtitle: "Access grievances assigned to you.", description: "Use the official credentials provided by your department." },
+  admin: { title: "System Admin Login", subtitle: "Authorized platform administration access.", description: "Use your administrator email and password." },
+  "department-admin": { title: "Department Admin Login", subtitle: "Access your assigned department workspace.", description: "Use the official credentials provided by your System Admin and authenticator." },
+  officer: { title: "Officer Login", subtitle: "Access grievances assigned to you.", description: "Use the official credentials provided by your department and authenticator." },
 };
 const ROLE_VALUE = { citizen: "citizen", admin: "system_admin", "department-admin": "department_admin", officer: "officer" };
 
@@ -62,6 +62,11 @@ function RoleLogin() {
     setLoading(true);
     try {
       const result = await staffLogin({ email, password, expectedRole });
+      if (result.account) {
+        if (result.account.role !== expectedRole) throw new Error("This account does not have access to the selected login.");
+        navigate(ROLE_HOME[result.account.role] || "/login", { replace: true });
+        return;
+      }
       if (result.mfa_required) {
         setMfaToken(result.mfa_token);
         setStage("verify");
@@ -142,7 +147,7 @@ function RoleLogin() {
           <form onSubmit={handleStaffLogin} className="space-y-4">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
               <p className="text-sm text-slate-600">{config.description}</p>
-              <p className="mt-2 text-xs leading-5 text-slate-500">Two-factor authentication is required for all official accounts.</p>
+              {routeRole !== "admin" && <p className="mt-2 text-xs leading-5 text-slate-500">Two-factor authentication is required for this official account.</p>}
             </div>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-slate-700">Official email address</label>
