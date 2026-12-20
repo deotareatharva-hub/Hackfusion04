@@ -19,6 +19,9 @@ from app.models.role_profiles import (
 )
 from app.models.user import User
 from app.models.user_security import MFARecoveryCode, StaffInvitation, UserMFA
+from app.models.grievance import Grievance
+from app.models.grievance_category import GrievanceCategory
+from app.models.workflow import Notification
 
 
 router = APIRouter(prefix="/api/admin", tags=["System Administration"])
@@ -280,3 +283,114 @@ def invite_staff_user(
             "is_active": user.is_active,
         },
     }
+
+
+
+class GrievanceReviewRequest(BaseModel):
+    action: str
+    category_code: str | None = None
+    priority: str | None = None
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@router.get("/grievances/review-queue")
+def list_grievance_review_queue(
+    db: Session = Depends(get_db),
+    system_admin: User = Depends(require_system_admin),
+):
+    """List cases held for System Admin review, including agent evidence."""
+    grievances = db.query(Grievance).filter(
+        Grievance.status == "pending_review"
+    ).order_by(Grievance.created_at.asc()).all()
+    return [
+        {
+            "id": item.id,
+            "citizen_id": item.citizen_id,
+            "title": item.title,
+            "description": item.description,
+            "location": item.location,
+            "category_code": item.category_code,
+            "priority": item.priority,
+            "is_sensitive": item.is_sensitive,
+            "identity_hiding": item.identity_hiding,
+            "ai_review_data": item.ai_review_data or {},
+            "created_at": item.created_at,
+        }
+        for item in grievances
+    ]
+
+
+@router.post("/grievances/{grievance_id}/review")
+def review_grievance(
+    grievance_id: int,
+    payload: GrievanceReviewRequest,
+    db: Session = Depends(get_db),
+    system_admin: User = Depends(require_system_admin),
+):
+    """Approve and route, or reject, a grievance held for human review."""
+    action = payload.action.strip().lower()
+    if action not in {"approve", "reject"}:
+        raise HTTPException(status_code=422, detail="Action must be approve or reject.")
+
+    grievance = db.query(Grievance).filter(
+        Grievance.id == grievance_id,
+        Grievance.status == "pending_review",
+    ).first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="Pending review grievance not found.")
+
+    try:
+        if action == "approve":
+            if not payload.category_code:
+                raise HTTPException(status_code=422, detail="Select an official category before approval.")
+            category = db.query(GrievanceCategory).filter(
+                GrievanceCategory.category_code == payload.category_code.strip().upper()
+            ).first()
+            if not category:
+                raise HTTPException(status_code=422, detail="The selected category is not in the official category master.")
+
+            grievance.category_code = category.category_code
+            grievance.department_id = category.responsible_department_id
+            grievance.priority = payload.priority or category.default_priority
+            if grievance.priority not in {"low", "medium", "high", "urgent"}:
+                raise HTTPException(status_code=422, detail="Priority must be low, medium, high, or urgent.")
+            grievance.status = "submitted"
+            grievance.requires_human_review = False
+            grievance.is_sensitive = bool(grievance.is_sensitive or category.sensitive)
+            grievance.identity_hiding = bool(grievance.identity_hiding or category.identity_hiding)
+
+            admins = db.query(DepartmentAdmin.user_id).filter(
+                DepartmentAdmin.department_id == category.responsible_department_id
+            ).all()
+            for (admin_user_id,) in admins:
+                db.add(Notification(
+                    user_id=admin_user_id,
+                    grievance_id=grievance.id,
+                    type="assignment",
+                    title="Reviewed grievance routed to your department",
+                    message=f"System Admin approved grievance #{grievance.id} and sent it to your department queue.",
+                ))
+        else:
+            if not payload.note or not payload.note.strip():
+                raise HTTPException(status_code=422, detail="A rejection reason is required.")
+            grievance.status = "rejected"
+            grievance.review_note = payload.note.strip()
+
+        grievance.reviewed_by_user_id = system_admin.id
+        grievance.reviewed_at = datetime.now(timezone.utc)
+        if action == "approve":
+            grievance.review_note = (payload.note or "").strip() or None
+        db.commit()
+        db.refresh(grievance)
+        return {
+            "message": "Grievance approved and routed." if action == "approve" else "Grievance rejected.",
+            "grievance_id": grievance.id,
+            "status": grievance.status,
+            "department_id": grievance.department_id,
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Unable to complete grievance review.")
