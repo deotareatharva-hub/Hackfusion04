@@ -36,9 +36,10 @@ function DepartmentAdminDashboard() {
             setCategories(categoryRows);
             setSelectedOfficer((current) => {
                 const next = { ...current };
-                for (const officer of officerResponse.data) {
-                    if (!next[officer.user_id] && officer.eligible_for_assignment) {
-                        next[officer.user_id] = String(officer.user_id);
+                const firstAvailable = officerResponse.data.find((officer) => officer.eligible_for_assignment);
+                for (const grievance of grievanceResponse.data) {
+                    if (!next[grievance.id] && firstAvailable) {
+                        next[grievance.id] = String(firstAvailable.user_id);
                     }
                 }
                 return next;
