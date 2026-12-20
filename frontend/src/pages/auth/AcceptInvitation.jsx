@@ -7,12 +7,6 @@ import PasswordInput from "../../components/common/PasswordInput";
 import { useAuth } from "../../context/AuthContext";
 import { ROLE_HOME } from "../../config/constants";
 
-const ROLE_LABEL = {
-    system_admin: "System Admin",
-    department_admin: "Department Admin",
-    officer: "Officer",
-};
-
 function AcceptInvitation() {
     // The invitation token is carried in the URL fragment so it is not sent
     // to the frontend server, backend server, or Referer headers.
@@ -53,7 +47,6 @@ function AcceptInvitation() {
     const [secret, setSecret] = useState("");
     const [qrCode, setQrCode] = useState("");
     const [code, setCode] = useState("");
-    const [recoveryCodes, setRecoveryCodes] = useState([]);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
 
@@ -71,7 +64,7 @@ function AcceptInvitation() {
         }
 
         setLoading(true);
-        let roleForRecovery = "";
+        let roleForSetup = "";
         try {
             const activation = await activateStaffAccount({
                 invitationToken,
@@ -80,7 +73,7 @@ function AcceptInvitation() {
             });
 
             const role = activation.role;
-            roleForRecovery = role;
+            roleForSetup = role;
             if (!activation.mfa_setup_token || !ROLE_HOME[role]) {
                 throw new Error("The server returned an incomplete staff activation response.");
             }
@@ -101,8 +94,8 @@ function AcceptInvitation() {
                 "Unable to activate this account."
             );
             // The invitation may already have been accepted if MFA setup failed.
-            if (roleForRecovery) {
-                setActivatedRole(roleForRecovery);
+            if (roleForSetup) {
+                setActivatedRole(roleForSetup);
                 setStage("setup_failed");
             }
         } finally {
@@ -115,12 +108,11 @@ function AcceptInvitation() {
         setError("");
         setLoading(true);
         try {
-            const result = await confirmStaffMfa(setupToken, code.trim());
-            if (result.account.role !== activatedRole) {
+            const account = await confirmStaffMfa(setupToken, code.trim());
+            if (account.role !== activatedRole) {
                 throw new Error("The activated account role did not match the invitation.");
             }
-            setRecoveryCodes(result.recoveryCodes);
-            setStage("recovery");
+            navigate(ROLE_HOME[account.role] || "/login", { replace: true });
         } catch (err) {
             setError(
                 err.response?.data?.detail ||
@@ -132,31 +124,15 @@ function AcceptInvitation() {
         }
     };
 
-    const finishOnboarding = () => {
-        navigate(ROLE_HOME[activatedRole] || "/login", { replace: true });
-    };
-
-    const copyRecoveryCodes = async () => {
-        try {
-            await navigator.clipboard.writeText(recoveryCodes.join("\n"));
-        } catch {
-            setError("Clipboard access was blocked. Please select and copy the recovery codes manually.");
-        }
-    };
-
     const title = stage === "setup"
         ? "Set up two-factor authentication"
-        : stage === "recovery"
-            ? "Save your recovery codes"
-            : stage === "setup_failed"
+        : stage === "setup_failed"
                 ? "Account activated"
                 : "Activate your staff account";
 
     const subtitle = stage === "setup"
         ? "Add GrievSathi to your authenticator app to secure your account."
-        : stage === "recovery"
-            ? "These one-time recovery codes are shown only once."
-            : stage === "setup_failed"
+        : stage === "setup_failed"
                 ? "Your invitation may have been accepted. Continue to staff login to finish security setup."
                 : "Create a strong password for your GrievSathi staff account.";
 
@@ -229,7 +205,7 @@ function AcceptInvitation() {
                                 autoComplete="one-time-code"
                                 required
                                 value={code}
-                                onChange={(event) => setCode(event.target.value.replace(/\\D/g, "").slice(0, 6))}
+                                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
                                 maxLength={6}
                                 placeholder="123456"
                                 className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-sage"
@@ -243,38 +219,6 @@ function AcceptInvitation() {
                             {loading ? "Verifying..." : "Enable two-factor authentication"}
                         </button>
                     </form>
-                )}
-
-                {stage === "recovery" && (
-                    <div className="space-y-4">
-                        <Notice tone="success">
-                            Your {ROLE_LABEL[activatedRole] || "staff"} account is ready and two-factor authentication is enabled.
-                        </Notice>
-                        <p className="text-sm text-slate-600">
-                            Save these recovery codes securely. Each code can be used once if you cannot access your authenticator.
-                        </p>
-                        <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                            {recoveryCodes.map((recoveryCode) => (
-                                <code key={recoveryCode} className="rounded bg-white px-2 py-2 text-center text-xs">
-                                    {recoveryCode}
-                                </code>
-                            ))}
-                        </div>
-                        <button
-                            type="button"
-                            onClick={copyRecoveryCodes}
-                            className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700"
-                        >
-                            Copy recovery codes
-                        </button>
-                        <button
-                            type="button"
-                            onClick={finishOnboarding}
-                            className="w-full rounded-xl bg-sage px-4 py-3 text-sm font-semibold text-white"
-                        >
-                            I have saved my codes — open my dashboard
-                        </button>
-                    </div>
                 )}
 
                 {stage === "setup_failed" && (
