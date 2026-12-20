@@ -87,8 +87,12 @@ export function AuthProvider({ children }) {
             password,
             expected_role: expectedRole,
         });
+        // System Admin password-only login returns a complete access session.
+        if (response.data?.access_token && response.data?.user) {
+            return { account: persistLogin(response.data) };
+        }
         return response.data;
-    }, []);
+    }, [persistLogin]);
 
     const activateStaffAccount = useCallback(async ({
         invitationToken,
