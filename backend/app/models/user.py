@@ -20,7 +20,8 @@ class User(Base):
     # Google account identifier.
     google_sub = Column(String(255), unique=True, nullable=True, index=True)
 
-    # Roles: citizen, admin, department_officer, grievance_officer.
+    # Canonical roles: citizen, department_admin, officer, system_admin.
+    # Keep department_id temporarily for compatibility during the migration.
     role = Column(String(30), nullable=False, default="citizen")
 
     # Assigned by an administrator for department officers.

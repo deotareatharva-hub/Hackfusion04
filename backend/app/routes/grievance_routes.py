@@ -7,6 +7,7 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.grievance import Grievance
 from app.models.user import User
+from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.grievance_category import GrievanceCategory
 from app.schemas.grievance import (
     GrievanceCreate,
@@ -29,38 +30,47 @@ class GrievanceAnalyze(BaseModel):
 
 def get_visible_grievances(db: Session, user: User):
     """
-    Return grievances according to the authenticated user's role.
+    Apply server-side grievance visibility for the four canonical roles.
     """
-
     query = db.query(Grievance)
 
-    if user.role == "admin":
+    if user.role == "system_admin":
         return query
 
-    elif user.role == "grievance_officer":
-        return query
+    if user.role == "department_admin":
+        profile = db.query(DepartmentAdmin).filter(
+            DepartmentAdmin.user_id == user.id
+        ).first()
+        department_id = profile.department_id if profile else user.department_id
 
-    elif user.role == "department_officer":
-        if not user.department_id:
+        if not department_id:
             raise HTTPException(
                 status_code=403,
-                detail="No department assigned to this officer."
+                detail="No department is assigned to this department administrator.",
             )
 
-        return query.filter(
-            Grievance.department_id == user.department_id
-        )
+        return query.filter(Grievance.department_id == department_id)
 
-    elif user.role == "citizen":
-        return query.filter(
-            Grievance.citizen_id == user.id
-        )
+    if user.role == "officer":
+        profile = db.query(Officer).filter(
+            Officer.user_id == user.id
+        ).first()
+        if not profile:
+            raise HTTPException(
+                status_code=403,
+                detail="Officer profile is missing.",
+            )
+
+        # Officers see only work orders assigned to their own account.
+        return query.filter(Grievance.assigned_officer_id == user.id)
+
+    if user.role == "citizen":
+        return query.filter(Grievance.citizen_id == user.id)
 
     raise HTTPException(
         status_code=403,
-        detail="You are not authorized to access grievances."
+        detail="You are not authorized to access grievances.",
     )
-
 
 @router.post(
     "/",

@@ -1,13 +1,12 @@
 import { ShieldCheck, Clock, Sparkles } from "lucide-react";
-import DemoBadge from "../common/DemoBadge";
 
 const POINTS = [
     { icon: ShieldCheck, text: "Policy-driven routing to the right department" },
     { icon: Clock, text: "Transparent tracking with SLA visibility" },
-    { icon: Sparkles, text: "AI-assisted processing (planned)" },
+    { icon: Sparkles, text: "AI-assisted grievance processing" },
 ];
 
-// Split-screen shell shared by Login and Register.
+// Split-screen shell shared by authentication pages.
 function AuthLayout({ title, subtitle, children }) {
     return (
         <div className="grid min-h-screen bg-cream lg:grid-cols-2">
@@ -50,9 +49,6 @@ function AuthLayout({ title, subtitle, children }) {
                     <h1 className="mb-6 text-2xl font-bold text-sage lg:hidden">GrievSathi</h1>
                     <h2 className="text-2xl font-bold text-slate-800">{title}</h2>
                     <p className="mt-1.5 text-sm text-slate-500">{subtitle}</p>
-                    <div className="mt-4">
-                        <DemoBadge label="Demo authentication" title="No auth endpoint exists on the backend yet" />
-                    </div>
                     <div className="mt-6">{children}</div>
                 </div>
             </main>

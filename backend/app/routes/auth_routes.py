@@ -1,67 +1,164 @@
-
-import os
-
-import jwt
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.security import HTTPBearer
 from google.auth.transport import requests
 from google.oauth2 import id_token
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.dependencies import (
+    get_current_user,
+    get_mfa_pending_user,
+    get_mfa_setup_user,
+)
+from app.models.role_profiles import Citizen, DepartmentAdmin, Officer
 from app.models.user import User
-from app.dependencies import get_current_user
+from app.models.user_security import MFARecoveryCode, StaffInvitation, UserMFA
+from app.security.mfa import (
+    build_provisioning_uri,
+    decrypt_totp_secret,
+    encrypt_totp_secret,
+    generate_totp_secret,
+    verify_totp_code,
+)
+from app.security.passwords import hash_password, verify_password
+from app.security.tokens import create_token
+
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
-security = HTTPBearer(auto_error=False)
-@router.get("/me")
-def get_my_profile(current_user: User = Depends(get_current_user)):
-     return {
-        "id": current_user.id,
-        "full_name": current_user.full_name,
-        "email": current_user.email,
-        "role": current_user.role,
-        "department_id": current_user.department_id
-    }
+
+STAFF_ROLES = {"department_admin", "officer", "system_admin"}
+ACCESS_TOKEN_HOURS = 8
+MFA_TOKEN_MINUTES = 5
+MFA_SETUP_TOKEN_MINUTES = 15
+
 
 class GoogleAuthRequest(BaseModel):
-    credential: str
+    credential: str = Field(min_length=20)
+
+
+class StaffActivationRequest(BaseModel):
+    invitation_token: str = Field(min_length=20, max_length=512)
+    password: str = Field(min_length=12, max_length=1024)
+    confirm_password: str = Field(min_length=12, max_length=1024)
+
+
+class StaffLoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class MFACodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=32)
+
+
+def _user_response(user: User, db: Session) -> dict:
+    department_id = user.department_id
+
+    if user.role == "department_admin":
+        profile = db.query(DepartmentAdmin).filter(DepartmentAdmin.user_id == user.id).first()
+        department_id = profile.department_id if profile else department_id
+    elif user.role == "officer":
+        profile = db.query(Officer).filter(Officer.user_id == user.id).first()
+        department_id = profile.department_id if profile else department_id
+
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role,
+        "department_id": department_id,
+    }
+
+
+def _issue_access_token(user: User) -> str:
+    return create_token(
+        user_id=user.id,
+        email=user.email,
+        role=user.role,
+        purpose="access",
+        expires_in=timedelta(hours=ACCESS_TOKEN_HOURS),
+    )
+
+
+def _issue_temporary_token(user: User, purpose: str) -> str:
+    minutes = MFA_SETUP_TOKEN_MINUTES if purpose == "mfa_setup" else MFA_TOKEN_MINUTES
+    return create_token(
+        user_id=user.id,
+        email=user.email,
+        role=user.role,
+        purpose=purpose,
+        expires_in=timedelta(minutes=minutes),
+    )
+
+
+def _activation_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _mfa_setup_required(user: User) -> dict:
+    return {
+        "mfa_setup_required": True,
+        "mfa_setup_token": _issue_temporary_token(user, "mfa_setup"),
+        "token_type": "bearer",
+    }
+
+
+def _access_response(user: User, db: Session, recovery_codes: list[str] | None = None) -> dict:
+    result = {
+        "access_token": _issue_access_token(user),
+        "token_type": "bearer",
+        "user": _user_response(user, db),
+    }
+    if recovery_codes is not None:
+        # Recovery codes are displayed once and are never stored in plaintext.
+        result["recovery_codes"] = recovery_codes
+    return result
+
+
+@router.get("/me")
+def get_my_profile(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _user_response(current_user, db)
 
 
 @router.post("/google")
 def google_login(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
-    client_id = os.getenv("GOOGLE_CLIENT_ID")
-    jwt_secret = os.getenv("JWT_SECRET_KEY")
+    """Google sign-in is exclusively for citizen accounts."""
+    import os
 
-    if not client_id or not jwt_secret:
+    client_id = os.getenv("GOOGLE_CLIENT_ID")
+    if not client_id:
         raise HTTPException(
             status_code=500,
-            detail="Authentication configuration is missing."
+            detail="Google authentication is not configured.",
         )
 
     try:
         google_user = id_token.verify_oauth2_token(
             payload.credential,
             requests.Request(),
-            client_id
+            client_id,
         )
     except ValueError:
         raise HTTPException(
             status_code=401,
-            detail="Invalid or expired Google token."
+            detail="Invalid or expired Google credential.",
         )
 
     if not google_user.get("email_verified"):
         raise HTTPException(
             status_code=401,
-            detail="Google email is not verified."
+            detail="Google email is not verified.",
         )
 
     google_sub = google_user.get("sub")
-    email = google_user.get("email", "").lower().strip()
+    email = str(google_user.get("email", "")).lower().strip()
     full_name = google_user.get("name") or email
 
     if not google_sub or not email:
@@ -69,12 +166,20 @@ def google_login(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
 
     user = db.query(User).filter(User.email == email).first()
 
+    if user and user.role != "citizen":
+        raise HTTPException(
+            status_code=403,
+            detail="Staff accounts must use the official staff login.",
+        )
+
     if user:
         if user.google_sub and user.google_sub != google_sub:
             raise HTTPException(
                 status_code=403,
-                detail="This email is linked to another Google account."
+                detail="This email is linked to another Google account.",
             )
+        if not user.is_active:
+            raise HTTPException(status_code=403, detail="Account is disabled.")
         user.google_sub = google_sub
     else:
         user = User(
@@ -82,36 +187,263 @@ def google_login(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
             email=email,
             google_sub=google_sub,
             role="citizen",
-            is_active=True
+            is_active=True,
         )
         db.add(user)
+        db.flush()
 
-    db.commit()
-    db.refresh(user)
+    citizen_profile = db.query(Citizen).filter(
+        Citizen.user_id == user.id
+    ).first()
+    if not citizen_profile:
+        db.add(Citizen(user_id=user.id))
 
-    if not user.is_active:
-        raise HTTPException(status_code=403, detail="Account is disabled.")
+    try:
+        db.commit()
+        db.refresh(user)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to create the citizen account.",
+        )
 
-    token = jwt.encode(
-        {
-            "sub": str(user.id),
-            "email": user.email,
-            "role": user.role,
-            "exp": datetime.now(timezone.utc) + timedelta(hours=24)
-        },
-        jwt_secret,
-        algorithm="HS256"
-    )
+    return _access_response(user, db)
+
+
+@router.post("/staff/activate")
+def activate_staff_account(
+    payload: StaffActivationRequest,
+    db: Session = Depends(get_db),
+):
+    """Accept a one-time invitation, set a password and begin MFA enrollment."""
+    if payload.password != payload.confirm_password:
+        raise HTTPException(status_code=400, detail="Passwords do not match.")
+
+    invitation = db.query(StaffInvitation).filter(
+        StaffInvitation.token_hash == _activation_token_hash(payload.invitation_token)
+    ).first()
+
+    now = datetime.now(timezone.utc)
+    if (
+        not invitation
+        or invitation.accepted_at is not None
+        or invitation.revoked_at is not None
+        or invitation.expires_at <= now
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Invitation is invalid, expired or already used.",
+        )
+
+    user = db.query(User).filter(User.id == invitation.user_id).first()
+    if not user or user.role not in STAFF_ROLES:
+        raise HTTPException(status_code=400, detail="Staff account is unavailable.")
+
+    mfa_record = db.query(UserMFA).filter(
+        UserMFA.user_id == user.id
+    ).first()
+    if mfa_record and mfa_record.is_enabled:
+        raise HTTPException(
+            status_code=409,
+            detail="MFA is already configured for this account.",
+        )
+
+    try:
+        user.hashed_password = hash_password(payload.password)
+        user.is_active = True
+        invitation.accepted_at = now
+
+        if not mfa_record:
+            db.add(UserMFA(user_id=user.id))
+
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Unable to activate staff account.")
+
+    return _mfa_setup_required(user)
+
+
+@router.post("/staff/login")
+def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):
+    """Password step for department admins, officers and system admins."""
+    email = str(payload.email).lower().strip()
+    user = db.query(User).filter(User.email == email).first()
+
+    if (
+        not user
+        or user.role not in STAFF_ROLES
+        or not user.is_active
+        or not verify_password(payload.password, user.hashed_password)
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password.",
+        )
+
+    mfa_record = db.query(UserMFA).filter(
+        UserMFA.user_id == user.id
+    ).first()
+
+    if not mfa_record or not mfa_record.is_enabled:
+        return _mfa_setup_required(user)
 
     return {
-        "access_token": token,
+        "mfa_required": True,
+        "mfa_token": _issue_temporary_token(user, "mfa_pending"),
         "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "full_name": user.full_name,
-            "email": user.email,
-            "role": user.role,
-            "department_id": user.department_id
-        }
     }
-   
+
+
+@router.post("/staff/mfa/setup")
+def setup_staff_mfa(
+    current_user: User = Depends(get_mfa_setup_user),
+    db: Session = Depends(get_db),
+):
+    """Generate an encrypted TOTP secret and return its authenticator URI."""
+    mfa_record = db.query(UserMFA).filter(
+        UserMFA.user_id == current_user.id
+    ).first()
+
+    if not mfa_record:
+        mfa_record = UserMFA(user_id=current_user.id)
+        db.add(mfa_record)
+
+    if mfa_record.is_enabled:
+        raise HTTPException(
+            status_code=409,
+            detail="MFA is already enabled. Contact the system administrator to reset it.",
+        )
+
+    secret = generate_totp_secret()
+    try:
+        mfa_record.secret_ciphertext = encrypt_totp_secret(secret)
+        mfa_record.confirmed_at = None
+        db.commit()
+    except RuntimeError:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="MFA encryption is not configured on the server.",
+        )
+
+    return {
+        "provisioning_uri": build_provisioning_uri(secret, current_user.email),
+        "message": "Scan this URI with an authenticator app, then verify a six-digit code.",
+    }
+
+
+@router.post("/staff/mfa/confirm")
+def confirm_staff_mfa(
+    payload: MFACodeRequest,
+    current_user: User = Depends(get_mfa_setup_user),
+    db: Session = Depends(get_db),
+):
+    """Confirm authenticator enrollment, issue recovery codes and activate the session."""
+    mfa_record = db.query(UserMFA).filter(
+        UserMFA.user_id == current_user.id
+    ).first()
+
+    if not mfa_record or not mfa_record.secret_ciphertext:
+        raise HTTPException(status_code=400, detail="Start MFA enrollment first.")
+
+    if mfa_record.is_enabled:
+        raise HTTPException(status_code=409, detail="MFA is already enabled.")
+
+    try:
+        secret = decrypt_totp_secret(mfa_record.secret_ciphertext)
+    except RuntimeError:
+        raise HTTPException(
+            status_code=500,
+            detail="MFA encryption configuration is invalid.",
+        )
+
+    if not verify_totp_code(secret, payload.code):
+        raise HTTPException(status_code=400, detail="Invalid authenticator code.")
+
+    now = datetime.now(timezone.utc)
+    recovery_codes = [secrets.token_urlsafe(12) for _ in range(8)]
+
+    try:
+        mfa_record.is_enabled = True
+        mfa_record.confirmed_at = now
+        mfa_record.last_verified_at = now
+
+        db.query(MFARecoveryCode).filter(
+            MFARecoveryCode.user_id == current_user.id
+        ).delete(synchronize_session=False)
+
+        for recovery_code in recovery_codes:
+            code_hash = hashlib.sha256(
+                recovery_code.encode("utf-8")
+            ).hexdigest()
+            db.add(
+                MFARecoveryCode(
+                    user_id=current_user.id,
+                    code_hash=code_hash,
+                )
+            )
+
+        db.commit()
+        db.refresh(current_user)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to complete MFA enrollment.",
+        )
+
+    return _access_response(current_user, db, recovery_codes)
+
+
+@router.post("/staff/mfa/verify")
+def verify_staff_mfa(
+    payload: MFACodeRequest,
+    current_user: User = Depends(get_mfa_pending_user),
+    db: Session = Depends(get_db),
+):
+    """Verify a TOTP or one-time recovery code after password login."""
+    mfa_record = db.query(UserMFA).filter(
+        UserMFA.user_id == current_user.id
+    ).first()
+
+    if (
+        not mfa_record
+        or not mfa_record.is_enabled
+        or not mfa_record.secret_ciphertext
+    ):
+        raise HTTPException(status_code=403, detail="MFA is not enabled.")
+
+    try:
+        secret = decrypt_totp_secret(mfa_record.secret_ciphertext)
+    except RuntimeError:
+        raise HTTPException(
+            status_code=500,
+            detail="MFA encryption configuration is invalid.",
+        )
+
+    valid = verify_totp_code(secret, payload.code)
+
+    if not valid:
+        code_hash = hashlib.sha256(payload.code.encode("utf-8")).hexdigest()
+        recovery = db.query(MFARecoveryCode).filter(
+            MFARecoveryCode.user_id == current_user.id,
+            MFARecoveryCode.code_hash == code_hash,
+            MFARecoveryCode.used_at.is_(None),
+        ).first()
+
+        if recovery:
+            recovery.used_at = datetime.now(timezone.utc)
+            valid = True
+
+    if not valid:
+        raise HTTPException(status_code=401, detail="Invalid authenticator code.")
+
+    mfa_record.last_verified_at = datetime.now(timezone.utc)
+    db.commit()
+
+    return _access_response(current_user, db)

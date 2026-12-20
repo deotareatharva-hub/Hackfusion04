@@ -3,23 +3,20 @@ import { Link } from "react-router-dom";
 import { ClipboardList, Clock, Flame, Timer, History } from "lucide-react";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
-import DemoBadge from "../../components/common/DemoBadge";
 import Notice from "../../components/common/Notice";
 import { LoadingState } from "../../components/common/Loading";
 import { EmptyState, ErrorState } from "../../components/common/States";
 import { PriorityBadge, StatusBadge } from "../../components/common/StatusBadge";
 import StatCard from "../../components/dashboard/StatCard";
-import QueueScopeNotice from "../../components/grievance/QueueScopeNotice";
 import useOfficerQueue from "../../hooks/useOfficerQueue";
 import { useAuth } from "../../context/AuthContext";
-import { getRecentActivity } from "../../services/mock/demoStatusService";
 import { getSlaInfo } from "../../utils/sla";
 import { getStatusMeta, normalizePriority } from "../../utils/status";
-import { formatDateTime, formatGrievanceId, timeAgo } from "../../utils/format";
+import { formatGrievanceId } from "../../utils/format";
 
 function OfficerDashboard() {
     const { user } = useAuth();
-    const { queue, loading, error, reload, ...scope } = useOfficerQueue();
+    const { queue, loading, error, reload } = useOfficerQueue();
 
     const open = useMemo(
         () => queue.filter((g) => ["pending", "in_progress"].includes(getStatusMeta(g.status).group)),
@@ -34,8 +31,6 @@ function OfficerDashboard() {
     const slaTracked = slaRows.some((r) => r.sla.available);
     const slaWarnings = slaRows.filter((r) => r.sla.available && ["breached", "at_risk"].includes(r.sla.state));
 
-    // Local demo actions; re-read when the queue re-renders after an update.
-    const activity = getRecentActivity(6);
 
     return (
         <div className="space-y-6">
@@ -44,7 +39,7 @@ function OfficerDashboard() {
                 <p className="mt-1 text-sm text-slate-500">Here is what needs your attention.</p>
             </div>
 
-            <QueueScopeNotice department={scope.department} scoped={scope.scoped} allDepartments={scope.allDepartments} setAllDepartments={scope.setAllDepartments} />
+            <Notice tone="info">This queue contains only grievances assigned to your officer account by your department administrator.</Notice>
 
             {error ? (
                 <Card><ErrorState message={error} onRetry={reload} /></Card>
@@ -120,23 +115,11 @@ function OfficerDashboard() {
                                 )}
                             </Card>
 
-                            <Card title="Recent Activity" icon={History} action={<DemoBadge label="This browser only" title="Status updates are not saved to the backend" />}>
-                                {activity.length === 0 ? (
-                                    <p className="py-4 text-center text-sm text-slate-500">
-                                        Status updates you make will be listed here.
-                                    </p>
-                                ) : (
-                                    <ul className="space-y-3.5">
-                                        {activity.map((a, i) => (
-                                            <li key={i} className="text-sm">
-                                                <Link to={`/officer/grievances/${a.grievanceId}`} className="font-medium hover:text-sage">
-                                                    {formatGrievanceId(a.grievanceId)} → {getStatusMeta(a.status).label}
-                                                </Link>
-                                                <p className="text-xs text-slate-400" title={formatDateTime(a.at)}>{timeAgo(a.at)}</p>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
+                            <Card title="Your assigned workload" icon={History}>
+                                <p className="py-4 text-sm leading-6 text-slate-600">
+                                    Open Assigned Grievances to review case details, update progress and submit
+                                    resolution information. Your department administrator manages assignments.
+                                </p>
                             </Card>
                         </div>
                     </div>

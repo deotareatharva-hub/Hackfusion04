@@ -1,9 +1,8 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Users, FileText, CheckCircle2, Clock, Timer, History } from "lucide-react";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
-import DemoBadge from "../../components/common/DemoBadge";
 import Notice from "../../components/common/Notice";
 import { LoadingState } from "../../components/common/Loading";
 import { ErrorState } from "../../components/common/States";
@@ -12,7 +11,7 @@ import StatCard from "../../components/dashboard/StatCard";
 import BarChart from "../../components/charts/BarChart";
 import DonutChart from "../../components/charts/DonutChart";
 import useGrievanceData from "../../hooks/useGrievanceData";
-import { getUsers } from "../../services/mock/userService";
+import api from "../../services/api";
 import { computeSlaSummary } from "../../utils/sla";
 import { groupCount } from "../../utils/grievance";
 import { countByGroup } from "../../utils/status";
@@ -21,7 +20,19 @@ import { formatGrievanceId } from "../../utils/format";
 function AdminDashboard() {
     const { grievances, categories, loading, error, reload } = useGrievanceData();
 
-    const totalUsers = useMemo(() => getUsers().length, []);
+    const [totalUsers, setTotalUsers] = useState(0);
+
+    useEffect(() => {
+        let cancelled = false;
+        api.get("/api/admin/users")
+            .then((response) => {
+                if (!cancelled) setTotalUsers(response.data.length);
+            })
+            .catch(() => {
+                if (!cancelled) setTotalUsers(0);
+            });
+        return () => { cancelled = true; };
+    }, []);
     const counts = useMemo(() => countByGroup(grievances), [grievances]);
     const byDepartment = useMemo(() => groupCount(grievances, (g) => g.departmentName).slice(0, 8), [grievances]);
     const byCategory = useMemo(() => groupCount(grievances, (g) => g.categoryName).slice(0, 8), [grievances]);
@@ -57,7 +68,7 @@ function AdminDashboard() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard title="Total Users" value={totalUsers} detail="Demo user directory" icon={Users} demo />
+                <StatCard title="Total Users" value={totalUsers} detail="Accounts in the database" icon={Users} />
                 <StatCard title="Total Grievances" value={grievances.length} detail="From the backend" icon={FileText} />
                 <StatCard title="Resolved" value={counts.resolved} detail="Marked resolved" icon={CheckCircle2} />
                 <StatCard title="Pending" value={counts.pending + counts.in_progress} detail="Open grievances" icon={Clock} tone="amber" />
@@ -132,7 +143,6 @@ function AdminDashboard() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                <DemoBadge label="Total Users is demo data" />
                 <Button to="/admin/analytics" variant="secondary" size="sm">Open full analytics</Button>
             </div>
         </div>

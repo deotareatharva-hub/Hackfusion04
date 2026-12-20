@@ -10,3 +10,6 @@ alembic
 google-auth
 PyJWT[crypto]
 email-validator
+argon2-cffi
+pyotp
+cryptography

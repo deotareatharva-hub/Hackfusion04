@@ -2,24 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getGrievances } from "../services/grievanceService";
 import { getCategories } from "../services/categoryService";
 import {
-    applyOverridesToList,
-    subscribeOverrides,
-} from "../services/mock/demoStatusService";
-import {
     buildCategoryMap,
     enrichGrievance,
     sortNewestFirst,
 } from "../utils/grievance";
 import { getErrorMessage } from "../utils/errors";
 
-// Loads grievances + categories from the REAL backend and joins them.
-// Locally recorded demo status updates (officer actions) are layered on top.
+// Loads grievances and categories from the deployed backend and joins them.
 export default function useGrievanceData() {
     const [raw, setRaw] = useState([]);
     const [categories, setCategories] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [overrideTick, setOverrideTick] = useState(0);
     const [reloadKey, setReloadKey] = useState(0);
 
     useEffect(() => {
@@ -42,18 +36,11 @@ export default function useGrievanceData() {
         };
     }, [reloadKey]);
 
-    useEffect(() => subscribeOverrides(() => setOverrideTick((t) => t + 1)), []);
-
     const categoryMap = useMemo(() => buildCategoryMap(categories), [categories]);
 
     const grievances = useMemo(
-        () =>
-            sortNewestFirst(
-                applyOverridesToList(raw).map((g) => enrichGrievance(g, categoryMap))
-            ),
-        // overrideTick forces a re-read of locally stored demo updates
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [raw, categoryMap, overrideTick]
+        () => sortNewestFirst(raw.map((g) => enrichGrievance(g, categoryMap))),
+        [raw, categoryMap]
     );
 
     const reload = useCallback(() => {

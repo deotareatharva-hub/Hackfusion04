@@ -8,15 +8,16 @@ from app.database import engine
 from app.routes.category_routes import router as category_router
 from app.routes.grievance_routes import router as grievance_router
 from app.routes.auth_routes import router as auth_router
-from app.routes.admin_routes import router as admin_router  
+from app.routes.admin_routes import router as admin_router
+from app.routes.department_routes import router as department_router  
 app = FastAPI(
     title="GrievSathi API",
     description="Agentic AI Grievance Redressal System",
     version="1.0.0",
 )
 
-# Set FRONTEND_ORIGINS in Render to the deployed frontend origin(s),
-# separated by commas. Keep localhost defaults for local development.
+# Set FRONTEND_ORIGINS in Render to the deployed Vercel origin(s),
+# separated by commas. The deployed API does not fall back to localhost.
 frontend_origins = os.getenv("FRONTEND_ORIGINS", "")
 allowed_origins = [
     origin.strip().rstrip("/")
@@ -24,10 +25,9 @@ allowed_origins = [
     if origin.strip()
 ]
 if not allowed_origins:
-    allowed_origins = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ]
+    raise RuntimeError(
+        "FRONTEND_ORIGINS must contain the deployed Vercel frontend origin."
+    )
 
 app.add_middleware(
     CORSMiddleware,
@@ -39,6 +39,7 @@ app.add_middleware(
 
 app.include_router(grievance_router)
 app.include_router(category_router)
+app.include_router(department_router)
 app.include_router(auth_router) 
 app.include_router(admin_router)
 
