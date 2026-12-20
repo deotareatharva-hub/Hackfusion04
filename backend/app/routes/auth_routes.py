@@ -16,7 +16,7 @@ from app.dependencies import (
     get_mfa_pending_user,
     get_mfa_setup_user,
 )
-from app.models.role_profiles import Citizen
+from app.models.role_profiles import Citizen, DepartmentAdmin, Officer
 from app.models.user import User
 from app.models.user_security import MFARecoveryCode, StaffInvitation, UserMFA
 from app.security.mfa import (
@@ -61,7 +61,7 @@ def _user_response(user: User, db: Session) -> dict:
     department_id = user.department_id
 
     if user.role == "department_admin":
-        profile = db.query_by_user_id(DepartmentAdmin, user.id)
+        profile = db.query(DepartmentAdmin).filter(DepartmentAdmin.user_id == user.id).first()
         department_id = profile.department_id if profile else department_id
     elif user.role == "officer":
         profile = db.query(Officer).filter(Officer.user_id == user.id).first()
