@@ -96,6 +96,7 @@ function ResolutionReviewPanel({ grievanceId }) {
                 <div className="mt-3 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
                     <p>Work started: {resolution.start_at ? new Date(resolution.start_at).toLocaleString() : "—"}</p>
                     <p>Work completed: {resolution.completed_at ? new Date(resolution.completed_at).toLocaleString() : "—"}</p>
+                    <p className="sm:col-span-2">Completed by: {resolution.completed_by || "Assigned officer"}</p>
                 </div>
             </div>
 
