@@ -6,6 +6,17 @@ import Notice from "../../components/common/Notice";
 import PasswordInput from "../../components/common/PasswordInput";
 import { useAuth } from "../../context/AuthContext";
 
+const ROLE_LOGIN_PATH = {
+    system_admin: "/login/admin",
+    department_admin: "/login/department-admin",
+    officer: "/login/officer",
+};
+
+const ROLE_LABEL = {
+    system_admin: "System Admin",
+    department_admin: "Department Admin",
+    officer: "Officer",
+};
 
 function AcceptInvitation() {
     // The invitation token is carried in the URL fragment, which is not sent
@@ -28,13 +39,21 @@ function AcceptInvitation() {
             window.location.pathname + window.location.search
         );
     }, [invitationToken]);
-    const { activateStaffAccount } = useAuth();
+    const { activateStaffAccount, logout } = useAuth();
+
+    // An invitation belongs to its own account. Clear any previous user's
+    // session so an already signed-in officer/admin cannot hijack the redirect.
+    useEffect(() => {
+        logout();
+    }, [logout]);
 
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const [activated, setActivated] = useState(false);
+    const [activatedRole, setActivatedRole] = useState("");
+    const [roleLoginPath, setRoleLoginPath] = useState("/login");
 
     const handleSubmit = async (event) => {
         event.preventDefault();
@@ -52,11 +71,16 @@ function AcceptInvitation() {
 
         setLoading(true);
         try {
-            await activateStaffAccount({
+            const result = await activateStaffAccount({
                 invitationToken,
                 password,
                 confirmPassword,
             });
+
+            // The backend identifies the account from the one-time invitation,
+            // so this role is authoritative rather than taken from the URL.
+            setActivatedRole(result.role || "");
+            setRoleLoginPath(ROLE_LOGIN_PATH[result.role] || "/login");
             setActivated(true);
         } catch (err) {
             setError(
@@ -73,19 +97,19 @@ function AcceptInvitation() {
         <AuthLayout
             title={activated ? "Account activated" : "Activate your staff account"}
             subtitle={activated
-                ? "Your password is set. Sign in to configure two-factor authentication."
+                ? "Your password is set. Continue to your role-specific sign-in to configure two-factor authentication."
                 : "Create a strong password for your GrievSathi staff account."}
         >
             {activated ? (
                 <div className="space-y-4">
                     <Notice tone="success">
-                        Your account has been activated. Your first staff sign-in will guide you through authenticator setup.
+                        Your {ROLE_LABEL[activatedRole] || "staff"} account has been activated. Continue to the matching sign-in page to configure two-factor authentication.
                     </Notice>
                     <Link
-                        to="/login"
+                        to={roleLoginPath}
                         className="block w-full rounded-xl bg-sage px-4 py-3 text-center text-sm font-semibold text-white"
                     >
-                        Continue to staff login
+                        Continue to {ROLE_LABEL[activatedRole] || "staff"} login
                     </Link>
                 </div>
             ) : (

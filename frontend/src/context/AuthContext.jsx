@@ -4,6 +4,7 @@ import {
     useContext,
     useEffect,
     useMemo,
+    useRef,
     useState,
 } from "react";
 
@@ -24,26 +25,36 @@ function toAccount(backendUser) {
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
+    const sessionVersionRef = useRef(0);
 
     useEffect(() => {
         let cancelled = false;
         const restoreSession = async () => {
             const token = localStorage.getItem("grievsathi_token");
+            const requestVersion = sessionVersionRef.current;
+
             if (!token) {
-                if (!cancelled) {
+                if (!cancelled && requestVersion === sessionVersionRef.current) {
                     setUser(null);
                     setIsLoading(false);
                 }
                 return;
             }
+
             try {
                 const response = await api.get("/api/auth/me");
-                if (!cancelled) setUser(toAccount(response.data));
+                if (!cancelled && requestVersion === sessionVersionRef.current) {
+                    setUser(toAccount(response.data));
+                }
             } catch {
-                localStorage.removeItem("grievsathi_token");
-                if (!cancelled) setUser(null);
+                if (!cancelled && requestVersion === sessionVersionRef.current) {
+                    localStorage.removeItem("grievsathi_token");
+                    setUser(null);
+                }
             } finally {
-                if (!cancelled) setIsLoading(false);
+                if (!cancelled && requestVersion === sessionVersionRef.current) {
+                    setIsLoading(false);
+                }
             }
         };
         restoreSession();
@@ -56,9 +67,12 @@ export function AuthProvider({ children }) {
         if (!accessToken || !backendUser) {
             throw new Error("The authentication server returned an incomplete session.");
         }
+        // Invalidate any older session-restoration request before saving this login.
+        sessionVersionRef.current += 1;
         localStorage.setItem("grievsathi_token", accessToken);
         const account = toAccount(backendUser);
         setUser(account);
+        setIsLoading(false);
         return account;
     }, []);
 
@@ -121,8 +135,11 @@ export function AuthProvider({ children }) {
     }, [persistLogin]);
 
     const logout = useCallback(() => {
+        // Prevent an in-flight /me request from restoring a previous account.
+        sessionVersionRef.current += 1;
         localStorage.removeItem("grievsathi_token");
         setUser(null);
+        setIsLoading(false);
     }, []);
 
     const value = useMemo(
