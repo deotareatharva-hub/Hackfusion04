@@ -32,12 +32,11 @@ function RoleLogin() {
   const [mfaToken, setMfaToken] = useState("");
   const [secret, setSecret] = useState("");
   const [qrCode, setQrCode] = useState("");
-  const [recoveryCodes, setRecoveryCodes] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   if (!config || !expectedRole) return <Navigate to="/login" replace />;
-  if (user && stage !== "recovery") return <Navigate to={ROLE_HOME[user.role] || "/login"} replace />;
+  if (user) return <Navigate to={ROLE_HOME[user.role] || "/login"} replace />;
 
   const showError = (err, fallback) => setError(err.response?.data?.detail || err.message || fallback);
 
@@ -109,10 +108,9 @@ function RoleLogin() {
     setError("");
     setLoading(true);
     try {
-      const result = await confirmStaffMfa(setupToken, code.trim());
-      if (result.account.role !== expectedRole) throw new Error("This account does not have access to the selected login.");
-      setRecoveryCodes(result.recoveryCodes);
-      setStage("recovery");
+      const account = await confirmStaffMfa(setupToken, code.trim());
+      if (account.role !== expectedRole) throw new Error("This account does not have access to the selected login.");
+      navigate(ROLE_HOME[account.role] || "/login", { replace: true });
     } catch (err) {
       showError(err, "Unable to complete authenticator setup.");
     } finally {
@@ -120,14 +118,10 @@ function RoleLogin() {
     }
   };
 
-  const finishRecovery = () => {
-    if (user) navigate(ROLE_HOME[user.role] || "/login", { replace: true });
-  };
-
   return (
     <AuthLayout
-      title={stage === "setup" ? "Set up two-factor authentication" : stage === "verify" ? "Verify your identity" : stage === "recovery" ? "Save your recovery codes" : config.title}
-      subtitle={stage === "setup" ? "Add GrievSathi to an authenticator app before continuing." : stage === "verify" ? "Enter the current code from your authenticator app." : stage === "recovery" ? "These one-time codes are shown only once." : config.subtitle}
+      title={stage === "setup" ? "Set up two-factor authentication" : stage === "verify" ? "Verify your identity" : config.title}
+      subtitle={stage === "setup" ? "Add GrievSathi to an authenticator app before continuing." : stage === "verify" ? "Enter the current code from your authenticator app." : config.subtitle}
     >
       <div className="space-y-5">
         <Link to="/login" className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-sage"><ArrowLeft size={16} /> Change account type</Link>
@@ -182,23 +176,14 @@ function RoleLogin() {
 
         {stage === "verify" && (
           <form onSubmit={handleVerifyMfa} className="space-y-4">
-            <p className="text-sm text-slate-600">Enter a six-digit authenticator code. You may also enter one of your unused recovery codes.</p>
-            <input autoComplete="one-time-code" required value={code} onChange={(event) => setCode(event.target.value)} maxLength={32} placeholder="Authenticator or recovery code" className="w-full rounded-xl border border-slate-200 px-3 py-3 text-center font-mono text-sm outline-none focus:border-sage" />
-            <button type="submit" disabled={loading || code.trim().length < 6} className="w-full rounded-xl bg-sage px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{loading ? "Verifying..." : "Verify and sign in"}</button>
+            <p className="text-sm text-slate-600">Enter the six-digit code from your authenticator app.</p>
+            <input inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} maxLength={6} placeholder="123456" className="w-full rounded-xl border border-slate-200 px-3 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-sage" />
+            <button type="submit" disabled={loading || code.trim().length !== 6} className="w-full rounded-xl bg-sage px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{loading ? "Verifying..." : "Verify and sign in"}</button>
             <button type="button" onClick={() => { setStage("credentials"); setCode(""); setMfaToken(""); }} className="w-full text-sm text-slate-500 hover:text-sage">Back to {config.title.toLowerCase()}</button>
           </form>
         )}
 
-        {stage === "recovery" && (
-          <div className="space-y-4">
-            <Notice tone="success">Two-factor authentication is enabled. Save these recovery codes somewhere secure.</Notice>
-            <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-              {recoveryCodes.map((recoveryCode) => <code key={recoveryCode} className="rounded bg-white px-2 py-2 text-center text-xs">{recoveryCode}</code>)}
-            </div>
-            <button type="button" onClick={() => navigator.clipboard?.writeText(recoveryCodes.join("\n"))} className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700">Copy recovery codes</button>
-            <button type="button" onClick={finishRecovery} className="w-full rounded-xl bg-sage px-4 py-3 text-sm font-semibold text-white">I have saved my codes — continue</button>
-          </div>
-        )}
+}
       </div>
     </AuthLayout>
   );
