@@ -8,6 +8,7 @@ import DashboardLayout from "./components/layout/DashboardLayout";
 import ProtectedRoute from "./components/layout/ProtectedRoute";
 
 import Login from "./pages/auth/Login";
+import RoleLogin from "./pages/auth/RoleLogin";
 import AcceptInvitation from "./pages/auth/AcceptInvitation";
 
 import CitizenDashboard from "./pages/citizen/CitizenDashboard";
@@ -33,7 +34,6 @@ import AIWorkflow from "./pages/admin/AIWorkflow";
 import GrievanceDetails from "./pages/shared/GrievanceDetails";
 import Notifications from "./pages/shared/Notifications";
 
-
 function HomeRedirect() {
     const { user } = useAuth();
     return <Navigate to={user ? (ROLE_HOME[user.role] || "/login") : "/login"} replace />;
@@ -53,6 +53,7 @@ function App() {
                         <Route path="/" element={<HomeRedirect />} />
                         <Route path="/submit-grievance" element={<LegacySubmitRedirect />} />
                         <Route path="/login" element={<Login />} />
+                        <Route path="/login/:role" element={<RoleLogin />} />
                         <Route path="/register" element={<Navigate to="/login" replace />} />
                         <Route path="/accept-invitation" element={<AcceptInvitation />} />
 
@@ -99,14 +100,8 @@ function App() {
                             </Route>
                         </Route>
 
-                        <Route
-                            path="/department-officer/*"
-                            element={<Navigate to="/officer" replace />}
-                        />
-                        <Route
-                            path="/grievance-officer/*"
-                            element={<Navigate to="/officer" replace />}
-                        />
+                        <Route path="/department-officer/*" element={<Navigate to="/officer" replace />} />
+                        <Route path="/grievance-officer/*" element={<Navigate to="/officer" replace />} />
                         <Route path="*" element={<HomeRedirect />} />
                     </Routes>
                 </BrowserRouter>
