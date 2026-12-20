@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+import re
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
@@ -107,6 +108,16 @@ def _can_access_grievance(db: Session, user: User, grievance: Grievance) -> bool
 def _require_assigned_officer(user: User, grievance: Grievance, resolution: Resolution) -> None:
     if user.role != "officer" or resolution.assigned_officer_id != user.id or grievance.assigned_officer_id != user.id:
         raise HTTPException(status_code=403, detail="Only the officer assigned to this task can perform this action.")
+
+
+def _matches_image_signature(content_type: str, data: bytes) -> bool:
+    if content_type == "image/jpeg":
+        return data.startswith(b"\\xff\\xd8\\xff")
+    if content_type == "image/png":
+        return data.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    if content_type == "image/webp":
+        return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return False
 
 
 def _resolution_payload(db: Session, resolution: Resolution) -> dict:
@@ -245,6 +256,8 @@ def assign_grievance(
     grievance = _get_grievance(db, grievance_id)
     if grievance.department_id != department_id:
         raise HTTPException(status_code=404, detail="Grievance not found in your department.")
+    if grievance.status not in {"submitted", "assigned"}:
+        raise HTTPException(status_code=409, detail="This grievance is no longer waiting for assignment.")
 
     officer = db.query(Officer).filter(
         Officer.user_id == data.officer_id,
@@ -355,12 +368,15 @@ def upload_resolution_photo(
         raise HTTPException(status_code=422, detail="The selected image is empty.")
     if len(file_data) > MAX_PHOTO_BYTES:
         raise HTTPException(status_code=413, detail="Each proof photo must be 5 MB or smaller.")
+    if not _matches_image_signature(file.content_type, file_data):
+        raise HTTPException(status_code=415, detail="The uploaded file does not contain a valid JPG, PNG, or WEBP image.")
 
     photo = db.query(ResolutionPhoto).filter(
         ResolutionPhoto.resolution_id == resolution.id,
         ResolutionPhoto.photo_type == photo_type,
     ).first()
-    safe_name = Path(file.filename or f"{photo_type}.jpg").name[:255]
+    original_name = Path(file.filename or f"{photo_type}.jpg").name
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", original_name)[:255] or f"{photo_type}.jpg"
     if photo is None:
         photo = ResolutionPhoto(
             resolution_id=resolution.id,
@@ -469,7 +485,11 @@ def get_resolution_photo(
     return StreamingResponse(
         BytesIO(photo.file_data),
         media_type=photo.content_type,
-        headers={"Content-Disposition": f'inline; filename="{photo.file_name}"', "Cache-Control": "private, no-store"},
+        headers={
+            "Content-Disposition": f'inline; filename="{photo.file_name}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
