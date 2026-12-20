@@ -293,6 +293,11 @@ def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):
             detail="Invalid email or password.",
         )
 
+    # System Admin accounts use password-only login. Department Admins and
+    # Officers continue to require MFA.
+    if user.role == "system_admin":
+        return _access_response(user, db)
+
     mfa_record = db.query(UserMFA).filter(
         UserMFA.user_id == user.id
     ).first()
