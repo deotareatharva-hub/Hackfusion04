@@ -1,0 +1,55 @@
+name: GrievSathi CI
+
+on:
+  push:
+    branches:
+      - main
+      - refactor/phase-1-auth-db
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  backend-compile:
+    name: Backend Python compile check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirement.txt
+
+      - name: Compile backend modules
+        working-directory: backend
+        run: python -m compileall -q app migrations
+
+  frontend-build:
+    name: Frontend production build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: https://render-api-placeholder.example
+          VITE_GOOGLE_CLIENT_ID: test-client-id.apps.googleusercontent.com
+        run: npm run build
