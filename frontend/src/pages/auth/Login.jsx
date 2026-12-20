@@ -1,6 +1,8 @@
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { UserRound, ShieldCheck, Building2, ClipboardList, ArrowRight } from "lucide-react";
 import AuthLayout from "../../components/layout/AuthLayout";
+import { useAuth } from "../../context/AuthContext";
+import { ROLE_HOME } from "../../config/constants";
 
 const LOGIN_OPTIONS = [
   { path: "/login/citizen", title: "Citizen", description: "Report a public issue and track your grievances.", icon: UserRound, tone: "bg-blue-50 text-blue-700" },
@@ -10,6 +12,10 @@ const LOGIN_OPTIONS = [
 ];
 
 function Login() {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading...</div>;
+  if (user) return <Navigate to={ROLE_HOME[user.role] || "/login"} replace />;
+
   return (
     <AuthLayout title="Choose your login" subtitle="Select the account type you want to use to continue to GrievSathi.">
       <div className="space-y-3">
