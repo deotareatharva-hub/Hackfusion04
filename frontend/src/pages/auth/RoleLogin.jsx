@@ -168,7 +168,7 @@ function RoleLogin() {
               </ol>
             </div>
             <label className="block text-sm font-medium text-slate-700">Six-digit authenticator code
-              <input inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(event) => setCode(event.target.value)} maxLength={6} placeholder="123456" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-sage" />
+              <input inputMode="numeric" autoComplete="one-time-code" required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} maxLength={6} placeholder="123456" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-sage" />
             </label>
             <button type="submit" disabled={loading || code.length !== 6} className="w-full rounded-xl bg-sage px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{loading ? "Verifying..." : "Enable two-factor authentication"}</button>
           </form>
@@ -183,7 +183,6 @@ function RoleLogin() {
           </form>
         )}
 
-}
       </div>
     </AuthLayout>
   );
