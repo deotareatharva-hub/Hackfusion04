@@ -19,12 +19,13 @@ class Resolution(Base):
     id = Column(Integer, primary_key=True, index=True)
     grievance_id = Column(
         Integer, ForeignKey("grievances.id", ondelete="CASCADE"),
-        nullable=False, unique=True, index=True,
+        nullable=False, unique=True,
     )
     assigned_officer_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     assigned_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     status = Column(String(30), nullable=False, default="assigned", server_default="assigned")
     resolution_message = Column(Text, nullable=True)
+    citizen_feedback = Column(Text, nullable=True)
     start_at = Column(DateTime(timezone=True), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
     completed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
@@ -61,7 +62,7 @@ class Notification(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     grievance_id = Column(Integer, ForeignKey("grievances.id", ondelete="SET NULL"), nullable=True, index=True)
-    type = Column(String(30), nullable=False, default="status")
+    type = Column(String(30), nullable=False, default="status", server_default="status")
     title = Column(String(160), nullable=False)
     message = Column(String(1000), nullable=False)
     is_read = Column(Boolean, nullable=False, default=False, server_default="false")
