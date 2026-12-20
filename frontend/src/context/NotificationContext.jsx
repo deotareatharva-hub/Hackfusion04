@@ -1,58 +1,77 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useAuth } from "./AuthContext";
-import {
-    getNotifications,
-    markAllRead as markAllReadMock,
-    markRead as markReadMock,
-} from "../services/mock/notificationService";
+import api from "../services/api";
 
 const NotificationContext = createContext(null);
 
-export function NotificationProvider({ children }) {
-    const { user } = useAuth();
-    const role = user?.role;
-    const [version, setVersion] = useState(0);
-
-    // `version` is bumped after every read-state change to re-read storage.
-    const notifications = useMemo(
-        () => (role ? getNotifications(role) : []),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [role, version]
-    );
-
-    const markRead = useCallback(
-        (id) => {
-            if (!role) return;
-            markReadMock(role, id);
-            setVersion((v) => v + 1);
-        },
-        [role]
-    );
-
-    const markAllRead = useCallback(() => {
-        if (!role) return;
-        markAllReadMock(role);
-        setVersion((v) => v + 1);
-    }, [role]);
-
-    const value = useMemo(
-        () => ({
-            notifications,
-            unreadCount: notifications.filter((n) => !n.read).length,
-            markRead,
-            markAllRead,
-        }),
-        [notifications, markRead, markAllRead]
-    );
-
-    return (
-        <NotificationContext.Provider value={value}>
-            {children}
-        </NotificationContext.Provider>
-    );
+function normalizeNotification(item) {
+    return {
+        id: item.id,
+        type: item.type || "status",
+        title: item.title,
+        message: item.message,
+        grievanceId: item.grievance_id,
+        createdAt: item.created_at,
+        read: Boolean(item.is_read),
+    };
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
+export function NotificationProvider({ children }) {
+    const { user } = useAuth();
+    const [notifications, setNotifications] = useState([]);
+    const [error, setError] = useState("");
+
+    const loadNotifications = useCallback(async () => {
+        if (!user?.id) {
+            setNotifications([]);
+            return;
+        }
+        try {
+            const response = await api.get("/api/notifications/");
+            setNotifications(response.data.map(normalizeNotification));
+            setError("");
+        } catch {
+            setError("Unable to load notifications. Refresh to try again.");
+        }
+    }, [user?.id]);
+
+    useEffect(() => {
+        loadNotifications();
+        if (!user?.id) return undefined;
+        const interval = window.setInterval(loadNotifications, 20000);
+        return () => window.clearInterval(interval);
+    }, [loadNotifications, user?.id]);
+
+    const markRead = useCallback(async (id) => {
+        try {
+            await api.patch(`/api/notifications/${id}/read`);
+            setNotifications((items) => items.map((item) => item.id === id ? { ...item, read: true } : item));
+        } catch {
+            setError("Unable to update this notification.");
+        }
+    }, []);
+
+    const markAllRead = useCallback(async () => {
+        try {
+            await api.post("/api/notifications/read-all");
+            setNotifications((items) => items.map((item) => ({ ...item, read: true })));
+        } catch {
+            setError("Unable to mark notifications as read.");
+        }
+    }, []);
+
+    const value = useMemo(() => ({
+        notifications,
+        unreadCount: notifications.filter((item) => !item.read).length,
+        markRead,
+        markAllRead,
+        refreshNotifications: loadNotifications,
+        error,
+    }), [notifications, markRead, markAllRead, loadNotifications, error]);
+
+    return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;
+}
+
 export function useNotifications() {
     const ctx = useContext(NotificationContext);
     if (!ctx) throw new Error("useNotifications must be used inside NotificationProvider");
