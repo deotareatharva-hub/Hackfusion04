@@ -8,12 +8,14 @@ import DashboardLayout from "./components/layout/DashboardLayout";
 import ProtectedRoute from "./components/layout/ProtectedRoute";
 
 import Login from "./pages/auth/Login";
-import Register from "./pages/auth/Register";
+import AcceptInvitation from "./pages/auth/AcceptInvitation";
 
 import CitizenDashboard from "./pages/citizen/CitizenDashboard";
 import SubmitGrievance from "./pages/citizen/SubmitGrievance";
 import MyGrievances from "./pages/citizen/MyGrievances";
 import TrackGrievance from "./pages/citizen/TrackGrievance";
+
+import DepartmentAdminDashboard from "./pages/department-admin/DepartmentAdminDashboard";
 
 import OfficerDashboard from "./pages/officer/OfficerDashboard";
 import AssignedGrievances from "./pages/officer/AssignedGrievances";
@@ -31,15 +33,15 @@ import AIWorkflow from "./pages/admin/AIWorkflow";
 import GrievanceDetails from "./pages/shared/GrievanceDetails";
 import Notifications from "./pages/shared/Notifications";
 
-// "/" and the legacy "/submit-grievance" path send people to the right place.
+
 function HomeRedirect() {
     const { user } = useAuth();
-    return <Navigate to={user ? ROLE_HOME[user.role] : "/login"} replace />;
+    return <Navigate to={user ? (ROLE_HOME[user.role] || "/login") : "/login"} replace />;
 }
 
 function LegacySubmitRedirect() {
     const { user } = useAuth();
-    return <Navigate to={user ? "/citizen/submit" : "/login"} replace />;
+    return <Navigate to={user?.role === "citizen" ? "/citizen/submit" : "/login"} replace />;
 }
 
 function App() {
@@ -51,7 +53,8 @@ function App() {
                         <Route path="/" element={<HomeRedirect />} />
                         <Route path="/submit-grievance" element={<LegacySubmitRedirect />} />
                         <Route path="/login" element={<Login />} />
-                        <Route path="/register" element={<Register />} />
+                        <Route path="/register" element={<Navigate to="/login" replace />} />
+                        <Route path="/accept-invitation" element={<AcceptInvitation />} />
 
                         <Route element={<ProtectedRoute roles={["citizen"]} />}>
                             <Route element={<DashboardLayout />}>
@@ -64,31 +67,25 @@ function App() {
                             </Route>
                         </Route>
 
-                        {/* Department Officer Routes */}
-                        <Route element={<ProtectedRoute roles={["department_officer"]} />}>
+                        <Route element={<ProtectedRoute roles={["department_admin"]} />}>
                             <Route element={<DashboardLayout />}>
-                                <Route path="/department-officer" element={<OfficerDashboard />} />
-                                <Route path="/department-officer/grievances" element={<AssignedGrievances />} />
-                                <Route path="/department-officer/grievances/:id" element={<GrievanceDetails />} />
-                                <Route path="/department-officer/grievances/:id/update" element={<UpdateStatus />} />
-                                <Route path="/department-officer/resolutions" element={<ResolutionManagement />} />
-                                <Route path="/department-officer/notifications" element={<Notifications />} />
+                                <Route path="/department-admin" element={<DepartmentAdminDashboard />} />
+                                <Route path="/department-admin/notifications" element={<Notifications />} />
                             </Route>
                         </Route>
 
-                        {/* Grievance Officer Routes */}
-                        <Route element={<ProtectedRoute roles={["grievance_officer"]} />}>
+                        <Route element={<ProtectedRoute roles={["officer"]} />}>
                             <Route element={<DashboardLayout />}>
-                                <Route path="/grievance-officer" element={<OfficerDashboard />} />
-                                <Route path="/grievance-officer/grievances" element={<AssignedGrievances />} />
-                                <Route path="/grievance-officer/grievances/:id" element={<GrievanceDetails />} />
-                                <Route path="/grievance-officer/grievances/:id/update" element={<UpdateStatus />} />
-                                <Route path="/grievance-officer/resolutions" element={<ResolutionManagement />} />
-                                <Route path="/grievance-officer/notifications" element={<Notifications />} />
+                                <Route path="/officer" element={<OfficerDashboard />} />
+                                <Route path="/officer/grievances" element={<AssignedGrievances />} />
+                                <Route path="/officer/grievances/:id" element={<GrievanceDetails />} />
+                                <Route path="/officer/grievances/:id/update" element={<UpdateStatus />} />
+                                <Route path="/officer/resolutions" element={<ResolutionManagement />} />
+                                <Route path="/officer/notifications" element={<Notifications />} />
                             </Route>
                         </Route>
 
-                        <Route element={<ProtectedRoute roles={["admin"]} />}>
+                        <Route element={<ProtectedRoute roles={["system_admin"]} />}>
                             <Route element={<DashboardLayout />}>
                                 <Route path="/admin" element={<AdminDashboard />} />
                                 <Route path="/admin/grievances" element={<AllGrievances />} />
@@ -102,6 +99,14 @@ function App() {
                             </Route>
                         </Route>
 
+                        <Route
+                            path="/department-officer/*"
+                            element={<Navigate to="/officer" replace />}
+                        />
+                        <Route
+                            path="/grievance-officer/*"
+                            element={<Navigate to="/officer" replace />}
+                        />
                         <Route path="*" element={<HomeRedirect />} />
                     </Routes>
                 </BrowserRouter>
