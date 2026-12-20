@@ -12,12 +12,21 @@ const EMPTY_FORM = {
     title: "",
     description: "",
     category_code: "",
-    location: "",
+    taluka: "",
+    locality: "",
+    manual_location: "",
 };
+
+function parseJurisdictionLocations(mapping) {
+    if (!mapping) return [];
+    const listText = mapping.includes(":") ? mapping.slice(mapping.indexOf(":") + 1) : mapping;
+    return [...new Set(listText.split(";").map((item) => item.trim()).filter(Boolean))];
+}
 
 function SubmitGrievance() {
     const [form, setForm] = useState(EMPTY_FORM);
     const [categories, setCategories] = useState([]);
+    const [departments, setDepartments] = useState([]);
     const [loadingCategories, setLoadingCategories] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
@@ -25,9 +34,15 @@ function SubmitGrievance() {
 
     useEffect(() => {
         let cancelled = false;
-        getCategories()
-            .then((rows) => {
-                if (!cancelled) setCategories(rows);
+        Promise.all([
+            getCategories(),
+            api.get("/api/departments/"),
+        ])
+            .then(([categoryRows, departmentResponse]) => {
+                if (!cancelled) {
+                    setCategories(categoryRows);
+                    setDepartments(departmentResponse.data);
+                }
             })
             .catch((err) => {
                 if (!cancelled) setError(getErrorMessage(err));
@@ -43,6 +58,16 @@ function SubmitGrievance() {
         [categories, form.category_code]
     );
 
+    const selectedDepartment = useMemo(
+        () => departments.find((item) => item.id === selectedCategory?.responsible_department_id) || null,
+        [departments, selectedCategory]
+    );
+
+    const jurisdictionOptions = useMemo(
+        () => parseJurisdictionLocations(selectedDepartment?.jurisdiction_mapping),
+        [selectedDepartment]
+    );
+
     const categoryOptions = categories.map((item) => ({
         value: item.category_code,
         label: `${item.category} — ${item.subcategory}`,
@@ -50,7 +75,11 @@ function SubmitGrievance() {
 
     const handleChange = (event) => {
         const { name, value } = event.target;
-        setForm((current) => ({ ...current, [name]: value }));
+        setForm((current) => ({
+            ...current,
+            [name]: value,
+            ...(name === "category_code" ? { taluka: "", locality: "", manual_location: "" } : {}),
+        }));
         setError("");
     };
 
@@ -60,6 +89,20 @@ function SubmitGrievance() {
             setError("Please select the category that best describes your grievance.");
             return;
         }
+
+        const location = jurisdictionOptions.length
+            ? [form.taluka, form.locality].filter(Boolean).join(" — ")
+            : form.manual_location.trim();
+
+        if (jurisdictionOptions.length && !form.taluka) {
+            setError("Please select the taluka or jurisdiction where the issue occurred.");
+            return;
+        }
+        if (!location || location.length < 2) {
+            setError("Please enter the grievance location.");
+            return;
+        }
+
         setSubmitting(true);
         setError("");
         try {
@@ -67,7 +110,7 @@ function SubmitGrievance() {
                 title: form.title.trim(),
                 description: form.description.trim(),
                 category_code: form.category_code,
-                location: form.location.trim(),
+                location,
             });
             setSubmitted(response.data);
             setForm(EMPTY_FORM);
@@ -104,6 +147,10 @@ function SubmitGrievance() {
                             <p className="text-sm font-medium">{category?.responsible_department || "Department queue"}</p>
                         </div>
                         <div>
+                            <p className="text-xs text-slate-500">Location</p>
+                            <p className="text-sm font-medium">{submitted.location}</p>
+                        </div>
+                        <div>
                             <p className="text-xs text-slate-500">Status</p>
                             <p className="text-sm font-medium">Submitted — waiting for department review</p>
                         </div>
@@ -126,7 +173,7 @@ function SubmitGrievance() {
             <div>
                 <h1 className="text-2xl font-bold text-slate-800">Submit a Grievance</h1>
                 <p className="mt-2 text-sm text-slate-500">
-                    Choose the category, describe the issue and provide its location. Your grievance will go to that department for review.
+                    Choose the category, describe the issue and select where it occurred. Your grievance will go to the department responsible for that category.
                 </p>
             </div>
 
@@ -135,7 +182,7 @@ function SubmitGrievance() {
                     <div className="rounded-xl bg-sage-light/30 p-3 text-sage"><FileText size={22} /></div>
                     <div>
                         <h2 className="font-semibold">Complaint Information</h2>
-                        <p className="text-xs text-slate-500">All fields are required.</p>
+                        <p className="text-xs text-slate-500">All fields are required unless marked optional.</p>
                     </div>
                 </div>
 
@@ -187,17 +234,46 @@ function SubmitGrievance() {
                     </div>
                 )}
 
-                <Input
-                    label="Issue location"
-                    name="location"
-                    value={form.location}
-                    onChange={handleChange}
-                    placeholder="Enter area, street, landmark and city"
-                    icon={MapPin}
-                    maxLength={255}
-                    minLength={2}
-                    required
-                />
+                {selectedCategory && jurisdictionOptions.length > 0 && (
+                    <>
+                        <Select
+                            label="Taluka / jurisdiction"
+                            name="taluka"
+                            value={form.taluka}
+                            onChange={handleChange}
+                            placeholder="Select the taluka where the issue occurred"
+                            options={jurisdictionOptions.map((value) => ({ value, label: value }))}
+                            required
+                        />
+                        <Input
+                            label="Area, street or landmark (optional)"
+                            name="locality"
+                            value={form.locality}
+                            onChange={handleChange}
+                            placeholder="e.g. Near bus stand, Shivaji Nagar"
+                            icon={MapPin}
+                            maxLength={180}
+                        />
+                    </>
+                )}
+
+                {selectedCategory && jurisdictionOptions.length === 0 && (
+                    <Input
+                        label="Issue location"
+                        name="manual_location"
+                        value={form.manual_location}
+                        onChange={handleChange}
+                        placeholder="Enter area, street, landmark and city"
+                        icon={MapPin}
+                        maxLength={255}
+                        minLength={2}
+                        required
+                    />
+                )}
+
+                {!selectedCategory && (
+                    <Notice tone="info">Select a category first. The available jurisdiction options will then be shown.</Notice>
+                )}
 
                 {error && <Notice tone="error">{error}</Notice>}
 
