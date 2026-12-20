@@ -30,6 +30,7 @@ import ManageCategories from "./pages/admin/ManageCategories";
 import AllGrievances from "./pages/admin/AllGrievances";
 import Analytics from "./pages/admin/Analytics";
 import AIWorkflow from "./pages/admin/AIWorkflow";
+import HumanReviewCentre from "./pages/admin/HumanReviewCentre";
 
 import GrievanceDetails from "./pages/shared/GrievanceDetails";
 import Notifications from "./pages/shared/Notifications";
@@ -90,6 +91,7 @@ function App() {
                             <Route element={<DashboardLayout />}>
                                 <Route path="/admin" element={<AdminDashboard />} />
                                 <Route path="/admin/grievances" element={<AllGrievances />} />
+                                <Route path="/admin/review" element={<HumanReviewCentre />} />
                                 <Route path="/admin/grievances/:id" element={<GrievanceDetails />} />
                                 <Route path="/admin/users" element={<ManageUsers />} />
                                 <Route path="/admin/departments" element={<ManageDepartments />} />
