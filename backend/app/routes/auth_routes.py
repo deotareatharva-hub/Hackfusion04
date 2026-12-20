@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from google.auth.transport import requests
 from google.oauth2 import id_token
 from pydantic import BaseModel, EmailStr, Field
+from typing import Literal
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -54,6 +55,7 @@ class StaffActivationRequest(BaseModel):
 class StaffLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=1024)
+    expected_role: Literal["system_admin", "department_admin", "officer"]
 
 
 class MFACodeRequest(BaseModel):
@@ -281,7 +283,7 @@ def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):
 
     if (
         not user
-        or user.role not in STAFF_ROLES
+        or user.role != payload.expected_role
         or not user.is_active
         or not verify_password(payload.password, user.hashed_password)
     ):
