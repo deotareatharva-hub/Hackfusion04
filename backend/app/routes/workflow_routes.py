@@ -130,6 +130,7 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
         "assigned_by_user_id": resolution.assigned_by_user_id,
         "status": resolution.status,
         "resolution_message": resolution.resolution_message,
+        "citizen_feedback": resolution.citizen_feedback,
         "start_at": resolution.start_at,
         "completed_at": resolution.completed_at,
         "completed_by_user_id": resolution.completed_by_user_id,
@@ -441,9 +442,7 @@ def confirm_resolution(
     resolution.citizen_confirmed_at = datetime.now(timezone.utc)
     resolution.citizen_confirmed_by_user_id = current_user.id
     if data.feedback and data.feedback.strip():
-        resolution.resolution_message = (
-            resolution.resolution_message or ""
-        ) + f"\n\nCitizen feedback: {data.feedback.strip()}"
+        resolution.citizen_feedback = data.feedback.strip()
     grievance.status = "resolved"
     _notify(db, resolution.assigned_officer_id, grievance.id, "resolution", "Citizen confirmed resolution",
             f"The citizen confirmed that grievance #{grievance.id} is resolved.")
