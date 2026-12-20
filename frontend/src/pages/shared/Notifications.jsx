@@ -65,8 +65,11 @@ function Notifications() {
                                         <p className="mt-0.5 text-sm text-slate-600">{item.message}</p>
                                         <p className="mt-1 text-xs text-slate-400">{timeAgo(item.createdAt)}</p>
                                         {item.grievanceId && (
-                                            <Link to={`${grievanceBase}/${item.grievanceId}`} className="mt-2 inline-block text-xs font-semibold text-sage hover:underline">
-                                                Open grievance #{item.grievanceId}
+                                            <Link
+                                                to={user.role === "department_admin" ? grievanceBase : `${grievanceBase}/${item.grievanceId}`}
+                                                className="mt-2 inline-block text-xs font-semibold text-sage hover:underline"
+                                            >
+                                                {user.role === "department_admin" ? "Open department queue" : `Open grievance #${item.grievanceId}`}
                                             </Link>
                                         )}
                                     </div>
