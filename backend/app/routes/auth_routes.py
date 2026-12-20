@@ -1,6 +1,5 @@
 import base64
 import hashlib
-import secrets
 from io import BytesIO
 
 import qrcode
@@ -22,7 +21,7 @@ from app.dependencies import (
 )
 from app.models.role_profiles import Citizen, DepartmentAdmin, Officer
 from app.models.user import User
-from app.models.user_security import MFARecoveryCode, StaffInvitation, UserMFA
+from app.models.user_security import StaffInvitation, UserMFA
 from app.security.mfa import (
     build_provisioning_uri,
     decrypt_totp_secret,
@@ -115,15 +114,12 @@ def _mfa_setup_required(user: User) -> dict:
     }
 
 
-def _access_response(user: User, db: Session, recovery_codes: list[str] | None = None) -> dict:
+def _access_response(user: User, db: Session) -> dict:
     result = {
         "access_token": _issue_access_token(user),
         "token_type": "bearer",
         "user": _user_response(user, db),
     }
-    if recovery_codes is not None:
-        # Recovery codes are displayed once and are never stored in plaintext.
-        result["recovery_codes"] = recovery_codes
     return result
 
 
@@ -365,7 +361,7 @@ def confirm_staff_mfa(
     current_user: User = Depends(get_mfa_setup_user),
     db: Session = Depends(get_db),
 ):
-    """Confirm authenticator enrollment, issue recovery codes and activate the session."""
+    """Confirm authenticator enrollment and activate the session."""
     mfa_record = db.query(UserMFA).filter(
         UserMFA.user_id == current_user.id
     ).first()
@@ -388,28 +384,11 @@ def confirm_staff_mfa(
         raise HTTPException(status_code=400, detail="Invalid authenticator code.")
 
     now = datetime.now(timezone.utc)
-    recovery_codes = [secrets.token_urlsafe(12) for _ in range(8)]
 
     try:
         mfa_record.is_enabled = True
         mfa_record.confirmed_at = now
         mfa_record.last_verified_at = now
-
-        db.query(MFARecoveryCode).filter(
-            MFARecoveryCode.user_id == current_user.id
-        ).delete(synchronize_session=False)
-
-        for recovery_code in recovery_codes:
-            code_hash = hashlib.sha256(
-                recovery_code.encode("utf-8")
-            ).hexdigest()
-            db.add(
-                MFARecoveryCode(
-                    user_id=current_user.id,
-                    code_hash=code_hash,
-                )
-            )
-
         db.commit()
         db.refresh(current_user)
     except Exception:
@@ -419,7 +398,7 @@ def confirm_staff_mfa(
             detail="Unable to complete MFA enrollment.",
         )
 
-    return _access_response(current_user, db, recovery_codes)
+    return _access_response(current_user, db)
 
 
 @router.post("/staff/mfa/verify")
@@ -428,7 +407,7 @@ def verify_staff_mfa(
     current_user: User = Depends(get_mfa_pending_user),
     db: Session = Depends(get_db),
 ):
-    """Verify a TOTP or one-time recovery code after password login."""
+    """Verify the authenticator TOTP code after password login."""
     mfa_record = db.query(UserMFA).filter(
         UserMFA.user_id == current_user.id
     ).first()
@@ -448,21 +427,7 @@ def verify_staff_mfa(
             detail="MFA encryption configuration is invalid.",
         )
 
-    valid = verify_totp_code(secret, payload.code)
-
-    if not valid:
-        code_hash = hashlib.sha256(payload.code.encode("utf-8")).hexdigest()
-        recovery = db.query(MFARecoveryCode).filter(
-            MFARecoveryCode.user_id == current_user.id,
-            MFARecoveryCode.code_hash == code_hash,
-            MFARecoveryCode.used_at.is_(None),
-        ).first()
-
-        if recovery:
-            recovery.used_at = datetime.now(timezone.utc)
-            valid = True
-
-    if not valid:
+    if not verify_totp_code(secret, payload.code):
         raise HTTPException(status_code=401, detail="Invalid authenticator code.")
 
     mfa_record.last_verified_at = datetime.now(timezone.utc)
