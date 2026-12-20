@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { Users, FileText, CheckCircle2, Clock, Timer, History } from "lucide-react";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
-import DemoBadge from "../../components/common/DemoBadge";
 import Notice from "../../components/common/Notice";
 import { LoadingState } from "../../components/common/Loading";
 import { ErrorState } from "../../components/common/States";
