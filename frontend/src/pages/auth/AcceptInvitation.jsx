@@ -71,6 +71,7 @@ function AcceptInvitation() {
         }
 
         setLoading(true);
+        let roleForRecovery = "";
         try {
             const activation = await activateStaffAccount({
                 invitationToken,
@@ -79,6 +80,7 @@ function AcceptInvitation() {
             });
 
             const role = activation.role;
+            roleForRecovery = role;
             if (!activation.mfa_setup_token || !ROLE_HOME[role]) {
                 throw new Error("The server returned an incomplete staff activation response.");
             }
@@ -99,7 +101,10 @@ function AcceptInvitation() {
                 "Unable to activate this account."
             );
             // The invitation may already have been accepted if MFA setup failed.
-            if (activatedRole) setStage("setup_failed");
+            if (roleForRecovery) {
+                setActivatedRole(roleForRecovery);
+                setStage("setup_failed");
+            }
         } finally {
             setLoading(false);
         }
