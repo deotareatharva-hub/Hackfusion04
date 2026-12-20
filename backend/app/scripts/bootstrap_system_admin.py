@@ -10,6 +10,7 @@ import sys
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
+import app.models  # noqa: F401 - register all SQLAlchemy models
 from app.models.role_profiles import SystemAdmin
 from app.models.user import User
 from app.security.passwords import hash_password
