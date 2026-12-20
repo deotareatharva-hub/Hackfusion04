@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - refactor/phase-1-auth-db
+      - feature/manual-grievance-resolution-workflow
   pull_request:
     branches:
       - main
