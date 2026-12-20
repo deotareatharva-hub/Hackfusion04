@@ -51,7 +51,11 @@ function DepartmentAdminDashboard() {
         }
     }, []);
 
-    useEffect(() => { reload(); }, [reload]);
+    useEffect(() => {
+        reload();
+        const interval = window.setInterval(reload, 20000);
+        return () => window.clearInterval(interval);
+    }, [reload]);
 
     const categoryMap = useMemo(
         () => Object.fromEntries(categories.map((category) => [category.category_code, category])),
