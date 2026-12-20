@@ -25,23 +25,21 @@ export const NAVIGATION = {
         { name: "Notifications", to: "/citizen/notifications", icon: Bell },
     ],
 
-    department_officer: [
-        { name: "Dashboard", to: "/department-officer", icon: LayoutDashboard, end: true },
-        { name: "Department Grievances", to: "/department-officer/grievances", icon: ClipboardList },
-        { name: "Resolution Management", to: "/department-officer/resolutions", icon: CheckCircle2 },
-        { name: "Notifications", to: "/department-officer/notifications", icon: Bell },
+    department_admin: [
+        { name: "Dashboard", to: "/department-admin", icon: LayoutDashboard, end: true },
+        { name: "Department Queue", to: "/department-admin/grievances", icon: ClipboardList },
+        { name: "Officers", to: "/department-admin/officers", icon: Users },
+        { name: "Notifications", to: "/department-admin/notifications", icon: Bell },
     ],
 
-    grievance_officer: [
-        { name: "Dashboard", to: "/grievance-officer", icon: LayoutDashboard, end: true },
-        { name: "All Grievances", to: "/grievance-officer/grievances", icon: FileText },
-        { name: "Escalated Grievances", to: "/grievance-officer/escalations", icon: AlertTriangle },
-        { name: "Monitoring", to: "/grievance-officer/monitoring", icon: Activity },
-        { name: "Resolution Oversight", to: "/grievance-officer/resolutions", icon: ShieldCheck },
-        { name: "Notifications", to: "/grievance-officer/notifications", icon: Bell },
+    officer: [
+        { name: "Dashboard", to: "/officer", icon: LayoutDashboard, end: true },
+        { name: "Assigned Grievances", to: "/officer/grievances", icon: ClipboardList },
+        { name: "Resolution Management", to: "/officer/resolutions", icon: CheckCircle2 },
+        { name: "Notifications", to: "/officer/notifications", icon: Bell },
     ],
 
-    admin: [
+    system_admin: [
         { name: "Dashboard", to: "/admin", icon: LayoutDashboard, end: true },
         { name: "All Grievances", to: "/admin/grievances", icon: FileText },
         { name: "Manage Users", to: "/admin/users", icon: Users },
@@ -49,6 +47,8 @@ export const NAVIGATION = {
         { name: "Manage Categories", to: "/admin/categories", icon: Tags },
         { name: "Analytics & Reports", to: "/admin/analytics", icon: BarChart3 },
         { name: "AI Workflow", to: "/admin/ai", icon: Sparkles },
+        { name: "Monitoring", to: "/admin/monitoring", icon: Activity },
+        { name: "Audit Logs", to: "/admin/audit-logs", icon: ShieldCheck },
         { name: "Notifications", to: "/admin/notifications", icon: Bell },
     ],
 };
@@ -62,4 +62,3 @@ export function getPageTitle(role, pathname) {
 
     return match?.name || "GrievSathi";
 }
-export const DEMO_CITIZEN_ID = 1;
