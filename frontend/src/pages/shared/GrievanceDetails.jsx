@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { ArrowLeft, Pencil, CheckCircle2 } from "lucide-react";
 import Button from "../../components/common/Button";
@@ -19,6 +20,7 @@ const BACK = {
 function GrievanceDetails() {
     const { id: rawId } = useParams();
     const { user } = useAuth();
+    const [resolutionConfirmed, setResolutionConfirmed] = useState(false);
     const id = parseGrievanceId(rawId);
     const { grievance, loading, error, notFound } = useGrievance(id);
     const back = BACK[user.role] || BACK.citizen;
@@ -42,6 +44,7 @@ function GrievanceDetails() {
         return <>{backButton}<EmptyState title="Not available" message="This grievance is not associated with your account." /></>;
     }
 
+    const displayGrievance = resolutionConfirmed ? { ...grievance, status: "resolved" } : grievance;
     const actions = user.role === "officer" ? (
         <>
             <Button to={`/officer/grievances/${id}/update`} icon={Pencil}>Open resolution task</Button>
@@ -52,8 +55,12 @@ function GrievanceDetails() {
     return (
         <>
             {backButton}
-            <GrievanceDetailView grievance={grievance} role={user.role} actions={actions} />
-            {user.role === "citizen" && <div className="mt-6"><ResolutionReviewPanel grievanceId={id} /></div>}
+            <GrievanceDetailView grievance={displayGrievance} role={user.role} actions={actions} />
+            {user.role === "citizen" && (
+                <div className="mt-6">
+                    <ResolutionReviewPanel grievanceId={id} onConfirmed={() => setResolutionConfirmed(true)} />
+                </div>
+            )}
         </>
     );
 }
