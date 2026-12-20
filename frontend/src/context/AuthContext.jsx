@@ -27,10 +27,8 @@ export function AuthProvider({ children }) {
 
     useEffect(() => {
         let cancelled = false;
-
         const restoreSession = async () => {
             const token = localStorage.getItem("grievsathi_token");
-
             if (!token) {
                 if (!cancelled) {
                     setUser(null);
@@ -38,39 +36,26 @@ export function AuthProvider({ children }) {
                 }
                 return;
             }
-
             try {
                 const response = await api.get("/api/auth/me");
-                if (!cancelled) {
-                    setUser(toAccount(response.data));
-                }
+                if (!cancelled) setUser(toAccount(response.data));
             } catch {
                 localStorage.removeItem("grievsathi_token");
-                if (!cancelled) {
-                    setUser(null);
-                }
+                if (!cancelled) setUser(null);
             } finally {
-                if (!cancelled) {
-                    setIsLoading(false);
-                }
+                if (!cancelled) setIsLoading(false);
             }
         };
-
         restoreSession();
-
-        return () => {
-            cancelled = true;
-        };
+        return () => { cancelled = true; };
     }, []);
 
     const persistLogin = useCallback((responseData) => {
         const accessToken = responseData?.access_token;
         const backendUser = responseData?.user;
-
         if (!accessToken || !backendUser) {
             throw new Error("The authentication server returned an incomplete session.");
         }
-
         localStorage.setItem("grievsathi_token", accessToken);
         const account = toAccount(backendUser);
         setUser(account);
@@ -82,10 +67,11 @@ export function AuthProvider({ children }) {
         return persistLogin(response.data);
     }, [persistLogin]);
 
-    const staffLogin = useCallback(async ({ email, password }) => {
+    const staffLogin = useCallback(async ({ email, password, expectedRole }) => {
         const response = await api.post("/api/auth/staff/login", {
             email,
             password,
+            expected_role: expectedRole,
         });
         return response.data;
     }, []);
@@ -151,33 +137,15 @@ export function AuthProvider({ children }) {
             confirmStaffMfa,
             verifyStaffMfa,
         }),
-        [
-            user,
-            isLoading,
-            logout,
-            googleLogin,
-            staffLogin,
-            activateStaffAccount,
-            setupStaffMfa,
-            confirmStaffMfa,
-            verifyStaffMfa,
-        ]
+        [user, isLoading, logout, googleLogin, staffLogin, activateStaffAccount, setupStaffMfa, confirmStaffMfa, verifyStaffMfa]
     );
 
-    return (
-        <AuthContext.Provider value={value}>
-            {children}
-        </AuthContext.Provider>
-    );
+    return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
     const ctx = useContext(AuthContext);
-
-    if (!ctx) {
-        throw new Error("useAuth must be used inside AuthProvider");
-    }
-
+    if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
     return ctx;
 }
