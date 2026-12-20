@@ -1,98 +1,185 @@
-import { useMemo, useState } from "react";
-import { Search, UserPlus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Search, UserPlus, RefreshCw } from "lucide-react";
+
 import PageHeader from "../../components/common/PageHeader";
 import Card from "../../components/common/Card";
-import Button from "../../components/common/Button";
-import DataTable from "../../components/common/DataTable";
-import DemoBadge from "../../components/common/DemoBadge";
-import Modal from "../../components/common/Modal";
 import Notice from "../../components/common/Notice";
-import { Input, Select } from "../../components/common/FormFields";
 import { ROLE_LABEL } from "../../config/constants";
-import { addUser, getUsers, setUserActive } from "../../services/mock/userService";
+import api from "../../services/api";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const EMPTY = { fullName: "", email: "", role: "citizen", departmentName: "" };
 
 function ManageUsers() {
-    const [users, setUsers] = useState(() => getUsers());
+    const [users, setUsers] = useState([]);
+    const [departments, setDepartments] = useState([]);
     const [search, setSearch] = useState("");
-    const [role, setRole] = useState("");
-    const [modalOpen, setModalOpen] = useState(false);
-    const [form, setForm] = useState(EMPTY);
-    const [errors, setErrors] = useState({});
+    const [roleFilter, setRoleFilter] = useState("");
+    const [form, setForm] = useState({
+        full_name: "",
+        email: "",
+        role: "department_admin",
+        department_id: "",
+    });
+    const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
+    const [error, setError] = useState("");
+    const [success, setSuccess] = useState("");
 
-    const refresh = () => setUsers(getUsers());
-
-    const rows = useMemo(() => {
-        const q = search.trim().toLowerCase();
-        return users.filter(
-            (u) =>
-                (!role || u.role === role) &&
-                (!q || u.fullName.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
-        );
-    }, [users, search, role]);
-
-    const submit = () => {
-        const next = {};
-        if (form.fullName.trim().length < 3) next.fullName = "Enter the full name.";
-        if (!EMAIL_RE.test(form.email.trim())) next.email = "Enter a valid email.";
-        setErrors(next);
-        if (Object.keys(next).length) return;
+    const loadData = async () => {
+        setLoading(true);
+        setError("");
         try {
-            addUser(form);
-            refresh();
-            setModalOpen(false);
-            setForm(EMPTY);
+            const [usersResponse, departmentsResponse] = await Promise.all([
+                api.get("/api/admin/users"),
+                api.get("/api/departments/"),
+            ]);
+            setUsers(usersResponse.data);
+            setDepartments(departmentsResponse.data);
         } catch (err) {
-            setErrors({ email: err.message });
+            setError(
+                err.response?.data?.detail ||
+                "Unable to load accounts. Sign in with a system administrator account."
+            );
+        } finally {
+            setLoading(false);
         }
     };
 
-    const columns = [
-        { key: "fullName", header: "Name", render: (u) => <span className="font-medium">{u.fullName}</span> },
-        { key: "email", header: "Email", render: (u) => <span className="text-slate-600">{u.email}</span> },
-        { key: "role", header: "Role", render: (u) => <span className="rounded-full bg-sage-light/30 px-2.5 py-1 text-xs font-semibold text-sage">{ROLE_LABEL[u.role]}</span> },
-        { key: "departmentName", header: "Department", render: (u) => <span className="text-slate-600">{u.departmentName || "—"}</span> },
-        {
-            key: "active",
-            header: "Status",
-            render: (u) => (
-                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${u.active ? "bg-green-50 text-green-700" : "bg-slate-100 text-slate-500"}`}>
-                    {u.active ? "Active" : "Inactive"}
-                </span>
-            ),
-        },
-        {
-            key: "action",
-            header: "",
-            render: (u) => (
-                <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                        setUserActive(u.id, !u.active);
-                        refresh();
-                    }}
-                >
-                    {u.active ? "Deactivate" : "Activate"}
-                </Button>
-            ),
-        },
-    ];
+    useEffect(() => {
+        loadData();
+    }, []);
+
+    const rows = useMemo(() => {
+        const query = search.trim().toLowerCase();
+        return users.filter((user) => (
+            (!roleFilter || user.role === roleFilter) &&
+            (!query ||
+                user.full_name?.toLowerCase().includes(query) ||
+                user.email?.toLowerCase().includes(query))
+        ));
+    }, [users, search, roleFilter]);
+
+    const submitInvitation = async (event) => {
+        event.preventDefault();
+        setError("");
+        setSuccess("");
+
+        if (!form.department_id) {
+            setError("Select the department for this staff account.");
+            return;
+        }
+
+        setSubmitting(true);
+        try {
+            const response = await api.post("/api/admin/users", {
+                full_name: form.full_name.trim(),
+                email: form.email.trim().toLowerCase(),
+                role: form.role,
+                department_id: Number(form.department_id),
+            });
+
+            setSuccess(response.data.message || "Staff invitation sent.");
+            setForm({
+                full_name: "",
+                email: "",
+                role: "department_admin",
+                department_id: "",
+            });
+            await loadData();
+        } catch (err) {
+            setError(
+                err.response?.data?.detail ||
+                "Unable to create the staff invitation."
+            );
+        } finally {
+            setSubmitting(false);
+        }
+    };
 
     return (
-        <>
+        <div className="space-y-6">
             <PageHeader
                 title="Manage Users"
-                subtitle="Citizens, officers and administrators on the platform."
-                badge={<DemoBadge label="Demo user directory" title="No users endpoint exists on the backend yet" />}
-                actions={<Button icon={UserPlus} onClick={() => setModalOpen(true)}>Add User</Button>}
+                subtitle="View platform accounts and invite department administrators or officers."
+                actions={
+                    <button
+                        type="button"
+                        onClick={loadData}
+                        disabled={loading}
+                        className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50"
+                    >
+                        <RefreshCw size={16} />
+                        Refresh
+                    </button>
+                }
             />
-            <Notice tone="info" className="mb-6">
-                User accounts aren&apos;t exposed by the backend yet. This directory is sample data plus accounts
-                created in this browser; changes are not saved to the database.
-            </Notice>
+
+            {error && <Notice tone="error">{error}</Notice>}
+            {success && <Notice tone="success">{success}</Notice>}
+
+            <Card title="Invite staff member" subtitle="Accounts are activated through a one-time email invitation.">
+                <form onSubmit={submitInvitation} className="grid gap-4 md:grid-cols-2">
+                    <label className="block text-sm font-medium text-slate-700">
+                        Full name
+                        <input
+                            required
+                            minLength={2}
+                            maxLength={100}
+                            value={form.full_name}
+                            onChange={(event) => setForm({ ...form, full_name: event.target.value })}
+                            className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-sage"
+                            placeholder="Staff member name"
+                        />
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                        Email address
+                        <input
+                            type="email"
+                            required
+                            value={form.email}
+                            onChange={(event) => setForm({ ...form, email: event.target.value })}
+                            className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-sage"
+                            placeholder="name@example.com"
+                        />
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                        Role
+                        <select
+                            value={form.role}
+                            onChange={(event) => setForm({ ...form, role: event.target.value })}
+                            className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-sage"
+                        >
+                            <option value="department_admin">{ROLE_LABEL.department_admin}</option>
+                            <option value="officer">{ROLE_LABEL.officer}</option>
+                        </select>
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                        Department
+                        <select
+                            required
+                            value={form.department_id}
+                            onChange={(event) => setForm({ ...form, department_id: event.target.value })}
+                            className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-sage"
+                        >
+                            <option value="">Select a department</option>
+                            {departments.map((department) => (
+                                <option key={department.id} value={department.id}>
+                                    {department.department_code} — {department.name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    <div className="md:col-span-2">
+                        <button
+                            type="submit"
+                            disabled={submitting || loading || departments.length === 0}
+                            className="inline-flex items-center gap-2 rounded-xl bg-sage px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                        >
+                            <UserPlus size={17} />
+                            {submitting ? "Sending invitation..." : "Create account and send invitation"}
+                        </button>
+                    </div>
+                </form>
+            </Card>
 
             <Card padded={false}>
                 <div className="flex flex-wrap items-end gap-3 border-b border-beige/70 p-5">
@@ -101,52 +188,68 @@ function ManageUsers() {
                         <input
                             type="search"
                             value={search}
-                            onChange={(e) => setSearch(e.target.value)}
+                            onChange={(event) => setSearch(event.target.value)}
                             placeholder="Search by name or email"
                             aria-label="Search users"
                             className="w-full rounded-xl border border-beige py-3 pl-11 pr-4 text-sm outline-none focus:border-sage focus:ring-2 focus:ring-sage/20"
                         />
                     </div>
-                    <div className="w-full sm:w-44">
-                        <Select
+                    <div className="w-full sm:w-56">
+                        <select
                             aria-label="Filter by role"
-                            value={role}
-                            onChange={(e) => setRole(e.target.value)}
-                            placeholder="All roles"
-                            options={Object.entries(ROLE_LABEL).map(([value, label]) => ({ value, label }))}
-                        />
+                            value={roleFilter}
+                            onChange={(event) => setRoleFilter(event.target.value)}
+                            className="w-full rounded-xl border border-beige px-3 py-3 text-sm outline-none focus:border-sage"
+                        >
+                            <option value="">All roles</option>
+                            {Object.entries(ROLE_LABEL).map(([value, label]) => (
+                                <option key={value} value={value}>{label}</option>
+                            ))}
+                        </select>
                     </div>
                 </div>
-                <DataTable columns={columns} rows={rows} emptyMessage="No users match your search." />
-            </Card>
 
-            <Modal
-                open={modalOpen}
-                onClose={() => setModalOpen(false)}
-                title="Add User"
-                footer={
-                    <>
-                        <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
-                        <Button onClick={submit}>Add user</Button>
-                    </>
-                }
-            >
-                <div className="space-y-4">
-                    <Input label="Full name" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} error={errors.fullName} />
-                    <Input label="Email" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} error={errors.email} />
-                    <Select
-                        label="Role"
-                        value={form.role}
-                        onChange={(e) => setForm({ ...form, role: e.target.value })}
-                        options={Object.entries(ROLE_LABEL).map(([value, label]) => ({ value, label }))}
-                    />
-                    {form.role === "officer" && (
-                        <Input label="Department (optional)" value={form.departmentName} onChange={(e) => setForm({ ...form, departmentName: e.target.value })} />
-                    )}
-                    <p className="text-xs text-slate-500">Saved in this browser only (demo).</p>
-                </div>
-            </Modal>
-        </>
+                {loading ? (
+                    <p className="p-6 text-sm text-slate-500">Loading accounts...</p>
+                ) : rows.length === 0 ? (
+                    <p className="p-6 text-sm text-slate-500">No accounts match your search.</p>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="min-w-full text-left text-sm">
+                            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                                <tr>
+                                    <th className="px-5 py-3">User</th>
+                                    <th className="px-5 py-3">Role</th>
+                                    <th className="px-5 py-3">Department</th>
+                                    <th className="px-5 py-3">Account</th>
+                                    <th className="px-5 py-3">MFA</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {rows.map((user) => (
+                                    <tr key={user.id}>
+                                        <td className="px-5 py-4">
+                                            <p className="font-semibold text-slate-800">{user.full_name}</p>
+                                            <p className="text-xs text-slate-500">{user.email}</p>
+                                        </td>
+                                        <td className="px-5 py-4">{ROLE_LABEL[user.role] || user.role}</td>
+                                        <td className="px-5 py-4">{user.department_name || "—"}</td>
+                                        <td className="px-5 py-4">
+                                            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${user.is_active ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>
+                                                {user.is_active ? "Active" : "Pending"}
+                                            </span>
+                                        </td>
+                                        <td className="px-5 py-4">
+                                            {user.role === "citizen" ? "Not required" : user.mfa_enabled ? "Enabled" : "Pending"}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </Card>
+        </div>
     );
 }
 
