@@ -1,150 +1,262 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { ArrowLeft, Save } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, Clock3, Play, Upload } from "lucide-react";
+import api from "../../services/api";
 import PageHeader from "../../components/common/PageHeader";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
-import DemoBadge from "../../components/common/DemoBadge";
 import Notice from "../../components/common/Notice";
-import { Select, Textarea } from "../../components/common/FormFields";
+import { Textarea } from "../../components/common/FormFields";
 import { LoadingState } from "../../components/common/Loading";
 import { EmptyState, ErrorState } from "../../components/common/States";
-import { PriorityBadge, StatusBadge } from "../../components/common/StatusBadge";
-import StatusTimeline from "../../components/grievance/StatusTimeline";
+import { StatusBadge } from "../../components/common/StatusBadge";
 import useGrievance from "../../hooks/useGrievance";
-import { useAuth } from "../../context/AuthContext";
-import { saveStatusUpdate } from "../../services/mock/demoStatusService";
-import { OFFICER_STATUS_OPTIONS, getStatusMeta } from "../../utils/status";
+import { getErrorMessage } from "../../utils/errors";
 import { formatGrievanceId, parseGrievanceId } from "../../utils/format";
 
-function UpdateForm({ grievance }) {
-    const { user } = useAuth();
-    const [status, setStatus] = useState(grievance.statusKey);
-    const [remarks, setRemarks] = useState("");
-    const [resolution, setResolution] = useState(grievance.resolution || "");
-    const [errors, setErrors] = useState({});
-    const [saved, setSaved] = useState(false);
 
-    const needsResolution = status === "resolved";
-    const needsRemarks = status === "rejected";
+function PhotoEvidence({ photo }) {
+    const [src, setSrc] = useState("");
+    const [error, setError] = useState("");
 
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        const next = {};
-        if (needsResolution && resolution.trim().length < 10) next.resolution = "Describe the resolution (at least 10 characters).";
-        if (needsRemarks && remarks.trim().length < 5) next.remarks = "Give a reason for rejecting this grievance.";
-        setErrors(next);
-        if (Object.keys(next).length) return;
-
-        saveStatusUpdate(grievance.id, {
-            status,
-            remarks: remarks.trim(),
-            resolution: needsResolution ? resolution.trim() : undefined,
-            actor: user.fullName,
-        });
-        setSaved(true);
-        setRemarks("");
-    };
+    useEffect(() => {
+        let active = true;
+        let objectUrl = "";
+        api.get(`/api/workflow/photos/${photo.id}`, { responseType: "blob" })
+            .then((response) => {
+                objectUrl = URL.createObjectURL(response.data);
+                if (active) setSrc(objectUrl);
+            })
+            .catch(() => {
+                if (active) setError("Unable to load this proof photo.");
+            });
+        return () => {
+            active = false;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [photo.id]);
 
     return (
-        <div className="grid gap-6 lg:grid-cols-3">
-            <Card className="lg:col-span-2" title="Update Status" action={<DemoBadge label="Saved in this browser only" title="No status-update endpoint exists on the backend yet" />}>
-                <form onSubmit={handleSubmit} noValidate className="space-y-5">
-                    <Notice tone="warn">
-                        The backend has no endpoint to update a grievance, so this change is stored locally for
-                        demonstration and is not written to the database.
-                    </Notice>
-
-                    <Select
-                        label="New status"
-                        value={status}
-                        onChange={(e) => {
-                            setStatus(e.target.value);
-                            setSaved(false);
-                        }}
-                        options={OFFICER_STATUS_OPTIONS.map((s) => ({ value: s, label: getStatusMeta(s).label }))}
-                    />
-
-                    {needsResolution && (
-                        <Textarea
-                            label="Resolution details"
-                            required
-                            rows={4}
-                            value={resolution}
-                            onChange={(e) => setResolution(e.target.value)}
-                            placeholder="What action resolved this grievance?"
-                            error={errors.resolution}
-                        />
-                    )}
-
-                    <Textarea
-                        label={needsRemarks ? "Reason for rejection" : "Remarks (optional)"}
-                        required={needsRemarks}
-                        rows={3}
-                        value={remarks}
-                        onChange={(e) => setRemarks(e.target.value)}
-                        placeholder="Add a note for the audit trail"
-                        error={errors.remarks}
-                    />
-
-                    {saved && (
-                        <Notice tone="success">
-                            Status updated to {getStatusMeta(status).label} (local demo update).{" "}
-                            <Button to={`/officer/grievances/${grievance.id}`} variant="ghost" size="sm" className="!px-1 underline">
-                                View grievance
-                            </Button>
-                        </Notice>
-                    )}
-
-                    <div className="flex justify-end gap-3 border-t border-beige pt-5">
-                        <Button to={`/officer/grievances/${grievance.id}`} variant="secondary">Cancel</Button>
-                        <Button type="submit" icon={Save}>Save status</Button>
-                    </div>
-                </form>
-            </Card>
-
-            <div className="space-y-6">
-                <Card title="Grievance Summary">
-                    <p className="text-xs font-semibold text-sage">{formatGrievanceId(grievance.id)}</p>
-                    <p className="mt-1 text-sm font-semibold">{grievance.title}</p>
-                    <p className="mt-1 text-xs text-slate-500">{grievance.categoryName} · {grievance.departmentName}</p>
-                    <div className="mt-3 flex gap-2">
-                        <StatusBadge status={grievance.status} />
-                        <PriorityBadge priority={grievance.priority} />
-                    </div>
-                </Card>
-                <Card title="Current Progress">
-                    <StatusTimeline status={grievance.status} history={grievance.overrideHistory} />
-                </Card>
+        <div className="overflow-hidden rounded-xl border border-beige bg-white">
+            {src ? <img src={src} alt={`${photo.photo_type} work proof`} className="h-52 w-full object-cover" /> :
+                <div className="flex h-52 items-center justify-center bg-cream text-xs text-slate-500">{error || "Loading photo…"}</div>}
+            <div className="p-3">
+                <p className="text-sm font-semibold capitalize">{photo.photo_type}-work photo</p>
+                <p className="mt-1 truncate text-xs text-slate-500">{photo.file_name}</p>
             </div>
         </div>
     );
 }
 
+
 function UpdateStatus() {
     const { id: rawId } = useParams();
     const id = parseGrievanceId(rawId);
-    const { grievance, loading, error, notFound } = useGrievance(id);
+    const { grievance, loading: grievanceLoading, error: grievanceError, notFound } = useGrievance(id);
+
+    const [resolution, setResolution] = useState(null);
+    const [loadingTask, setLoadingTask] = useState(true);
+    const [taskError, setTaskError] = useState("");
+    const [actionError, setActionError] = useState("");
+    const [success, setSuccess] = useState("");
+    const [uploadingType, setUploadingType] = useState("");
+    const [message, setMessage] = useState("");
+    const [saving, setSaving] = useState(false);
+
+    const loadTask = useCallback(async () => {
+        if (id == null) return;
+        setLoadingTask(true);
+        setTaskError("");
+        try {
+            const response = await api.get(`/api/workflow/grievances/${id}/resolution`);
+            setResolution(response.data.resolution);
+            setMessage(response.data.resolution?.resolution_message || "");
+        } catch (err) {
+            setTaskError(getErrorMessage(err));
+        } finally {
+            setLoadingTask(false);
+        }
+    }, [id]);
+
+    useEffect(() => { loadTask(); }, [loadTask]);
+
+    const startTask = async () => {
+        setSaving(true);
+        setActionError("");
+        setSuccess("");
+        try {
+            await api.post(`/api/workflow/grievances/${id}/start`);
+            setSuccess("Task started. Record the before-work photo before carrying out the work.");
+            await loadTask();
+        } catch (err) {
+            setActionError(getErrorMessage(err));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const uploadPhoto = async (photoType, file) => {
+        if (!file) return;
+        setUploadingType(photoType);
+        setActionError("");
+        setSuccess("");
+        try {
+            const formData = new FormData();
+            formData.append("photo_type", photoType);
+            formData.append("file", file);
+            await api.post(
+                `/api/workflow/grievances/${id}/photos`,
+                formData,
+                { headers: { "Content-Type": "multipart/form-data" } }
+            );
+            setSuccess(`${photoType === "before" ? "Before-work" : "After-work"} photo uploaded.`);
+            await loadTask();
+        } catch (err) {
+            setActionError(getErrorMessage(err));
+        } finally {
+            setUploadingType("");
+        }
+    };
+
+    const submitCompletion = async (event) => {
+        event.preventDefault();
+        if (message.trim().length < 10) {
+            setActionError("Enter at least 10 characters describing the work completed.");
+            return;
+        }
+        setSaving(true);
+        setActionError("");
+        setSuccess("");
+        try {
+            await api.post(`/api/workflow/grievances/${id}/complete`, {
+                resolution_message: message.trim(),
+            });
+            setSuccess("Completion submitted. The citizen and department admin have been notified.");
+            await loadTask();
+        } catch (err) {
+            setActionError(getErrorMessage(err));
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const beforePhoto = resolution?.photos?.find((photo) => photo.photo_type === "before");
+    const afterPhoto = resolution?.photos?.find((photo) => photo.photo_type === "after");
+    const canEdit = resolution?.status === "in_progress";
+
+    if (id == null) return <EmptyState title="Invalid grievance ID" />;
+    if (grievanceLoading || loadingTask) return <LoadingState message="Loading assigned task…" />;
+    if (notFound) return <EmptyState title="Grievance not found" message={`No grievance with ID #${id} exists.`} />;
+    if (grievanceError) return <ErrorState message={grievanceError} />;
+    if (taskError) return <ErrorState message={taskError} />;
 
     return (
-        <>
-            <Button to={`/officer/grievances/${rawId}`} variant="ghost" size="sm" icon={ArrowLeft} className="mb-4 -ml-3">
-                Back to grievance
-            </Button>
-            <PageHeader title="Update Grievance Status" subtitle="Move the grievance forward and keep the citizen informed." />
-            {id == null ? (
-                <EmptyState title="Invalid grievance ID" />
-            ) : loading ? (
-                <LoadingState />
-            ) : notFound ? (
-                <EmptyState title="Grievance not found" message={`No grievance with ID #${id} exists.`} />
-            ) : error ? (
-                <ErrorState message={error} />
-            ) : (
-                // key resets form state if the grievance changes
-                <UpdateForm key={grievance.id} grievance={grievance} />
+        <div className="space-y-6">
+            <Button to={`/officer/grievances/${rawId}`} variant="ghost" size="sm" icon={ArrowLeft}>Back to grievance</Button>
+            <PageHeader title="Resolution Task" subtitle={`${formatGrievanceId(id)} · ${grievance.title}`} />
+
+            <Card>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p className="text-sm font-semibold">{grievance.categoryName}{grievance.subcategory ? ` — ${grievance.subcategory}` : ""}</p>
+                        <p className="mt-1 text-sm text-slate-500">{grievance.location}</p>
+                    </div>
+                    <StatusBadge status={grievance.status} />
+                </div>
+                <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-slate-700">{grievance.description}</p>
+            </Card>
+
+            {success && <Notice tone="success">{success}</Notice>}
+            {actionError && <Notice tone="error">{actionError}</Notice>}
+
+            {!resolution && (
+                <Notice tone="warn">No resolution task is assigned to your account for this grievance.</Notice>
             )}
-        </>
+
+            {resolution?.status === "assigned" && (
+                <Card title="Task assigned" subtitle="Start the task when you are ready to begin the field work.">
+                    <p className="text-sm text-slate-600">Once started, the system records the start date and time.</p>
+                    <div className="mt-4"><Button icon={Play} onClick={startTask} loading={saving}>Start task</Button></div>
+                </Card>
+            )}
+
+            {resolution && (
+                <Card title="Task timeline">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="rounded-xl bg-cream p-4">
+                            <p className="text-xs text-slate-500">Started at</p>
+                            <p className="mt-1 text-sm font-semibold">{resolution.start_at ? new Date(resolution.start_at).toLocaleString() : "Not started"}</p>
+                        </div>
+                        <div className="rounded-xl bg-cream p-4">
+                            <p className="text-xs text-slate-500">Completed at</p>
+                            <p className="mt-1 text-sm font-semibold">{resolution.completed_at ? new Date(resolution.completed_at).toLocaleString() : "Not completed"}</p>
+                        </div>
+                    </div>
+                </Card>
+            )}
+
+            {canEdit && (
+                <>
+                    <Card title="Before and after work proof" subtitle="Upload one photo for each stage. JPG, PNG or WEBP, up to 5 MB per photo.">
+                        <div className="grid gap-5 md:grid-cols-2">
+                            <div className="space-y-3">
+                                <div className="flex items-center gap-2 text-sm font-semibold"><Camera size={17}/> Before work</div>
+                                {beforePhoto ? <PhotoEvidence photo={beforePhoto} /> : <Notice tone="info">Before-work photo not uploaded yet.</Notice>}
+                                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-beige px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-cream">
+                                    <Upload size={16}/>{uploadingType === "before" ? "Uploading…" : "Upload before photo"}
+                                    <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={Boolean(uploadingType)} onChange={(event) => uploadPhoto("before", event.target.files?.[0])}/>
+                                </label>
+                            </div>
+                            <div className="space-y-3">
+                                <div className="flex items-center gap-2 text-sm font-semibold"><Camera size={17}/> After work</div>
+                                {afterPhoto ? <PhotoEvidence photo={afterPhoto} /> : <Notice tone="info">After-work photo not uploaded yet.</Notice>}
+                                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-beige px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-cream">
+                                    <Upload size={16}/>{uploadingType === "after" ? "Uploading…" : "Upload after photo"}
+                                    <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={Boolean(uploadingType)} onChange={(event) => uploadPhoto("after", event.target.files?.[0])}/>
+                                </label>
+                            </div>
+                        </div>
+                    </Card>
+
+                    <Card title="Submit work completion">
+                        <form onSubmit={submitCompletion} className="space-y-4">
+                            <Textarea
+                                label="Work completed and resolution details"
+                                required
+                                rows={5}
+                                minLength={10}
+                                maxLength={5000}
+                                value={message}
+                                onChange={(event) => setMessage(event.target.value)}
+                                placeholder="Describe the work performed and how the grievance was addressed."
+                            />
+                            <Notice tone="info">You must upload both before-work and after-work photos. Submitting this form sends the case to the citizen for confirmation; it does not close the grievance.</Notice>
+                            <div className="flex justify-end">
+                                <Button type="submit" icon={CheckCircle2} loading={saving} disabled={!beforePhoto || !afterPhoto || message.trim().length < 10 || Boolean(uploadingType)}>
+                                    Submit completion for citizen review
+                                </Button>
+                            </div>
+                        </form>
+                    </Card>
+                </>
+            )}
+
+            {resolution && ["awaiting_citizen", "resolved"].includes(resolution.status) && (
+                <Card title={resolution.status === "resolved" ? "Resolution confirmed" : "Completion submitted"}>
+                    <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{resolution.resolution_message}</p>
+                    <div className="mt-3 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
+                        <p>Completed: {resolution.completed_at ? new Date(resolution.completed_at).toLocaleString() : "—"}</p>
+                        <p>Completed by user ID: {resolution.completed_by_user_id || "—"}</p>
+                    </div>
+                    <div className="mt-5 grid gap-4 md:grid-cols-2">
+                        {resolution.photos.map((photo) => <PhotoEvidence key={photo.id} photo={photo}/>)}
+                    </div>
+                    {resolution.status === "awaiting_citizen" && (
+                        <Notice tone="info" className="mt-4">Waiting for the citizen to review the completion message and photos.</Notice>
+                    )}
+                </Card>
+            )}
+        </div>
     );
 }
 
