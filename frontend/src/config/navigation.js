@@ -11,9 +11,6 @@ import {
     Tags,
     BarChart3,
     Sparkles,
-    AlertTriangle,
-    Activity,
-    ShieldCheck,
 } from "lucide-react";
 
 export const NAVIGATION = {
@@ -27,8 +24,6 @@ export const NAVIGATION = {
 
     department_admin: [
         { name: "Dashboard", to: "/department-admin", icon: LayoutDashboard, end: true },
-        { name: "Department Queue", to: "/department-admin/grievances", icon: ClipboardList },
-        { name: "Officers", to: "/department-admin/officers", icon: Users },
         { name: "Notifications", to: "/department-admin/notifications", icon: Bell },
     ],
 
@@ -47,8 +42,6 @@ export const NAVIGATION = {
         { name: "Manage Categories", to: "/admin/categories", icon: Tags },
         { name: "Analytics & Reports", to: "/admin/analytics", icon: BarChart3 },
         { name: "AI Workflow", to: "/admin/ai", icon: Sparkles },
-        { name: "Monitoring", to: "/admin/monitoring", icon: Activity },
-        { name: "Audit Logs", to: "/admin/audit-logs", icon: ShieldCheck },
         { name: "Notifications", to: "/admin/notifications", icon: Bell },
     ],
 };
