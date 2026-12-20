@@ -124,10 +124,6 @@ function AcceptInvitation() {
         }
     };
 
-    const finishOnboarding = () => {
-        navigate(ROLE_HOME[activatedRole] || "/login", { replace: true });
-    };
-
     const title = stage === "setup"
         ? "Set up two-factor authentication"
         : stage === "setup_failed"
@@ -209,7 +205,7 @@ function AcceptInvitation() {
                                 autoComplete="one-time-code"
                                 required
                                 value={code}
-                                onChange={(event) => setCode(event.target.value.replace(/\\D/g, "").slice(0, 6))}
+                                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
                                 maxLength={6}
                                 placeholder="123456"
                                 className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-sage"
