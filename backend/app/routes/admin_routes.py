@@ -10,7 +10,7 @@ from app.dependencies import get_current_user
 from app.models.department import Department
 from app.models.role_profiles import Citizen, DepartmentAdmin, Officer, SystemAdmin
 from app.models.user import User
-from app.models.user_security import StaffInvitation
+from app.models.user_security import StaffInvitation, UserMFA
 from app.services.email_service import send_staff_invitation_email
 import hashlib
 import secrets
@@ -48,6 +48,54 @@ def require_system_admin(
 
     return current_user
 
+
+
+@router.get("/users")
+def list_users(
+    db: Session = Depends(get_db),
+    system_admin: User = Depends(require_system_admin),
+):
+    """Return account directory data without passwords, MFA secrets or invite tokens."""
+    users = db.query(User).order_by(User.created_at.desc()).all()
+    result = []
+
+    for user in users:
+        department_id = user.department_id
+
+        if user.role == "department_admin":
+            profile = db.query(DepartmentAdmin).filter(
+                DepartmentAdmin.user_id == user.id
+            ).first()
+            department_id = profile.department_id if profile else department_id
+        elif user.role == "officer":
+            profile = db.query(Officer).filter(
+                Officer.user_id == user.id
+            ).first()
+            department_id = profile.department_id if profile else department_id
+
+        department = None
+        if department_id:
+            department = db.query(Department).filter(
+                Department.id == department_id
+            ).first()
+
+        mfa = db.query(UserMFA).filter(
+            UserMFA.user_id == user.id
+        ).first()
+
+        result.append({
+            "id": user.id,
+            "full_name": user.full_name,
+            "email": user.email,
+            "role": user.role,
+            "department_id": department_id,
+            "department_name": department.name if department else None,
+            "is_active": user.is_active,
+            "mfa_enabled": bool(mfa and mfa.is_enabled),
+            "created_at": user.created_at,
+        })
+
+    return result
 
 @router.post("/users", status_code=201)
 def invite_staff_user(
