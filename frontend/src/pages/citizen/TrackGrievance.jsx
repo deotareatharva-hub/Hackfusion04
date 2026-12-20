@@ -34,7 +34,7 @@ function TrackGrievance() {
         setParams({ id: String(parseGrievanceId(input)) });
     };
 
-    const notMine = grievance && grievance.citizen_id !== user.backendCitizenId;
+    const notMine = grievance && grievance.citizen_id !== user.id;
 
     return (
         <>
