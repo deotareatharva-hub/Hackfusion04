@@ -16,8 +16,8 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Set FRONTEND_ORIGINS in Render to the deployed frontend origin(s),
-# separated by commas. Keep localhost defaults for local development.
+# Set FRONTEND_ORIGINS in Render to the deployed Vercel origin(s),
+# separated by commas. The deployed API does not fall back to localhost.
 frontend_origins = os.getenv("FRONTEND_ORIGINS", "")
 allowed_origins = [
     origin.strip().rstrip("/")
@@ -25,10 +25,9 @@ allowed_origins = [
     if origin.strip()
 ]
 if not allowed_origins:
-    allowed_origins = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ]
+    raise RuntimeError(
+        "FRONTEND_ORIGINS must contain the deployed Vercel frontend origin."
+    )
 
 app.add_middleware(
     CORSMiddleware,
