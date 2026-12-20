@@ -23,6 +23,9 @@ function ManageUsers() {
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
+    const [invitationUrl, setInvitationUrl] = useState("");
+    const [invitationExpiresAt, setInvitationExpiresAt] = useState("");
+    const [copied, setCopied] = useState(false);
 
     const loadData = async () => {
         setLoading(true);
@@ -58,10 +61,27 @@ function ManageUsers() {
         ));
     }, [users, search, roleFilter]);
 
+    const copyInvitationLink = async () => {
+        if (!invitationUrl) return;
+
+        try {
+            await navigator.clipboard.writeText(invitationUrl);
+            setCopied(true);
+        } catch {
+            // The read-only field remains available for manual selection/copy.
+            const field = document.getElementById("generated-invitation-link");
+            field?.focus();
+            field?.select();
+            setError("Automatic copy was blocked by the browser. Select the link and copy it manually.");
+        }
+    };
+
     const submitInvitation = async (event) => {
         event.preventDefault();
         setError("");
         setSuccess("");
+        setInvitationUrl("");
+        setCopied(false);
 
         if (!form.department_id) {
             setError("Select the department for this staff account.");
@@ -77,7 +97,9 @@ function ManageUsers() {
                 department_id: Number(form.department_id),
             });
 
-            setSuccess(response.data.message || "Staff invitation sent.");
+            setSuccess(response.data.message || "Staff invitation generated.");
+            setInvitationUrl(response.data.invitation_url || "");
+            setInvitationExpiresAt(response.data.expires_at || "");
             setForm({
                 full_name: "",
                 email: "",
@@ -86,6 +108,7 @@ function ManageUsers() {
             });
             await loadData();
         } catch (err) {
+            setInvitationUrl("");
             setError(
                 err.response?.data?.detail ||
                 "Unable to create the staff invitation."
@@ -99,7 +122,7 @@ function ManageUsers() {
         <div className="space-y-6">
             <PageHeader
                 title="Manage Users"
-                subtitle="View platform accounts and invite department administrators or officers."
+                subtitle="View platform accounts and generate one-time invitation links for department admins and officers."
                 actions={
                     <button
                         type="button"
@@ -116,7 +139,41 @@ function ManageUsers() {
             {error && <Notice tone="error">{error}</Notice>}
             {success && <Notice tone="success">{success}</Notice>}
 
-            <Card title="Invite staff member" subtitle="Accounts are activated through a one-time email invitation.">
+            {invitationUrl && (
+                <Card title="One-time staff invitation link" subtitle="Copy this link and share it directly with the staff member. It is shown only once.">
+                    <div className="space-y-3">
+                        <textarea
+                            id="generated-invitation-link"
+                            readOnly
+                            value={invitationUrl}
+                            rows={3}
+                            onFocus={(event) => event.target.select()}
+                            className="w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 outline-none focus:border-sage"
+                            aria-label="Generated staff invitation link"
+                        />
+                        <div className="flex flex-wrap items-center gap-3">
+                            <button
+                                type="button"
+                                onClick={copyInvitationLink}
+                                className="rounded-xl bg-sage px-4 py-2.5 text-sm font-semibold text-white"
+                            >
+                                {copied ? "Copied" : "Copy invitation link"}
+                            </button>
+                            {invitationExpiresAt && (
+                                <span className="text-xs text-slate-500">
+                                    Expires: {new Date(invitationExpiresAt).toLocaleString()}
+                                </span>
+                            )}
+                        </div>
+                        <p className="text-xs leading-5 text-slate-500">
+                            Treat this link like a password. Anyone who has it can activate this account before it expires.
+                            The link expires after 24 hours and cannot be used twice. Generating another link revokes earlier unused links for this account.
+                        </p>
+                    </div>
+                </Card>
+            )}
+
+            <Card title="Invite staff member" subtitle="Generate a one-time link, then copy and share it with the staff member yourself.">
                 <form onSubmit={submitInvitation} className="grid gap-4 md:grid-cols-2">
                     <label className="block text-sm font-medium text-slate-700">
                         Full name
@@ -175,7 +232,7 @@ function ManageUsers() {
                             className="inline-flex items-center gap-2 rounded-xl bg-sage px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
                         >
                             <UserPlus size={17} />
-                            {submitting ? "Sending invitation..." : "Create account and send invitation"}
+                            {submitting ? "Generating link..." : "Create account and generate link"}
                         </button>
                     </div>
                 </form>
