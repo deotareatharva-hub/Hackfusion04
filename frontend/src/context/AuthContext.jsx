@@ -123,10 +123,7 @@ export function AuthProvider({ children }) {
             { headers: { Authorization: `Bearer ${setupToken}` } }
         );
         const account = persistLogin(response.data);
-        return {
-            account,
-            recoveryCodes: response.data.recovery_codes ?? [],
-        };
+        return account;
     }, [persistLogin]);
 
     const verifyStaffMfa = useCallback(async (mfaToken, code) => {
