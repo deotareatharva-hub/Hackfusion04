@@ -1,5 +1,10 @@
+import base64
 import hashlib
 import secrets
+from io import BytesIO
+
+import qrcode
+from qrcode.image.svg import SvgPathImage
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -331,9 +336,18 @@ def setup_staff_mfa(
             detail="MFA encryption is not configured on the server.",
         )
 
+    provisioning_uri = build_provisioning_uri(secret, current_user.email)
+    qr_buffer = BytesIO()
+    qr_image = qrcode.make(provisioning_uri, image_factory=SvgPathImage)
+    qr_image.save(qr_buffer)
+    qr_code_data_url = "data:image/svg+xml;base64," + base64.b64encode(
+        qr_buffer.getvalue()
+    ).decode("ascii")
+
     return {
-        "provisioning_uri": build_provisioning_uri(secret, current_user.email),
-        "message": "Scan this URI with an authenticator app, then verify a six-digit code.",
+        "provisioning_uri": provisioning_uri,
+        "qr_code_data_url": qr_code_data_url,
+        "message": "Scan this QR code with an authenticator app, then verify a six-digit code.",
     }
 
 
