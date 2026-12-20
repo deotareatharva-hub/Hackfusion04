@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search, UserPlus, RefreshCw } from "lucide-react";
+import { Search, UserPlus, RefreshCw, Building2, ClipboardList, Check } from "lucide-react";
 
 import PageHeader from "../../components/common/PageHeader";
 import Card from "../../components/common/Card";
@@ -24,6 +24,7 @@ function ManageUsers() {
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [invitationUrl, setInvitationUrl] = useState("");
+    const [invitedRole, setInvitedRole] = useState("");
     const [invitationExpiresAt, setInvitationExpiresAt] = useState("");
     const [copied, setCopied] = useState(false);
 
@@ -81,6 +82,7 @@ function ManageUsers() {
         setError("");
         setSuccess("");
         setInvitationUrl("");
+        setInvitedRole("");
         setCopied(false);
 
         if (!form.department_id) {
@@ -99,6 +101,7 @@ function ManageUsers() {
 
             setSuccess(response.data.message || "Staff invitation generated.");
             setInvitationUrl(response.data.invitation_url || "");
+            setInvitedRole(response.data.user?.role || form.role);
             setInvitationExpiresAt(response.data.expires_at || "");
             setForm({
                 full_name: "",
@@ -140,7 +143,7 @@ function ManageUsers() {
             {success && <Notice tone="success">{success}</Notice>}
 
             {invitationUrl && (
-                <Card title="One-time staff invitation link" subtitle="Copy this link and share it directly with the staff member. It is shown only once.">
+                <Card title={invitedRole ? `${ROLE_LABEL[invitedRole]} invitation link` : "One-time staff invitation link"} subtitle={invitedRole ? `This link activates the ${ROLE_LABEL[invitedRole]} account you just created. Share it directly with that staff member.` : "Copy this link and share it directly with the staff member. It is shown only once."}>
                     <div className="space-y-3">
                         <textarea
                             id="generated-invitation-link"
@@ -198,19 +201,67 @@ function ManageUsers() {
                             placeholder="name@example.com"
                         />
                     </label>
+                    <div className="md:col-span-2">
+                        <p className="mb-2 block text-sm font-semibold text-slate-700">
+                            Choose the staff account type
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            <button
+                                type="button"
+                                aria-pressed={form.role === "department_admin"}
+                                onClick={() => {
+                                    setForm({ ...form, role: "department_admin" });
+                                    setInvitationUrl("");
+                                    setInvitedRole("");
+                                    setSuccess("");
+                                    setCopied(false);
+                                }}
+                                className={`rounded-2xl border p-4 text-left transition ${form.role === "department_admin" ? "border-sage bg-sage/5 ring-2 ring-sage/20" : "border-slate-200 bg-white hover:border-sage/60"}`}
+                            >
+                                <span className="flex items-center justify-between">
+                                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                                        <Building2 size={20} />
+                                    </span>
+                                    {form.role === "department_admin" && <Check size={18} className="text-sage" />}
+                                </span>
+                                <span className="mt-3 block font-semibold text-slate-800">
+                                    Invite Department Admin
+                                </span>
+                                <span className="mt-1 block text-xs leading-5 text-slate-500">
+                                    Manage the department's grievance queue and officers.
+                                </span>
+                            </button>
+
+                            <button
+                                type="button"
+                                aria-pressed={form.role === "officer"}
+                                onClick={() => {
+                                    setForm({ ...form, role: "officer" });
+                                    setInvitationUrl("");
+                                    setInvitedRole("");
+                                    setSuccess("");
+                                    setCopied(false);
+                                }}
+                                className={`rounded-2xl border p-4 text-left transition ${form.role === "officer" ? "border-sage bg-sage/5 ring-2 ring-sage/20" : "border-slate-200 bg-white hover:border-sage/60"}`}
+                            >
+                                <span className="flex items-center justify-between">
+                                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                                        <ClipboardList size={20} />
+                                    </span>
+                                    {form.role === "officer" && <Check size={18} className="text-sage" />}
+                                </span>
+                                <span className="mt-3 block font-semibold text-slate-800">
+                                    Invite Officer
+                                </span>
+                                <span className="mt-1 block text-xs leading-5 text-slate-500">
+                                    Handle assigned grievances and submit progress updates.
+                                </span>
+                            </button>
+                        </div>
+                    </div>
                     <label className="block text-sm font-medium text-slate-700">
-                        Role
-                        <select
-                            value={form.role}
-                            onChange={(event) => setForm({ ...form, role: event.target.value })}
-                            className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal outline-none focus:border-sage"
-                        >
-                            <option value="department_admin">{ROLE_LABEL.department_admin}</option>
-                            <option value="officer">{ROLE_LABEL.officer}</option>
-                        </select>
-                    </label>
-                    <label className="block text-sm font-medium text-slate-700">
-                        Department
+                        Assign department
+
                         <select
                             required
                             value={form.department_id}
@@ -232,7 +283,7 @@ function ManageUsers() {
                             className="inline-flex items-center gap-2 rounded-xl bg-sage px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
                         >
                             <UserPlus size={17} />
-                            {submitting ? "Generating link..." : "Create account and generate link"}
+                            {submitting ? "Generating link..." : `Create ${ROLE_LABEL[form.role]} account and generate invitation`}
                         </button>
                     </div>
                 </form>
