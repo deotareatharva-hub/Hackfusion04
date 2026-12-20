@@ -11,6 +11,7 @@ import {
     Tags,
     BarChart3,
     Sparkles,
+    ShieldCheck,
 } from "lucide-react";
 
 export const NAVIGATION = {
@@ -37,6 +38,7 @@ export const NAVIGATION = {
     system_admin: [
         { name: "Dashboard", to: "/admin", icon: LayoutDashboard, end: true },
         { name: "All Grievances", to: "/admin/grievances", icon: FileText },
+        { name: "Human Review Centre", to: "/admin/review", icon: ShieldCheck },
         { name: "Manage Users", to: "/admin/users", icon: Users },
         { name: "Manage Departments", to: "/admin/departments", icon: Building2 },
         { name: "Manage Categories", to: "/admin/categories", icon: Tags },
