@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import AuthLayout from "../../components/layout/AuthLayout";
 import Notice from "../../components/common/Notice";
@@ -8,8 +8,26 @@ import { useAuth } from "../../context/AuthContext";
 
 
 function AcceptInvitation() {
-    const [searchParams] = useSearchParams();
-    const invitationToken = searchParams.get("token") || "";
+    // The invitation token is carried in the URL fragment, which is not sent
+    // to Vercel, Render, or Referer headers.
+    const [invitationToken] = useState(() => {
+        const fragment = window.location.hash.startsWith("#")
+            ? window.location.hash.slice(1)
+            : "";
+        return new URLSearchParams(fragment).get("token") || "";
+    });
+
+    // Remove the bearer token from browser history after it has been captured.
+    // Keeping this side effect in useEffect is safe with React Strict Mode.
+    useEffect(() => {
+        if (!invitationToken) return;
+
+        window.history.replaceState(
+            {},
+            document.title,
+            window.location.pathname + window.location.search
+        );
+    }, [invitationToken]);
     const { activateStaffAccount } = useAuth();
 
     const [password, setPassword] = useState("");

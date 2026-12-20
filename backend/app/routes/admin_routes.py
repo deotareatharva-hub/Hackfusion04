@@ -1,5 +1,8 @@
+import hashlib
 import os
-from urllib.parse import urlencode
+import secrets
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
@@ -8,13 +11,14 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.department import Department
-from app.models.role_profiles import Citizen, DepartmentAdmin, Officer, SystemAdmin
+from app.models.role_profiles import (
+    Citizen,
+    DepartmentAdmin,
+    Officer,
+    SystemAdmin,
+)
 from app.models.user import User
-from app.models.user_security import StaffInvitation, UserMFA
-from app.services.email_service import send_staff_invitation_email
-import hashlib
-import secrets
-from datetime import datetime, timedelta, timezone
+from app.models.user_security import MFARecoveryCode, StaffInvitation, UserMFA
 
 
 router = APIRouter(prefix="/api/admin", tags=["System Administration"])
@@ -48,6 +52,28 @@ def require_system_admin(
 
     return current_user
 
+
+def _build_invitation_url(raw_token: str) -> str:
+    """Build an HTTPS frontend URL with the bearer token in its URL fragment.
+
+    URL fragments are not sent in HTTP requests or Referer headers. The frontend
+    reads the fragment and removes it from browser history before submitting it.
+    """
+    base_url = os.getenv("STAFF_INVITATION_BASE_URL", "").strip()
+    if not base_url:
+        raise RuntimeError("STAFF_INVITATION_BASE_URL is not configured.")
+
+    parsed = urlsplit(base_url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise RuntimeError(
+            "STAFF_INVITATION_BASE_URL must be an absolute HTTPS frontend URL."
+        )
+
+    # Ensure any existing fragment is discarded before adding the one-time token.
+    clean_base = urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, parsed.query, "")
+    )
+    return f"{clean_base}#{urlencode({'token': raw_token})}"
 
 
 @router.get("/users")
@@ -97,13 +123,14 @@ def list_users(
 
     return result
 
+
 @router.post("/users", status_code=201)
 def invite_staff_user(
     payload: CreateStaffRequest,
     db: Session = Depends(get_db),
     system_admin: User = Depends(require_system_admin),
 ):
-    """Provision a department admin or officer and email a one-time invitation."""
+    """Create/re-invite a staff account and return its one-time link to the admin."""
     if payload.role not in {"department_admin", "officer"}:
         raise HTTPException(
             status_code=400,
@@ -123,23 +150,41 @@ def invite_staff_user(
 
     try:
         if user:
-            if user.role != "citizen":
+            if user.role == "citizen":
+                # Preserve users.id so any existing grievance/audit references remain valid.
+                db.query(Citizen).filter(
+                    Citizen.user_id == user.id
+                ).delete(synchronize_session=False)
+                user.role = payload.role
+                user.google_sub = None
+                user.department_id = department.id
+                user.hashed_password = None
+                user.is_active = False
+                user.full_name = full_name
+            elif user.role == payload.role and not user.is_active:
+                # Re-issue an invitation for a pending/deactivated account of the same role.
+                user.department_id = department.id
+                user.full_name = full_name
+                user.hashed_password = None
+
+                # A deactivated staff account must enroll MFA again after a fresh invitation.
+                mfa_record = db.query(UserMFA).filter(
+                    UserMFA.user_id == user.id
+                ).first()
+                if mfa_record:
+                    mfa_record.secret_ciphertext = None
+                    mfa_record.is_enabled = False
+                    mfa_record.confirmed_at = None
+                    mfa_record.last_verified_at = None
+
+                db.query(MFARecoveryCode).filter(
+                    MFARecoveryCode.user_id == user.id
+                ).delete(synchronize_session=False)
+            else:
                 raise HTTPException(
                     status_code=409,
-                    detail="This email already belongs to a staff account.",
+                    detail="This email already belongs to an active account or a different staff role.",
                 )
-
-            # Explicit admin provisioning may convert an existing citizen account.
-            # Existing grievance rows remain attached to the same users.id.
-            db.query(Citizen).filter(
-                Citizen.user_id == user.id
-            ).delete(synchronize_session=False)
-            user.full_name = full_name
-            user.role = payload.role
-            user.department_id = department.id
-            user.google_sub = None
-            user.hashed_password = None
-            user.is_active = False
         else:
             user = User(
                 full_name=full_name,
@@ -154,46 +199,57 @@ def invite_staff_user(
             db.flush()
 
         if payload.role == "department_admin":
-            db.add(
-                DepartmentAdmin(
-                    user_id=user.id,
-                    department_id=department.id,
-                    created_by_user_id=system_admin.id,
+            profile = db.query(DepartmentAdmin).filter(
+                DepartmentAdmin.user_id == user.id
+            ).first()
+            if not profile:
+                db.add(
+                    DepartmentAdmin(
+                        user_id=user.id,
+                        department_id=department.id,
+                        created_by_user_id=system_admin.id,
+                    )
                 )
-            )
+            else:
+                profile.department_id = department.id
         else:
-            db.add(
-                Officer(
-                    user_id=user.id,
-                    department_id=department.id,
-                    created_by_user_id=system_admin.id,
+            profile = db.query(Officer).filter(
+                Officer.user_id == user.id
+            ).first()
+            if not profile:
+                db.add(
+                    Officer(
+                        user_id=user.id,
+                        department_id=department.id,
+                        created_by_user_id=system_admin.id,
+                    )
                 )
-            )
+            else:
+                profile.department_id = department.id
+
+        # Revoke previous unused invitation links before issuing a new one.
+        now = datetime.now(timezone.utc)
+        db.query(StaffInvitation).filter(
+            StaffInvitation.user_id == user.id,
+            StaffInvitation.accepted_at.is_(None),
+            StaffInvitation.revoked_at.is_(None),
+        ).update(
+            {"revoked_at": now},
+            synchronize_session=False,
+        )
 
         raw_token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-        invitation = StaffInvitation(
-            user_id=user.id,
-            token_hash=token_hash,
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
-            created_by_user_id=system_admin.id,
+        db.add(
+            StaffInvitation(
+                user_id=user.id,
+                token_hash=token_hash,
+                expires_at=now + timedelta(hours=24),
+                created_by_user_id=system_admin.id,
+            )
         )
-        db.add(invitation)
 
-        base_url = os.getenv("STAFF_INVITATION_BASE_URL")
-        if not base_url:
-            raise RuntimeError("STAFF_INVITATION_BASE_URL is not configured.")
-
-        separator = "&" if "?" in base_url else "?"
-        invitation_url = f"{base_url}{separator}{urlencode({'token': raw_token})}"
-
-        # Email delivery happens before commit so a delivery failure rolls back
-        # the pending account and invitation rather than creating an unusable account.
-        send_staff_invitation_email(
-            recipient=email,
-            full_name=full_name,
-            invitation_url=invitation_url,
-        )
+        invitation_url = _build_invitation_url(raw_token)
 
         db.commit()
         db.refresh(user)
@@ -208,11 +264,13 @@ def invite_staff_user(
         db.rollback()
         raise HTTPException(
             status_code=500,
-            detail="Unable to provision or send the staff invitation.",
+            detail="Unable to create the staff invitation.",
         )
 
     return {
-        "message": "Staff account created and invitation email sent.",
+        "message": "Staff invitation generated. Copy the link now; it is shown only once.",
+        "invitation_url": invitation_url,
+        "expires_at": now + timedelta(hours=24),
         "user": {
             "id": user.id,
             "full_name": user.full_name,
