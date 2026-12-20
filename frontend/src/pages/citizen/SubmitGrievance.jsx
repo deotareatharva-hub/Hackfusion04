@@ -4,7 +4,7 @@ import api from "../../services/api";
 import Button from "../../components/common/Button";
 import Notice from "../../components/common/Notice";
 import AIInsightsPanel from "../../components/grievance/AIInsightsPanel";
-import { useAuth } from "../../context/AuthContext";
+
 import { CITIZEN_AI_IDS } from "../../services/mock/aiService";
 
 // Reusable read-only policy summary (department / SLA / sensitivity).
@@ -58,7 +58,7 @@ const EMPTY_FORM = {
 };
 
 function SubmitGrievance() {
-    const { user } = useAuth();
+
 
     const [formData, setFormData] = useState(EMPTY_FORM);
 
@@ -136,9 +136,11 @@ function SubmitGrievance() {
         }
     };
 
+
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!aiAnalysis || !formData.category_code) {
+
+        if (!aiAnalysis) {
             setError("Please analyze your grievance with AI before submitting.");
             return;
         }
@@ -148,14 +150,20 @@ function SubmitGrievance() {
 
         try {
             const response = await api.post("/api/grievances/", {
-                ...formData,
-                citizen_id: user.backendCitizenId,
+                title: formData.title,
+                description: formData.description,
+                location: formData.location,
             });
 
             // Keep a snapshot of what was submitted for the success screen.
-            setSubmitted({ grievance: response.data, category: selectedCategory });
+            setSubmitted({
+                grievance: response.data,
+                category: selectedCategory,
+            });
+
             setFormData(EMPTY_FORM);
             setSelectedCategory(null);
+
         } catch (err) {
             setError(
                 err.response?.data?.detail ||
@@ -165,6 +173,7 @@ function SubmitGrievance() {
             setLoading(false);
         }
     };
+
 
     if (submitted) {
         const { grievance, category } = submitted;

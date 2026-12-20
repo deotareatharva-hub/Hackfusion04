@@ -64,14 +64,27 @@ function App() {
                             </Route>
                         </Route>
 
-                        <Route element={<ProtectedRoute roles={["officer"]} />}>
+                        {/* Department Officer Routes */}
+                        <Route element={<ProtectedRoute roles={["department_officer"]} />}>
                             <Route element={<DashboardLayout />}>
-                                <Route path="/officer" element={<OfficerDashboard />} />
-                                <Route path="/officer/grievances" element={<AssignedGrievances />} />
-                                <Route path="/officer/grievances/:id" element={<GrievanceDetails />} />
-                                <Route path="/officer/grievances/:id/update" element={<UpdateStatus />} />
-                                <Route path="/officer/resolutions" element={<ResolutionManagement />} />
-                                <Route path="/officer/notifications" element={<Notifications />} />
+                                <Route path="/department-officer" element={<OfficerDashboard />} />
+                                <Route path="/department-officer/grievances" element={<AssignedGrievances />} />
+                                <Route path="/department-officer/grievances/:id" element={<GrievanceDetails />} />
+                                <Route path="/department-officer/grievances/:id/update" element={<UpdateStatus />} />
+                                <Route path="/department-officer/resolutions" element={<ResolutionManagement />} />
+                                <Route path="/department-officer/notifications" element={<Notifications />} />
+                            </Route>
+                        </Route>
+
+                        {/* Grievance Officer Routes */}
+                        <Route element={<ProtectedRoute roles={["grievance_officer"]} />}>
+                            <Route element={<DashboardLayout />}>
+                                <Route path="/grievance-officer" element={<OfficerDashboard />} />
+                                <Route path="/grievance-officer/grievances" element={<AssignedGrievances />} />
+                                <Route path="/grievance-officer/grievances/:id" element={<GrievanceDetails />} />
+                                <Route path="/grievance-officer/grievances/:id/update" element={<UpdateStatus />} />
+                                <Route path="/grievance-officer/resolutions" element={<ResolutionManagement />} />
+                                <Route path="/grievance-officer/notifications" element={<Notifications />} />
                             </Route>
                         </Route>
 

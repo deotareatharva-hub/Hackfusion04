@@ -1,25 +1,23 @@
-// Global frontend constants.
-
 export const ROLES = {
     CITIZEN: "citizen",
-    OFFICER: "officer",
+    DEPARTMENT_OFFICER: "department_officer",
+    GRIEVANCE_OFFICER: "grievance_officer",
     ADMIN: "admin",
 };
 
 export const ROLE_HOME = {
     citizen: "/citizen",
-    officer: "/officer",
+    department_officer: "/department-officer",
+    grievance_officer: "/grievance-officer",
     admin: "/admin",
 };
 
 export const ROLE_LABEL = {
     citizen: "Citizen",
-    officer: "Officer",
+    department_officer: "Department Officer",
+    grievance_officer: "Grievance Officer",
     admin: "Administrator",
 };
 
-// The backend has no authentication endpoint yet. Grievance submission needs
-// an existing user row with role "citizen", so demo citizens submit as this ID.
-export const DEMO_CITIZEN_ID = 1;
-
 export const PAGE_SIZE = 10;
+export const DEMO_CITIZEN_ID = 1;
