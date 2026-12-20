@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, FileText, MapPin, Send } from "lucide-react";
-import { Link } from "react-router-dom";
 import api from "../../services/api";
 import { getCategories } from "../../services/categoryService";
 import Button from "../../components/common/Button";
