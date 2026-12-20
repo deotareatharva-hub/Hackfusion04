@@ -5,3 +5,14 @@ from app.models.grievance import Grievance
 from app.models.audit_log import AuditLog
 from app.models.grievance_category import GrievanceCategory
 from app.models.grievance_history import GrievanceHistory
+from app.models.role_profiles import (
+    Citizen,
+    DepartmentAdmin,
+    Officer,
+    SystemAdmin,
+)
+from app.models.user_security import (
+    MFARecoveryCode,
+    StaffInvitation,
+    UserMFA,
+)
