@@ -34,22 +34,37 @@ function SubmitGrievance() {
 
     useEffect(() => {
         let cancelled = false;
-        Promise.all([
-            getCategories(),
-            api.get("/api/departments/"),
-        ])
-            .then(([categoryRows, departmentResponse]) => {
-                if (!cancelled) {
-                    setCategories(categoryRows);
-                    setDepartments(departmentResponse.data);
-                }
-            })
-            .catch((err) => {
-                if (!cancelled) setError(getErrorMessage(err));
-            })
-            .finally(() => {
-                if (!cancelled) setLoadingCategories(false);
-            });
+
+        const loadFormData = async () => {
+            // Categories and departments are independent resources. A failure in
+            // the department directory must not prevent the category dropdown
+            // from being populated.
+            const [categoryResult, departmentResult] = await Promise.allSettled([
+                getCategories(),
+                api.get("/api/departments/"),
+            ]);
+
+            if (cancelled) return;
+
+            if (categoryResult.status === "fulfilled" && Array.isArray(categoryResult.value)) {
+                setCategories(categoryResult.value);
+            } else {
+                const categoryError = categoryResult.status === "rejected"
+                    ? categoryResult.reason
+                    : new Error("The category service returned an invalid response.");
+                setError(getErrorMessage(categoryError));
+            }
+
+            if (departmentResult.status === "fulfilled" && Array.isArray(departmentResult.value.data)) {
+                setDepartments(departmentResult.value.data);
+            }
+            // If the department directory is unavailable, category selection
+            // still works and the form falls back to manual location entry.
+
+            setLoadingCategories(false);
+        };
+
+        loadFormData();
         return () => { cancelled = true; };
     }, []);
 
