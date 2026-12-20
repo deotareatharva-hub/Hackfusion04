@@ -12,7 +12,7 @@ import useOfficerQueue from "../../hooks/useOfficerQueue";
 import { useAuth } from "../../context/AuthContext";
 import { getSlaInfo } from "../../utils/sla";
 import { getStatusMeta, normalizePriority } from "../../utils/status";
-import { formatDateTime, formatGrievanceId, timeAgo } from "../../utils/format";
+import { formatGrievanceId } from "../../utils/format";
 
 function OfficerDashboard() {
     const { user } = useAuth();
