@@ -2,9 +2,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
-import jwt
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials
 from google.auth.transport import requests
 from google.oauth2 import id_token
 from pydantic import BaseModel, EmailStr, Field
