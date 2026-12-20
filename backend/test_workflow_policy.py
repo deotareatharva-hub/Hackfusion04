@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.ai.nodes.policy import policy_agent
+from app.routes.workflow_routes import _matches_image_signature
 
 
 class FakeQuery:
@@ -59,6 +60,15 @@ class ManualWorkflowPolicyTests(unittest.TestCase):
         self.assertTrue(result["auto_resolution_allowed"])
         self.assertEqual(result["recommended_department_id"], 2)
         self.assertTrue(session.closed)
+
+    def test_valid_proof_photo_signatures_are_accepted(self):
+        self.assertTrue(_matches_image_signature("image/jpeg", b"\\xff\\xd8\\xffpayload"))
+        self.assertTrue(_matches_image_signature("image/png", b"\\x89PNG\\r\\n\\x1a\\npayload"))
+        self.assertTrue(_matches_image_signature("image/webp", b"RIFF1234WEBPpayload"))
+
+    def test_mismatched_photo_content_is_rejected(self):
+        self.assertFalse(_matches_image_signature("image/jpeg", b"not really a jpeg"))
+        self.assertFalse(_matches_image_signature("image/png", b"\\xff\\xd8\\xfffake png"))
 
     def test_sensitive_category_still_requires_human_review(self):
         session = FakeSession(self.make_category(
