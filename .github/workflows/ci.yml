@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - refactor/phase-1-auth-db
+      - feature/manual-grievance-resolution-workflow
   pull_request:
     branches:
       - main
@@ -29,11 +30,11 @@ jobs:
         working-directory: backend
         run: python -m compileall -q app migrations
 
-      - name: Test AI category matching
+      - name: Test AI policy and workflow behaviour
         working-directory: backend
         env:
           DATABASE_URL: sqlite:///./test.db
-        run: python -m unittest test_ai_category_pipeline -v
+        run: python -m unittest test_ai_category_pipeline test_workflow_policy -v
 
   frontend-build:
     name: Frontend production build

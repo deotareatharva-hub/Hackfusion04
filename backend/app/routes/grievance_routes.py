@@ -1,7 +1,5 @@
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
 
 from app.database import get_db
 from app.dependencies import get_current_user
@@ -9,29 +7,15 @@ from app.models.grievance import Grievance
 from app.models.user import User
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.grievance_category import GrievanceCategory
-from app.schemas.grievance import (
-    GrievanceCreate,
-    GrievanceResponse
-)
-from app.ai.pipeline import grievance_pipeline
+from app.models.workflow import Notification
+from app.schemas.grievance import GrievanceCreate, GrievanceResponse
 
 
-router = APIRouter(
-    prefix="/api/grievances",
-    tags=["Grievances"]
-)
-
-
-class GrievanceAnalyze(BaseModel):
-    title: str
-    description: str
-    location: str = ""
+router = APIRouter(prefix="/api/grievances", tags=["Grievances"])
 
 
 def get_visible_grievances(db: Session, user: User):
-    """
-    Apply server-side grievance visibility for the four canonical roles.
-    """
+    """Apply server-side grievance visibility for the four canonical roles."""
     query = db.query(Grievance)
 
     if user.role == "system_admin":
@@ -41,209 +25,101 @@ def get_visible_grievances(db: Session, user: User):
         profile = db.query(DepartmentAdmin).filter(
             DepartmentAdmin.user_id == user.id
         ).first()
-        department_id = profile.department_id if profile else user.department_id
-
-        if not department_id:
-            raise HTTPException(
-                status_code=403,
-                detail="No department is assigned to this department administrator.",
-            )
-
-        return query.filter(Grievance.department_id == department_id)
+        if not profile:
+            raise HTTPException(status_code=403, detail="Department admin profile is missing.")
+        return query.filter(Grievance.department_id == profile.department_id)
 
     if user.role == "officer":
         profile = db.query(Officer).filter(
             Officer.user_id == user.id
         ).first()
         if not profile:
-            raise HTTPException(
-                status_code=403,
-                detail="Officer profile is missing.",
-            )
-
-        # Officers see only work orders assigned to their own account.
+            raise HTTPException(status_code=403, detail="Officer profile is missing.")
         return query.filter(Grievance.assigned_officer_id == user.id)
 
     if user.role == "citizen":
         return query.filter(Grievance.citizen_id == user.id)
 
-    raise HTTPException(
-        status_code=403,
-        detail="You are not authorized to access grievances.",
-    )
+    raise HTTPException(status_code=403, detail="You are not authorized to access grievances.")
 
-@router.post(
-    "/",
-    response_model=GrievanceResponse,
-    status_code=201
-)
+
+@router.post("/", response_model=GrievanceResponse, status_code=201)
 def create_grievance(
     grievance_data: GrievanceCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
+    """Create a manually categorized grievance and route it to its department queue."""
     if current_user.role != "citizen":
-        raise HTTPException(
-            status_code=403,
-            detail="Only citizens can submit grievances."
-        )
+        raise HTTPException(status_code=403, detail="Only citizens can submit grievances.")
 
-    state = {
-        "title": grievance_data.title,
-        "description": grievance_data.description,
-        "location": grievance_data.location or ""
-    }
-
-    try:
-        result = grievance_pipeline(state)
-
-    except Exception as e:
-        print("AI PIPELINE ERROR:", repr(e))
-
-        result = {
-            "category_match_status": "error",
-            "requires_human_review": True,
-            "is_sensitive": True,
-            "identity_hiding": True,
-            "errors": [str(e)]
-        }
-
-    category = None
-
-    if (
-        result.get("category_match_status") == "matched"
-        and result.get("category_code")
-    ):
-        category = db.query(GrievanceCategory).filter(
-            GrievanceCategory.category_code == result["category_code"]
-        ).first()
-
+    category = db.query(GrievanceCategory).filter(
+        GrievanceCategory.category_code == grievance_data.category_code
+    ).first()
     if not category:
-        requires_human_review = True
-        is_sensitive = True
-        identity_hiding = True
-        department_id = None
-        category_code = None
-        priority = "high"
-
-    else:
-        requires_human_review = bool(
-            result.get("requires_human_review", True)
-        )
-
-        is_sensitive = bool(
-            result.get("is_sensitive", True)
-        )
-
-        identity_hiding = bool(
-            result.get("identity_hiding", True)
-        )
-
-        category_code = category.category_code
-        department_id = category.responsible_department_id
-        priority = category.default_priority
+        raise HTTPException(status_code=422, detail="Select a valid grievance category.")
 
     new_grievance = Grievance(
         citizen_id=current_user.id,
-        title=grievance_data.title,
-        description=grievance_data.description,
-        category_code=category_code,
-        location=grievance_data.location,
-        priority=priority,
-        department_id=department_id,
-        is_sensitive=is_sensitive,
-        requires_human_review=requires_human_review,
-        identity_hiding=identity_hiding,
-        status="submitted"
+        title=grievance_data.title.strip(),
+        description=grievance_data.description.strip(),
+        category_code=category.category_code,
+        location=grievance_data.location.strip(),
+        priority=category.default_priority,
+        department_id=category.responsible_department_id,
+        is_sensitive=bool(category.sensitive),
+        requires_human_review=bool(category.sensitive),
+        identity_hiding=bool(category.identity_hiding),
+        status="submitted",
     )
 
     try:
         db.add(new_grievance)
+        db.flush()
+
+        admins = db.query(DepartmentAdmin.user_id).filter(
+            DepartmentAdmin.department_id == category.responsible_department_id
+        ).all()
+        for (admin_user_id,) in admins:
+            db.add(Notification(
+                user_id=admin_user_id,
+                grievance_id=new_grievance.id,
+                type="assignment",
+                title="New grievance received",
+                message=f"A new grievance #{new_grievance.id} was submitted to your department queue.",
+            ))
+
         db.commit()
         db.refresh(new_grievance)
-
         return new_grievance
-
-    except Exception as e:
+    except HTTPException:
         db.rollback()
-        print("GRIEVANCE DATABASE ERROR:", repr(e))
-
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to save grievance."
-        )
-
-
-@router.post("/analyze")
-def analyze_grievance(
-    data: GrievanceAnalyze,
-    current_user: User = Depends(get_current_user)
-):
-    if current_user.role != "citizen":
-        raise HTTPException(
-            status_code=403,
-            detail="Only citizens can analyze grievance submissions."
-        )
-
-    state = {
-        "title": data.title,
-        "description": data.description,
-        "location": data.location
-    }
-
-    result = grievance_pipeline(state)
-
-    return {
-        "ai_category": result.get("ai_category"),
-        "confidence": result.get("confidence"),
-        "category_code": result.get("category_code"),
-        "category_match_status": result.get("category_match_status"),
-        "category_match_details": result.get("category_match_details"),
-        "is_sensitive": result.get("is_sensitive", False),
-        "identity_hiding": result.get("identity_hiding", False),
-        "requires_human_review": result.get("requires_human_review", True),
-        "human_review_reason": result.get("human_review_reason"),
-        "sla_days": result.get("sla_days"),
-        "errors": result.get("errors", [])
-    }
+        raise
+    except Exception as exc:
+        db.rollback()
+        print("GRIEVANCE DATABASE ERROR:", repr(exc))
+        raise HTTPException(status_code=500, detail="Failed to submit grievance.") from exc
 
 
-@router.get(
-    "/",
-    response_model=list[GrievanceResponse]
-)
+@router.get("/", response_model=list[GrievanceResponse])
 def get_grievances(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-    return get_visible_grievances(
-        db,
-        current_user
-    ).order_by(
+    return get_visible_grievances(db, current_user).order_by(
         Grievance.created_at.desc()
     ).all()
 
 
-@router.get(
-    "/{grievance_id}",
-    response_model=GrievanceResponse
-)
+@router.get("/{grievance_id}", response_model=GrievanceResponse)
 def get_grievance(
     grievance_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-    grievance = get_visible_grievances(
-        db,
-        current_user
-    ).filter(
+    grievance = get_visible_grievances(db, current_user).filter(
         Grievance.id == grievance_id
     ).first()
-
     if not grievance:
-        raise HTTPException(
-            status_code=404,
-            detail="Grievance not found."
-        )
-
+        raise HTTPException(status_code=404, detail="Grievance not found.")
     return grievance

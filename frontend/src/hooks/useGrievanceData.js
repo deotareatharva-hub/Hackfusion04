@@ -36,6 +36,15 @@ export default function useGrievanceData() {
         };
     }, [reloadKey]);
 
+    // Refresh the role-scoped queue periodically so newly assigned work appears
+    // without requiring the user to reload the dashboard.
+    useEffect(() => {
+        const interval = window.setInterval(() => {
+            setReloadKey((key) => key + 1);
+        }, 20000);
+        return () => window.clearInterval(interval);
+    }, []);
+
     const categoryMap = useMemo(() => buildCategoryMap(categories), [categories]);
 
     const grievances = useMemo(

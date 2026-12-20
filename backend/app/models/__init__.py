@@ -1,4 +1,3 @@
-
 from app.models.user import User
 from app.models.department import Department
 from app.models.grievance import Grievance
@@ -16,3 +15,4 @@ from app.models.user_security import (
     StaffInvitation,
     UserMFA,
 )
+from app.models.workflow import Notification, Resolution, ResolutionPhoto

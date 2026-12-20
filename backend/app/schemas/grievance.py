@@ -1,13 +1,12 @@
-
-from pydantic import BaseModel, ConfigDict
-from typing import Optional
 from datetime import datetime
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class GrievanceCreate(BaseModel):
-    title: str
-    description: str
-    location: Optional[str] = None
+    title: str = Field(min_length=3, max_length=200)
+    description: str = Field(min_length=10, max_length=10000)
+    category_code: str = Field(min_length=1, max_length=20)
+    location: str = Field(min_length=2, max_length=255)
 
 
 class GrievanceResponse(BaseModel):
@@ -17,16 +16,13 @@ class GrievanceResponse(BaseModel):
     citizen_id: int
     title: str
     description: str
-    category_code: Optional[str] = None
-    location: Optional[str] = None
-
+    category_code: str | None = None
+    location: str | None = None
     status: str
     priority: str
-
     is_sensitive: bool
     requires_human_review: bool
     identity_hiding: bool
-
-    department_id: Optional[int] = None
-    assigned_officer_id: Optional[int] = None
-    created_at: Optional[datetime] = None
+    department_id: int | None = None
+    assigned_officer_id: int | None = None
+    created_at: datetime | None = None

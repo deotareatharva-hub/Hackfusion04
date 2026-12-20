@@ -11,8 +11,8 @@ function MyGrievances() {
     const { grievances, categories, loading, error, reload } = useGrievanceData();
 
     const mine = useMemo(
-        () => grievances.filter((g) => g.citizen_id === user.backendCitizenId),
-        [grievances, user.backendCitizenId]
+        () => grievances.filter((grievance) => grievance.citizen_id === user.id),
+        [grievances, user.id]
     );
 
     return (
@@ -20,11 +20,7 @@ function MyGrievances() {
             <PageHeader
                 title="My Grievances"
                 subtitle="Search, filter and open any grievance you have submitted."
-                actions={
-                    <Button to="/citizen/submit" icon={PlusCircle}>
-                        New Grievance
-                    </Button>
-                }
+                actions={<Button to="/citizen/submit" icon={PlusCircle}>New Grievance</Button>}
             />
             <GrievanceListPanel
                 grievances={mine}

@@ -9,15 +9,17 @@ from app.routes.category_routes import router as category_router
 from app.routes.grievance_routes import router as grievance_router
 from app.routes.auth_routes import router as auth_router
 from app.routes.admin_routes import router as admin_router
-from app.routes.department_routes import router as department_router  
+from app.routes.department_routes import router as department_router
+from app.routes.workflow_routes import router as workflow_router
+from app.routes.workflow_routes import notifications_router
+
+
 app = FastAPI(
     title="GrievSathi API",
-    description="Agentic AI Grievance Redressal System",
-    version="1.0.0",
+    description="Grievance redressal platform",
+    version="1.1.0",
 )
 
-# Set FRONTEND_ORIGINS in Render to the deployed Vercel origin(s),
-# separated by commas. The deployed API does not fall back to localhost.
 frontend_origins = os.getenv("FRONTEND_ORIGINS", "")
 allowed_origins = [
     origin.strip().rstrip("/")
@@ -40,8 +42,11 @@ app.add_middleware(
 app.include_router(grievance_router)
 app.include_router(category_router)
 app.include_router(department_router)
-app.include_router(auth_router) 
+app.include_router(workflow_router)
+app.include_router(notifications_router)
+app.include_router(auth_router)
 app.include_router(admin_router)
+
 
 @app.get("/")
 def home():
@@ -60,5 +65,4 @@ def database_health():
             connection.execute(text("SELECT 1"))
         return {"database": "connected", "status": "healthy"}
     except Exception:
-        # Avoid exposing connection strings or database internals publicly.
         return {"database": "disconnected", "status": "unhealthy"}
