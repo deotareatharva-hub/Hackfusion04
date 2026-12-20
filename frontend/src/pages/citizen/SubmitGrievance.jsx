@@ -110,7 +110,13 @@ function SubmitGrievance() {
 
             if (result.category_match_status !== "matched" || !result.category_code) {
                 setFormData((prev) => ({ ...prev, category_code: "" }));
-                setError("AI could not confidently identify an official category. Human review is required.");
+                const reason = result.category_match_details?.reason;
+                const hasProviderError = (result.errors || []).length > 0;
+                setError(
+                    hasProviderError
+                        ? "AI category detection could not complete. Please try again; if this continues, contact the platform administrator."
+                        : reason || "AI could not confidently identify an official category. Human review is required."
+                );
                 return;
             }
 
@@ -348,9 +354,18 @@ function SubmitGrievance() {
                         </div>
                     )}
 
-                    {aiAnalysis?.requires_human_review && (
-                        <Notice tone="warn" title="Human review required">
-                            AI could not safely verify the category. Your grievance needs human review.
+                    {aiAnalysis?.requires_human_review && aiAnalysis?.category_match_status === "matched" && (
+                        <Notice tone="warn" title="Human approval required">
+                            AI identified the official category successfully. The category policy requires a human to review this case before it can proceed.
+                            {aiAnalysis.human_review_reason && (
+                                <span className="mt-1 block">{aiAnalysis.human_review_reason}</span>
+                            )}
+                        </Notice>
+                    )}
+
+                    {aiAnalysis?.requires_human_review && aiAnalysis?.category_match_status !== "matched" && (
+                        <Notice tone="warn" title="Category needs human review">
+                            AI could not safely match the complaint to one official category. A reviewer will need to identify the correct category.
                         </Notice>
                     )}
 
