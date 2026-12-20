@@ -1,4 +1,5 @@
 from sqlalchemy import (
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
@@ -59,6 +60,12 @@ class DepartmentAdmin(Base):
 
 class Officer(Base):
     __tablename__ = "officers"
+    __table_args__ = (
+        CheckConstraint(
+            "availability_status IN ('available', 'busy', 'on_leave', 'inactive')",
+            name="ck_officers_availability_status",
+        ),
+    )
 
     user_id = Column(
         Integer,
