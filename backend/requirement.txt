@@ -9,3 +9,4 @@ rapidfuzz
 alembic
 google-auth
 PyJWT[crypto]
+email-validator
