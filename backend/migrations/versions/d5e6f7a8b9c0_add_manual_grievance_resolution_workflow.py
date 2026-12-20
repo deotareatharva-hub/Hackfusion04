@@ -23,6 +23,7 @@ def upgrade() -> None:
         sa.Column("assigned_by_user_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
         sa.Column("status", sa.String(length=30), nullable=False, server_default="assigned"),
         sa.Column("resolution_message", sa.Text(), nullable=True),
+        sa.Column("citizen_feedback", sa.Text(), nullable=True),
         sa.Column("start_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("completed_by_user_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=True),
@@ -36,7 +37,6 @@ def upgrade() -> None:
             name="ck_resolutions_status",
         ),
     )
-    op.create_index("ix_resolutions_grievance_id", "resolutions", ["grievance_id"])
     op.create_index("ix_resolutions_assigned_officer_id", "resolutions", ["assigned_officer_id"])
 
     op.create_table(
@@ -79,5 +79,4 @@ def downgrade() -> None:
     op.drop_table("resolution_photos")
 
     op.drop_index("ix_resolutions_assigned_officer_id", table_name="resolutions")
-    op.drop_index("ix_resolutions_grievance_id", table_name="resolutions")
     op.drop_table("resolutions")
