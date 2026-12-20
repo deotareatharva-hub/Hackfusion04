@@ -60,7 +60,11 @@ function ResolutionReviewPanel({ grievanceId, onConfirmed }) {
         }
     };
 
-    useEffect(() => { reload(); }, [grievanceId]);
+    useEffect(() => {
+        reload();
+        const interval = window.setInterval(reload, 20000);
+        return () => window.clearInterval(interval);
+    }, [grievanceId]);
 
     const confirm = async () => {
         setConfirming(true);
