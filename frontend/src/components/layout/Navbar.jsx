@@ -7,8 +7,16 @@ import { useNotifications } from "../../context/NotificationContext";
 
 const WELCOME = {
     citizen: "Welcome to your citizen portal",
+    department_admin: "Department administration workspace",
     officer: "Officer workspace",
-    admin: "Administration console",
+    system_admin: "System administration console",
+};
+
+const NOTIFICATION_HOME = {
+    citizen: "/citizen/notifications",
+    department_admin: "/department-admin/notifications",
+    officer: "/officer/notifications",
+    system_admin: "/admin/notifications",
 };
 
 function Navbar({ setSidebarOpen }) {
@@ -35,7 +43,7 @@ function Navbar({ setSidebarOpen }) {
 
             <div className="flex items-center gap-4">
                 <Link
-                    to={`/${user.role}/notifications`}
+                    to={NOTIFICATION_HOME[user.role] || "/"}
                     aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
                     className="relative rounded-full bg-white p-2.5 text-sage shadow-sm transition hover:shadow-md"
                 >
