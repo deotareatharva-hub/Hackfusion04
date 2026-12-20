@@ -1,237 +1,121 @@
-import { useState, useEffect } from "react";
-import { FileText, MapPin, Send, LoaderCircle, CheckCircle2, ShieldAlert } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { CheckCircle2, FileText, MapPin, Send } from "lucide-react";
+import { Link } from "react-router-dom";
 import api from "../../services/api";
+import { getCategories } from "../../services/categoryService";
 import Button from "../../components/common/Button";
 import Notice from "../../components/common/Notice";
-import AIInsightsPanel from "../../components/grievance/AIInsightsPanel";
+import { Input, Select, Textarea } from "../../components/common/FormFields";
+import { getErrorMessage } from "../../utils/errors";
 
-import { CITIZEN_AI_IDS } from "../../services/mock/aiService";
-
-// Reusable read-only policy summary (department / SLA / sensitivity).
-function PolicyInfo({ category }) {
-    return (
-        <div className="mt-4 space-y-3 rounded-xl border border-beige bg-cream p-4">
-            <h3 className="font-semibold text-sage">Category Policy Information</h3>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                    <p className="text-xs text-slate-500">Responsible Department</p>
-                    <p className="text-sm font-medium text-slate-800">{category.department_name}</p>
-                </div>
-                <div>
-                    <p className="text-xs text-slate-500">Default Assignee</p>
-                    <p className="text-sm font-medium text-slate-800">{category.default_assignee || "—"}</p>
-                </div>
-                <div>
-                    <p className="text-xs text-slate-500">Resolution SLA</p>
-                    <p className="text-sm font-medium text-slate-800">{category.sla_days} days</p>
-                </div>
-                <div>
-                    <p className="text-xs text-slate-500">Default Priority</p>
-                    <p className="text-sm font-medium capitalize text-slate-800">
-                        {String(category.default_priority).toLowerCase()}
-                    </p>
-                </div>
-                <div>
-                    <p className="text-xs text-slate-500">Sensitive Category</p>
-                    <p className="text-sm font-medium text-slate-800">{category.sensitive ? "Yes" : "No"}</p>
-                </div>
-                <div>
-                    <p className="text-xs text-slate-500">Identity Protection</p>
-                    <p className="text-sm font-medium text-slate-800">
-                        {category.identity_hiding ? "Identity hidden from officers" : "Standard"}
-                    </p>
-                </div>
-            </div>
-
-            {category.policy_note && <p className="text-xs leading-5 text-slate-600">{category.policy_note}</p>}
-        </div>
-    );
-}
 
 const EMPTY_FORM = {
     title: "",
     description: "",
     category_code: "",
     location: "",
-    priority: "medium",
 };
 
 function SubmitGrievance() {
-
-
-    const [formData, setFormData] = useState(EMPTY_FORM);
-
-    const [selectedCategory, setSelectedCategory] = useState(null);
-    const [loading, setLoading] = useState(false);
+    const [form, setForm] = useState(EMPTY_FORM);
+    const [categories, setCategories] = useState([]);
+    const [loadingCategories, setLoadingCategories] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
     const [submitted, setSubmitted] = useState(null);
-    const [aiAnalysis, setAiAnalysis] = useState(null);
-    const [analyzing, setAnalyzing] = useState(false);
 
-
-    const handleChange = (e) => {
-        const { name, value } = e.target;
-
-        setFormData((prev) => ({
-            ...prev,
-            [name]: value,
-            ...(["title", "description", "location"].includes(name)
-                ? { category_code: "" }
-                : {}),
-        }));
-
-        if (["title", "description", "location"].includes(name)) {
-            setAiAnalysis(null);
-            setSelectedCategory(null);
-        }
-    };
-
-    const handleAnalyze = async () => {
-        if (!formData.title.trim() || !formData.description.trim()) {
-            setError("Please enter the complaint title and description first.");
-            return;
-        }
-
-        setAnalyzing(true);
-        setError("");
-        setAiAnalysis(null);
-        setSelectedCategory(null);
-
-        try {
-            const response = await api.post("/api/grievances/analyze", {
-                title: formData.title,
-                description: formData.description,
-                location: formData.location,
+    useEffect(() => {
+        let cancelled = false;
+        getCategories()
+            .then((rows) => {
+                if (!cancelled) setCategories(rows);
+            })
+            .catch((err) => {
+                if (!cancelled) setError(getErrorMessage(err));
+            })
+            .finally(() => {
+                if (!cancelled) setLoadingCategories(false);
             });
+        return () => { cancelled = true; };
+    }, []);
 
-            const result = response.data;
-            setAiAnalysis(result);
+    const selectedCategory = useMemo(
+        () => categories.find((item) => item.category_code === form.category_code) || null,
+        [categories, form.category_code]
+    );
 
-            if (result.category_match_status !== "matched" || !result.category_code) {
-                setFormData((prev) => ({ ...prev, category_code: "" }));
-                const reason = result.category_match_details?.reason;
-                const hasProviderError = (result.errors || []).length > 0;
-                setError(
-                    hasProviderError
-                        ? "AI category detection could not complete. Please try again; if this continues, contact the platform administrator."
-                        : reason || "AI could not confidently identify an official category. Human review is required."
-                );
-                return;
-            }
+    const categoryOptions = categories.map((item) => ({
+        value: item.category_code,
+        label: `${item.category} — ${item.subcategory}`,
+    }));
 
-            setFormData((prev) => ({
-                ...prev,
-                category_code: result.category_code,
-            }));
-
-            const categoryResponse = await api.get(
-                `/api/categories/${result.category_code}`
-            );
-
-            setSelectedCategory(categoryResponse.data);
-
-        } catch (err) {
-            console.error("AI analysis error:", err);
-            setError(
-                err.response?.data?.detail ||
-                "Unable to analyze the grievance. Please try again."
-            );
-        } finally {
-            setAnalyzing(false);
-        }
+    const handleChange = (event) => {
+        const { name, value } = event.target;
+        setForm((current) => ({ ...current, [name]: value }));
+        setError("");
     };
 
-
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-
-        if (!aiAnalysis) {
-            setError("Please analyze your grievance with AI before submitting.");
+    const handleSubmit = async (event) => {
+        event.preventDefault();
+        if (!form.category_code) {
+            setError("Please select the category that best describes your grievance.");
             return;
         }
-
-        setLoading(true);
+        setSubmitting(true);
         setError("");
-
         try {
             const response = await api.post("/api/grievances/", {
-                title: formData.title,
-                description: formData.description,
-                location: formData.location,
+                title: form.title.trim(),
+                description: form.description.trim(),
+                category_code: form.category_code,
+                location: form.location.trim(),
             });
-
-            // Keep a snapshot of what was submitted for the success screen.
-            setSubmitted({
-                grievance: response.data,
-                category: selectedCategory,
-            });
-
-            setFormData(EMPTY_FORM);
-            setSelectedCategory(null);
-
+            setSubmitted(response.data);
+            setForm(EMPTY_FORM);
         } catch (err) {
-            setError(
-                err.response?.data?.detail ||
-                "Unable to submit grievance. Please try again."
-            );
+            setError(getErrorMessage(err));
         } finally {
-            setLoading(false);
+            setSubmitting(false);
         }
     };
 
-
     if (submitted) {
-        const { grievance, category } = submitted;
+        const category = categories.find((item) => item.category_code === submitted.category_code);
         return (
-            <div className="mx-auto max-w-2xl space-y-6">
+            <div className="mx-auto max-w-2xl">
                 <div className="rounded-2xl border border-beige bg-white p-8 text-center shadow-sm">
                     <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-50 text-green-600">
                         <CheckCircle2 size={34} />
                     </div>
                     <h1 className="mt-5 text-2xl font-bold text-slate-800">Grievance submitted</h1>
                     <p className="mt-2 text-sm text-slate-500">
-                        Your Grievance ID is <span className="font-bold text-sage">#{grievance.id}</span>. Keep it
-                        to track progress.
+                        Your Grievance ID is <strong className="text-sage">#{submitted.id}</strong>.
                     </p>
-
-                    <dl className="mt-6 grid gap-4 rounded-xl bg-cream p-5 text-left sm:grid-cols-2">
+                    <div className="mt-6 space-y-3 rounded-xl bg-cream p-5 text-left">
                         <div>
-                            <dt className="text-xs text-slate-500">Title</dt>
-                            <dd className="text-sm font-medium">{grievance.title}</dd>
+                            <p className="text-xs text-slate-500">Complaint</p>
+                            <p className="text-sm font-semibold">{submitted.title}</p>
                         </div>
                         <div>
-                            <dt className="text-xs text-slate-500">Status</dt>
-                            <dd className="text-sm font-medium capitalize">{grievance.status}</dd>
+                            <p className="text-xs text-slate-500">Selected category</p>
+                            <p className="text-sm font-medium">{category ? `${category.category} — ${category.subcategory}` : submitted.category_code}</p>
                         </div>
-                        {category && (
-                            <>
-                                <div>
-                                    <dt className="text-xs text-slate-500">Assigned Department</dt>
-                                    <dd className="text-sm font-medium">{category.department_name}</dd>
-                                </div>
-                                <div>
-                                    <dt className="text-xs text-slate-500">Resolution SLA</dt>
-                                    <dd className="text-sm font-medium">{category.sla_days} days</dd>
-                                </div>
-                            </>
-                        )}
-                    </dl>
-
-                    {grievance.is_sensitive && (
-                        <Notice tone="warn" title="Handled as a sensitive grievance" className="mt-5 text-left">
-                            This case follows sensitive-case handling under the category policy.
-                        </Notice>
-                    )}
-
+                        <div>
+                            <p className="text-xs text-slate-500">Responsible department</p>
+                            <p className="text-sm font-medium">{category?.responsible_department || "Department queue"}</p>
+                        </div>
+                        <div>
+                            <p className="text-xs text-slate-500">Status</p>
+                            <p className="text-sm font-medium">Submitted — waiting for department review</p>
+                        </div>
+                    </div>
+                    <Notice tone="success" className="mt-5 text-left">
+                        Your grievance has been forwarded to the selected department. You will be notified when an officer is assigned and when the work is completed.
+                    </Notice>
                     <div className="mt-7 flex flex-wrap justify-center gap-3">
-                        <Button to={`/citizen/track?id=${grievance.id}`}>Track this grievance</Button>
-                        <Button to="/citizen/grievances" variant="secondary">
-                            View my grievances
-                        </Button>
-                        <Button variant="ghost" onClick={() => setSubmitted(null)}>
-                            Submit another
-                        </Button>
+                        <Button to={`/citizen/grievances/${submitted.id}`}>View grievance</Button>
+                        <Button to="/citizen/grievances" variant="secondary">My grievances</Button>
+                        <Button variant="ghost" onClick={() => setSubmitted(null)}>Submit another</Button>
                     </div>
                 </div>
             </div>
@@ -240,211 +124,94 @@ function SubmitGrievance() {
 
     return (
         <div className="mx-auto max-w-4xl space-y-6">
-
             <div>
-                <h1 className="text-2xl font-bold text-slate-800">
-                    Submit a Grievance
-                </h1>
+                <h1 className="text-2xl font-bold text-slate-800">Submit a Grievance</h1>
                 <p className="mt-2 text-sm text-slate-500">
-                    Tell us about the issue. Our team will review your complaint.
+                    Choose the category, describe the issue and provide its location. Your grievance will go to that department for review.
                 </p>
             </div>
 
-            <form
-                onSubmit={handleSubmit}
-                className="space-y-6 rounded-2xl border border-beige bg-white p-6 shadow-sm sm:p-8"
-            >
+            <form onSubmit={handleSubmit} className="space-y-6 rounded-2xl border border-beige bg-white p-6 shadow-sm sm:p-8">
                 <div className="flex items-center gap-3 border-b border-beige pb-5">
-                    <div className="rounded-xl bg-sage-light/30 p-3 text-sage">
-                        <FileText size={22} />
-                    </div>
+                    <div className="rounded-xl bg-sage-light/30 p-3 text-sage"><FileText size={22} /></div>
                     <div>
                         <h2 className="font-semibold">Complaint Information</h2>
-                        <p className="text-xs text-slate-500">
-                            Please provide accurate details.
-                        </p>
+                        <p className="text-xs text-slate-500">All fields are required.</p>
                     </div>
                 </div>
 
-                {/* Title */}
-                <div>
-                    <label className="mb-2 block text-sm font-medium">
-                        Complaint Title *
-                    </label>
-                    <input
-                        type="text"
-                        name="title"
-                        value={formData.title}
-                        onChange={handleChange}
-                        placeholder="e.g. Water leakage in residential area"
-                        required
-                        maxLength={200}
-                        className="w-full rounded-xl border border-beige px-4 py-3 text-sm outline-none transition focus:border-sage focus:ring-2 focus:ring-sage/20"
-                    />
-                </div>
+                <Input
+                    label="Complaint title"
+                    name="title"
+                    value={form.title}
+                    onChange={handleChange}
+                    placeholder="e.g. Water pipeline leaking near my home"
+                    maxLength={200}
+                    minLength={3}
+                    required
+                />
 
-                {/* Description */}
-                <div>
-                    <label className="mb-2 block text-sm font-medium">
-                        Complaint Description *
-                    </label>
-                    <textarea
-                        name="description"
-                        value={formData.description}
-                        onChange={handleChange}
-                        placeholder="Explain the issue in detail..."
-                        rows={5}
-                        required
-                        className="w-full resize-y rounded-xl border border-beige px-4 py-3 text-sm outline-none transition focus:border-sage focus:ring-2 focus:ring-sage/20"
-                    />
-                </div>
+                <Textarea
+                    label="Complaint description"
+                    name="description"
+                    value={form.description}
+                    onChange={handleChange}
+                    placeholder="Explain what happened, how long it has been happening and any useful details."
+                    rows={5}
+                    minLength={10}
+                    maxLength={10000}
+                    required
+                />
 
-                {/* AI Category Detection */}
-                <div className="space-y-4">
-                    <div>
-                        <h3 className="mb-2 text-sm font-semibold text-slate-800">
-                            Grievance Category
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                            Our AI will automatically identify the appropriate department and category.
+                <Select
+                    label="Grievance category"
+                    name="category_code"
+                    value={form.category_code}
+                    onChange={handleChange}
+                    placeholder={loadingCategories ? "Loading categories…" : "Select the category that best matches the issue"}
+                    options={categoryOptions}
+                    disabled={loadingCategories || categories.length === 0}
+                    required
+                />
+
+                {selectedCategory && (
+                    <div className="rounded-xl border border-beige bg-cream p-4">
+                        <p className="text-sm font-semibold text-slate-800">{selectedCategory.responsible_department}</p>
+                        <p className="mt-1 text-xs text-slate-600">
+                            This grievance will be sent to this department. Expected service timeline: {selectedCategory.sla_days} days.
                         </p>
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={handleAnalyze}
-                        disabled={analyzing || !formData.title.trim() || !formData.description.trim()}
-                        className="flex items-center gap-2 rounded-xl bg-sage px-5 py-3 text-sm font-semibold text-white transition hover:bg-sage/90 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                        {analyzing ? (
-                            <>
-                                <LoaderCircle size={18} className="animate-spin" />
-                                Analyzing grievance...
-                            </>
-                        ) : (
-                            <>
-                                <FileText size={18} />
-                                Detect Category with AI
-                            </>
+                        {selectedCategory.sensitive && (
+                            <p className="mt-2 text-xs font-medium text-amber-700">
+                                This category follows additional human-review and identity-protection safeguards.
+                            </p>
                         )}
-                    </button>
-
-                    {aiAnalysis?.category_match_status === "matched" && selectedCategory && (
-                        <div className="rounded-xl border border-green-200 bg-green-50 p-4">
-                            <div className="flex items-center gap-2 text-green-700">
-                                <CheckCircle2 size={20} />
-                                <span className="font-semibold">AI Category Identified</span>
-                            </div>
-
-                            <p className="mt-3 text-sm font-semibold text-slate-800">
-                                {selectedCategory.category} - {selectedCategory.subcategory}
-                            </p>
-
-                            <p className="mt-1 text-xs text-slate-600">
-                                Category Code: {selectedCategory.category_code}
-                            </p>
-
-                            <p className="mt-1 text-xs text-slate-600">
-                                AI Confidence: {(aiAnalysis.confidence * 100).toFixed(1)}%
-                            </p>
-
-                            <p className="mt-1 text-xs text-slate-600">
-                                Matching Score: {aiAnalysis.category_match_details?.match_score}%
-                            </p>
-                        </div>
-                    )}
-
-                    {aiAnalysis?.requires_human_review && aiAnalysis?.category_match_status === "matched" && (
-                        <Notice tone="warn" title="Human approval required">
-                            AI identified the official category successfully. The category policy requires a human to review this case before it can proceed.
-                            {aiAnalysis.human_review_reason && (
-                                <span className="mt-1 block">{aiAnalysis.human_review_reason}</span>
-                            )}
-                        </Notice>
-                    )}
-
-                    {aiAnalysis?.requires_human_review && aiAnalysis?.category_match_status !== "matched" && (
-                        <Notice tone="warn" title="Category needs human review">
-                            AI could not safely match the complaint to one official category. A reviewer will need to identify the correct category.
-                        </Notice>
-                    )}
-
-                    {selectedCategory?.sensitive && (
-                        <Notice tone="warn" title="Sensitive category">
-                            This grievance will be handled as a sensitive case
-                            {selectedCategory.identity_hiding &&
-                                " and your identity will be hidden from officers"}.
-                        </Notice>
-                    )}
-
-                    {selectedCategory && <PolicyInfo category={selectedCategory} />}
-                </div>
-                {/* Location */}
-                <div>
-                    <label className="mb-2 flex items-center gap-2 text-sm font-medium">
-                        <MapPin size={16} className="text-sage" />
-                        Issue Location *
-                    </label>
-                    <input
-                        type="text"
-                        name="location"
-                        value={formData.location}
-                        onChange={handleChange}
-                        placeholder="Enter area, city or locality"
-                        required
-                        className="w-full rounded-xl border border-beige px-4 py-3 text-sm outline-none focus:border-sage focus:ring-2 focus:ring-sage/20"
-                    />
-                </div>
-
-                {/* Priority */}
-                <div>
-                    <label className="mb-2 block text-sm font-medium">
-                        Priority
-                    </label>
-                    <select
-                        name="priority"
-                        value={formData.priority}
-                        onChange={handleChange}
-                        className="w-full rounded-xl border border-beige bg-white px-4 py-3 text-sm outline-none focus:border-sage"
-                    >
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
-                    </select>
-                    <p className="mt-2 text-xs text-slate-500">
-                        Final priority is set from the category policy.
-                    </p>
-                </div>
-
-                {error && (
-                    <div className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
-                        {error}
                     </div>
                 )}
 
-                {/* Submit */}
+                <Input
+                    label="Issue location"
+                    name="location"
+                    value={form.location}
+                    onChange={handleChange}
+                    placeholder="Enter area, street, landmark and city"
+                    icon={MapPin}
+                    maxLength={255}
+                    minLength={2}
+                    required
+                />
+
+                {error && <Notice tone="error">{error}</Notice>}
+
+                {categories.length === 0 && !loadingCategories && (
+                    <Notice tone="warn">No categories could be loaded. Please refresh the page or contact the platform administrator.</Notice>
+                )}
+
                 <div className="flex justify-end border-t border-beige pt-5">
-                    <button
-                        type="submit"
-                        disabled={loading}
-                        className="flex items-center gap-2 rounded-xl bg-sage px-6 py-3 text-sm font-semibold text-white transition hover:bg-sage/90 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                        {loading ? (
-                            <>
-                                <LoaderCircle size={18} className="animate-spin" />
-                                Submitting...
-                            </>
-                        ) : (
-                            <>
-                                <Send size={17} />
-                                Submit Grievance
-                            </>
-                        )}
-                    </button>
+                    <Button type="submit" icon={Send} loading={submitting} disabled={loadingCategories || categories.length === 0}>
+                        Submit grievance
+                    </Button>
                 </div>
             </form>
-
-            <AIInsightsPanel title="AI Assistance (Planned)" capabilityIds={CITIZEN_AI_IDS} />
         </div>
     );
 }
