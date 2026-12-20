@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Image as ImageIcon } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import api from "../../services/api";
 import Card from "../common/Card";
 import Button from "../common/Button";
@@ -39,7 +39,7 @@ function ProofPhoto({ photo }) {
 }
 
 
-function ResolutionReviewPanel({ grievanceId }) {
+function ResolutionReviewPanel({ grievanceId, onConfirmed }) {
     const [resolution, setResolution] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -72,6 +72,7 @@ function ResolutionReviewPanel({ grievanceId }) {
             });
             setResolution(response.data);
             setSuccess("You confirmed that the grievance has been resolved. The department and officer have been notified.");
+            onConfirmed?.();
         } catch (err) {
             setError(getErrorMessage(err));
         } finally {
@@ -103,6 +104,12 @@ function ResolutionReviewPanel({ grievanceId }) {
             <div className="mt-5 grid gap-4 md:grid-cols-2">
                 {resolution.photos.map((photo) => <ProofPhoto key={photo.id} photo={photo} />)}
             </div>
+            {resolution.citizen_feedback && (
+                <div className="mt-4 rounded-xl border border-beige p-4">
+                    <p className="text-xs font-semibold text-slate-500">Your feedback</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{resolution.citizen_feedback}</p>
+                </div>
+            )}
 
             {resolution.status === "awaiting_citizen" && (
                 <div className="mt-5 space-y-4 border-t border-beige pt-5">
