@@ -1,4 +1,3 @@
-
 import {
     createContext,
     useCallback,
@@ -8,22 +7,24 @@ import {
     useState,
 } from "react";
 
-import {
-    getSession,
-    mockLogin,
-    mockLogout,
-    mockRegister,
-} from "../services/mock/authService";
-
 import api from "../services/api";
 
 const AuthContext = createContext(null);
+
+function toAccount(backendUser) {
+    return {
+        id: backendUser.id,
+        fullName: backendUser.full_name,
+        email: backendUser.email,
+        role: backendUser.role,
+        departmentId: backendUser.department_id ?? null,
+    };
+}
 
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
 
-    // Restore the authenticated user when the application loads
     useEffect(() => {
         let cancelled = false;
 
@@ -32,7 +33,7 @@ export function AuthProvider({ children }) {
 
             if (!token) {
                 if (!cancelled) {
-                    setUser(getSession());
+                    setUser(null);
                     setIsLoading(false);
                 }
                 return;
@@ -40,20 +41,11 @@ export function AuthProvider({ children }) {
 
             try {
                 const response = await api.get("/api/auth/me");
-                const backendUser = response.data;
-
                 if (!cancelled) {
-                    setUser({
-                        id: backendUser.id,
-                        fullName: backendUser.full_name,
-                        email: backendUser.email,
-                        role: backendUser.role,
-                        departmentId: backendUser.department_id,
-                    });
+                    setUser(toAccount(response.data));
                 }
-            } catch (error) {
+            } catch {
                 localStorage.removeItem("grievsathi_token");
-
                 if (!cancelled) {
                     setUser(null);
                 }
@@ -71,46 +63,79 @@ export function AuthProvider({ children }) {
         };
     }, []);
 
-    // Google login
+    const persistLogin = useCallback((responseData) => {
+        const accessToken = responseData?.access_token;
+        const backendUser = responseData?.user;
+
+        if (!accessToken || !backendUser) {
+            throw new Error("The authentication server returned an incomplete session.");
+        }
+
+        localStorage.setItem("grievsathi_token", accessToken);
+        const account = toAccount(backendUser);
+        setUser(account);
+        return account;
+    }, []);
+
     const googleLogin = useCallback(async (credential) => {
-        const response = await api.post("/api/auth/google", {
-            credential,
+        const response = await api.post("/api/auth/google", { credential });
+        return persistLogin(response.data);
+    }, [persistLogin]);
+
+    const staffLogin = useCallback(async ({ email, password }) => {
+        const response = await api.post("/api/auth/staff/login", {
+            email,
+            password,
         });
+        return response.data;
+    }, []);
 
-        const { access_token, user: backendUser } = response.data;
+    const activateStaffAccount = useCallback(async ({
+        invitationToken,
+        password,
+        confirmPassword,
+    }) => {
+        const response = await api.post("/api/auth/staff/activate", {
+            invitation_token: invitationToken,
+            password,
+            confirm_password: confirmPassword,
+        });
+        return response.data;
+    }, []);
 
-        localStorage.setItem("grievsathi_token", access_token);
+    const setupStaffMfa = useCallback(async (setupToken) => {
+        const response = await api.post(
+            "/api/auth/staff/mfa/setup",
+            {},
+            { headers: { Authorization: `Bearer ${setupToken}` } }
+        );
+        return response.data;
+    }, []);
 
-        const account = {
-            id: backendUser.id,
-            fullName: backendUser.full_name,
-            email: backendUser.email,
-            role: backendUser.role,
-            departmentId: backendUser.department_id,
+    const confirmStaffMfa = useCallback(async (setupToken, code) => {
+        const response = await api.post(
+            "/api/auth/staff/mfa/confirm",
+            { code },
+            { headers: { Authorization: `Bearer ${setupToken}` } }
+        );
+        const account = persistLogin(response.data);
+        return {
+            account,
+            recoveryCodes: response.data.recovery_codes ?? [],
         };
+    }, [persistLogin]);
 
-        setUser(account);
-        return account;
-    }, []);
+    const verifyStaffMfa = useCallback(async (mfaToken, code) => {
+        const response = await api.post(
+            "/api/auth/staff/mfa/verify",
+            { code },
+            { headers: { Authorization: `Bearer ${mfaToken}` } }
+        );
+        return persistLogin(response.data);
+    }, [persistLogin]);
 
-    // Existing mock login
-    const login = useCallback((credentials) => {
-        const account = mockLogin(credentials);
-        setUser(account);
-        return account;
-    }, []);
-
-    // Existing mock registration
-    const register = useCallback((details) => {
-        const account = mockRegister(details);
-        setUser(account);
-        return account;
-    }, []);
-
-    // Logout
     const logout = useCallback(() => {
         localStorage.removeItem("grievsathi_token");
-        mockLogout();
         setUser(null);
     }, []);
 
@@ -118,12 +143,25 @@ export function AuthProvider({ children }) {
         () => ({
             user,
             isLoading,
-            login,
-            register,
             logout,
             googleLogin,
+            staffLogin,
+            activateStaffAccount,
+            setupStaffMfa,
+            confirmStaffMfa,
+            verifyStaffMfa,
         }),
-        [user, isLoading, login, register, logout, googleLogin]
+        [
+            user,
+            isLoading,
+            logout,
+            googleLogin,
+            staffLogin,
+            activateStaffAccount,
+            setupStaffMfa,
+            confirmStaffMfa,
+            verifyStaffMfa,
+        ]
     );
 
     return (
