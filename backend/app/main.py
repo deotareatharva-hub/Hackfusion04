@@ -8,7 +8,8 @@ from app.database import engine
 from app.routes.category_routes import router as category_router
 from app.routes.grievance_routes import router as grievance_router
 from app.routes.auth_routes import router as auth_router
-from app.routes.admin_routes import router as admin_router  
+from app.routes.admin_routes import router as admin_router
+from app.routes.department_routes import router as department_router  
 app = FastAPI(
     title="GrievSathi API",
     description="Agentic AI Grievance Redressal System",
@@ -39,6 +40,7 @@ app.add_middleware(
 
 app.include_router(grievance_router)
 app.include_router(category_router)
+app.include_router(department_router)
 app.include_router(auth_router) 
 app.include_router(admin_router)
 
