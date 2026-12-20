@@ -16,7 +16,7 @@ class Resolution(Base):
         ),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     grievance_id = Column(
         Integer, ForeignKey("grievances.id", ondelete="CASCADE"),
         nullable=False, unique=True,
@@ -45,7 +45,7 @@ class ResolutionPhoto(Base):
         UniqueConstraint("resolution_id", "photo_type", name="uq_resolution_photo_type"),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     resolution_id = Column(Integer, ForeignKey("resolutions.id", ondelete="CASCADE"), nullable=False, index=True)
     photo_type = Column(String(10), nullable=False)
     file_name = Column(String(255), nullable=False)
@@ -59,7 +59,7 @@ class ResolutionPhoto(Base):
 class Notification(Base):
     __tablename__ = "notifications"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     grievance_id = Column(Integer, ForeignKey("grievances.id", ondelete="SET NULL"), nullable=True, index=True)
     type = Column(String(30), nullable=False, default="status", server_default="status")
