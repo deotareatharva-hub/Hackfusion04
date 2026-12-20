@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import AuthLayout from "../../components/layout/AuthLayout";
 import Notice from "../../components/common/Notice";
@@ -8,8 +8,25 @@ import { useAuth } from "../../context/AuthContext";
 
 
 function AcceptInvitation() {
-    const [searchParams] = useSearchParams();
-    const invitationToken = searchParams.get("token") || "";
+    // The invitation is carried in the URL fragment so the token is not sent
+    // to Vercel, Render, or Referer headers. Remove it from browser history
+    // immediately after reading it.
+    const [invitationToken] = useState(() => {
+        const fragment = window.location.hash.startsWith("#")
+            ? window.location.hash.slice(1)
+            : "";
+        const token = new URLSearchParams(fragment).get("token") || "";
+
+        if (token) {
+            window.history.replaceState(
+                {},
+                document.title,
+                window.location.pathname + window.location.search
+            );
+        }
+
+        return token;
+    });
     const { activateStaffAccount } = useAuth();
 
     const [password, setPassword] = useState("");
