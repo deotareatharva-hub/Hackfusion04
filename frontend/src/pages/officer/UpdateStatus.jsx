@@ -246,7 +246,7 @@ function UpdateStatus() {
                     <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{resolution.resolution_message}</p>
                     <div className="mt-3 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
                         <p>Completed: {resolution.completed_at ? new Date(resolution.completed_at).toLocaleString() : "—"}</p>
-                        <p>Completed by user ID: {resolution.completed_by_user_id || "—"}</p>
+                        <p>Completed by: {resolution.completed_by || "—"}</p>
                     </div>
                     <div className="mt-5 grid gap-4 md:grid-cols-2">
                         {resolution.photos.map((photo) => <PhotoEvidence key={photo.id} photo={photo}/>)}
