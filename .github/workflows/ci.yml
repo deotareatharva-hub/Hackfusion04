@@ -29,6 +29,12 @@ jobs:
         working-directory: backend
         run: python -m compileall -q app migrations
 
+      - name: Test AI category matching
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///./test.db
+        run: python -m unittest test_ai_category_pipeline -v
+
   frontend-build:
     name: Frontend production build
     runs-on: ubuntu-latest
