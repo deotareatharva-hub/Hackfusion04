@@ -113,16 +113,27 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
     photos = db.query(ResolutionPhoto).filter(
         ResolutionPhoto.resolution_id == resolution.id
     ).order_by(ResolutionPhoto.photo_type).all()
+    completed_by = None
+    if resolution.completed_by_user_id:
+        completed_by = db.query(User.full_name).filter(
+            User.id == resolution.completed_by_user_id
+        ).scalar()
+    assigned_officer_name = db.query(User.full_name).filter(
+        User.id == resolution.assigned_officer_id
+    ).scalar()
+
     return {
         "id": resolution.id,
         "grievance_id": resolution.grievance_id,
         "assigned_officer_id": resolution.assigned_officer_id,
+        "assigned_officer_name": assigned_officer_name,
         "assigned_by_user_id": resolution.assigned_by_user_id,
         "status": resolution.status,
         "resolution_message": resolution.resolution_message,
         "start_at": resolution.start_at,
         "completed_at": resolution.completed_at,
         "completed_by_user_id": resolution.completed_by_user_id,
+        "completed_by": completed_by,
         "citizen_confirmed_at": resolution.citizen_confirmed_at,
         "citizen_confirmed_by_user_id": resolution.citizen_confirmed_by_user_id,
         "photos": [
