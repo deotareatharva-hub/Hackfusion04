@@ -110,6 +110,7 @@ def _mfa_setup_required(user: User) -> dict:
     return {
         "mfa_setup_required": True,
         "mfa_setup_token": _issue_temporary_token(user, "mfa_setup"),
+        "role": user.role,
         "token_type": "bearer",
     }
 
