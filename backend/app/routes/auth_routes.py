@@ -222,7 +222,7 @@ def activate_staff_account(
 
     invitation = db.query(StaffInvitation).filter(
         StaffInvitation.token_hash == _activation_token_hash(payload.invitation_token)
-    ).first()
+    ).with_for_update().first()
 
     now = datetime.now(timezone.utc)
     if (
