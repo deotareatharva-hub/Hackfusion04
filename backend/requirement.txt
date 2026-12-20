@@ -14,3 +14,4 @@ argon2-cffi
 pyotp
 cryptography
 qrcode
+python-multipart
