@@ -7,7 +7,8 @@ from app.models.grievance_category import GrievanceCategory
 
 def _mark_unmatched(state: GrievanceState, reason: str) -> GrievanceState:
     state.pop("category_code", None)
-    state["category_match_status"] = state.get("category_match_status") or "unmatched"
+    if state.get("category_match_status") not in {"ambiguous", "error"}:
+        state["category_match_status"] = "unmatched"
     state["requires_human_review"] = True
     state["category_match_details"] = state.get("category_match_details") or {
         "reason": reason
@@ -39,6 +40,14 @@ def category_matcher(state: GrievanceState) -> GrievanceState:
             category.category_code: category for category in categories
         }
         selected_code = str(state.get("category_code") or "").strip().upper()
+
+        # Respect an explicit low-confidence or NO_MATCH decision from intake.
+        # Do not let the fallback matcher override a deliberate review decision.
+        if state.get("category_match_status") in {"ambiguous", "unmatched", "error"}:
+            return _mark_unmatched(
+                state,
+                "The AI did not select one official category with sufficient confidence."
+            )
 
         # Primary path: Gemini selected an ID from the official master.
         if selected_code:
