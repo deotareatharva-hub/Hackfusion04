@@ -8,6 +8,58 @@ import { ROLE_LABEL } from "../../config/constants";
 import api from "../../services/api";
 
 
+function parseCsvRows(source) {
+    const input = source.replace(/^\uFEFF/, "");
+    const rows = [];
+    let row = [];
+    let value = "";
+    let insideQuotes = false;
+
+    for (let index = 0; index < input.length; index += 1) {
+        const character = input[index];
+
+        if (character === '"') {
+            if (insideQuotes && input[index + 1] === '"') {
+                value += '"';
+                index += 1;
+            } else {
+                insideQuotes = !insideQuotes;
+            }
+        } else if (character === "," && !insideQuotes) {
+            row.push(value);
+            value = "";
+        } else if ((character === "\n" || character === "\r") && !insideQuotes) {
+            if (character === "\r" && input[index + 1] === "\n") index += 1;
+            row.push(value);
+            value = "";
+            if (row.some((cell) => cell.trim())) rows.push(row);
+            row = [];
+        } else {
+            value += character;
+        }
+    }
+
+    if (insideQuotes) {
+        throw new Error("The CSV contains an unclosed quotation mark.");
+    }
+
+    if (value.length || row.length) {
+        row.push(value);
+        if (row.some((cell) => cell.trim())) rows.push(row);
+    }
+
+    return rows;
+}
+
+function normalizeStaffRole(value) {
+    const role = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (["department_admin", "dept_admin", "department_administrator"].includes(role)) {
+        return "department_admin";
+    }
+    if (role === "officer") return "officer";
+    return "";
+}
+
 function ManageUsers() {
     const [users, setUsers] = useState([]);
     const [departments, setDepartments] = useState([]);
@@ -27,6 +79,12 @@ function ManageUsers() {
     const [invitedRole, setInvitedRole] = useState("");
     const [invitationExpiresAt, setInvitationExpiresAt] = useState("");
     const [copied, setCopied] = useState(false);
+    const [bulkRows, setBulkRows] = useState([]);
+    const [bulkResults, setBulkResults] = useState([]);
+    const [bulkError, setBulkError] = useState("");
+    const [bulkSummary, setBulkSummary] = useState("");
+    const [bulkSubmitting, setBulkSubmitting] = useState(false);
+    const [bulkCopied, setBulkCopied] = useState(false);
 
     const loadData = async () => {
         setLoading(true);
@@ -121,6 +179,187 @@ function ManageUsers() {
         }
     };
 
+    const downloadBulkTemplate = () => {
+        const csv = [
+            "full_name,email,role,department",
+            "Asha Patil,asha@example.com,department_admin,Water Supply Department",
+            "Rahul More,rahul@example.com,officer,Water Supply Department",
+        ].join("\n");
+        const fileUrl = window.URL.createObjectURL(
+            new Blob([csv], { type: "text/csv;charset=utf-8;" })
+        );
+        const link = document.createElement("a");
+        link.href = fileUrl;
+        link.download = "grievsathi-staff-template.csv";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.URL.revokeObjectURL(fileUrl);
+    };
+
+    const handleBulkFile = async (event) => {
+        const file = event.target.files?.[0];
+        setBulkRows([]);
+        setBulkResults([]);
+        setBulkError("");
+        setBulkSummary("");
+        setBulkCopied(false);
+        if (!file) return;
+
+        try {
+            const csvRows = parseCsvRows(await file.text());
+            if (csvRows.length < 2) {
+                throw new Error("The CSV must contain a header row and at least one staff row.");
+            }
+            if (csvRows.length - 1 > 100) {
+                throw new Error("Upload up to 100 staff members at a time.");
+            }
+
+            const headers = csvRows[0].map((header) =>
+                header.trim().toLowerCase().replace(/[\s-]+/g, "_")
+            );
+            const hasName = headers.includes("full_name") || headers.includes("name");
+            const hasEmail = headers.includes("email");
+            const hasRole = headers.includes("role");
+            const hasDepartment = ["department", "department_name", "department_code", "department_id"]
+                .some((header) => headers.includes(header));
+            if (!hasName || !hasEmail || !hasRole || !hasDepartment) {
+                throw new Error(
+                    "Required CSV columns: full_name, email, role, department. The department may be its name, code, or ID."
+                );
+            }
+
+            const seenEmails = new Set();
+            const parsedRows = csvRows.slice(1).map((cells, index) => {
+                const read = (...keys) => {
+                    const columnIndex = headers.findIndex((header) => keys.includes(header));
+                    return columnIndex >= 0 ? (cells[columnIndex] || "").trim() : "";
+                };
+                const full_name = read("full_name", "name");
+                const email = read("email").toLowerCase();
+                const role = normalizeStaffRole(read("role"));
+                const departmentValue = read(
+                    "department",
+                    "department_name",
+                    "department_code",
+                    "department_id"
+                );
+                const department = departments.find((item) => (
+                    String(item.id) === departmentValue ||
+                    item.name?.trim().toLowerCase() === departmentValue.toLowerCase() ||
+                    item.department_code?.trim().toLowerCase() === departmentValue.toLowerCase()
+                ));
+                const errors = [];
+
+                if (full_name.length < 2 || full_name.length > 100) {
+                    errors.push("Enter a name between 2 and 100 characters.");
+                }
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                    errors.push("Enter a valid email address.");
+                } else if (seenEmails.has(email)) {
+                    errors.push("This email is duplicated in the CSV.");
+                } else {
+                    seenEmails.add(email);
+                }
+                if (!role) errors.push("Role must be department_admin or officer.");
+                if (!department) errors.push("Department name, code, or ID was not found.");
+
+                return {
+                    row: index + 2,
+                    full_name,
+                    email,
+                    role,
+                    department_id: department?.id || "",
+                    department_name: department?.name || departmentValue,
+                    error: errors.join(" "),
+                };
+            });
+
+            setBulkRows(parsedRows);
+        } catch (err) {
+            setBulkError(err.message || "Unable to read this CSV file.");
+        } finally {
+            event.target.value = "";
+        }
+    };
+
+    const submitBulkInvitations = async () => {
+        setBulkError("");
+        setBulkSummary("");
+        setBulkResults([]);
+        setBulkCopied(false);
+
+        const validRows = bulkRows.filter((row) => !row.error);
+        const invalidRows = bulkRows.filter((row) => row.error);
+        if (!validRows.length) {
+            setBulkError("There are no valid rows to submit. Correct the CSV and upload it again.");
+            return;
+        }
+
+        setBulkSubmitting(true);
+        try {
+            const response = await api.post("/api/admin/users/bulk", {
+                staff: validRows.map((row) => ({
+                    full_name: row.full_name,
+                    email: row.email,
+                    role: row.role,
+                    department_id: Number(row.department_id),
+                })),
+            });
+            const serverResults = (response.data.results || []).map((item) => {
+                const sourceRow = validRows[(item.row || 1) - 1];
+                return {
+                    ...item,
+                    row: sourceRow?.row ?? item.row,
+                    department_name: sourceRow?.department_name || "",
+                    source: "server",
+                };
+            });
+            const clientResults = invalidRows.map((row) => ({
+                row: row.row,
+                status: "invalid",
+                full_name: row.full_name,
+                email: row.email,
+                role: row.role,
+                department_name: row.department_name,
+                detail: row.error,
+                source: "client",
+            }));
+            const combined = [...serverResults, ...clientResults]
+                .sort((first, second) => first.row - second.row);
+            setBulkResults(combined);
+            setBulkSummary(
+                (response.data.message || "Bulk invitation processing completed.") +
+                (invalidRows.length ? " Invalid CSV rows were skipped." : "")
+            );
+            await loadData();
+        } catch (err) {
+            setBulkError(
+                err.response?.data?.detail ||
+                "Unable to process the bulk invitation request."
+            );
+        } finally {
+            setBulkSubmitting(false);
+        }
+    };
+
+    const copyAllBulkInvitations = async () => {
+        const successful = bulkResults.filter(
+            (item) => item.status === "created" && item.invitation_url
+        );
+        if (!successful.length) return;
+
+        const text = successful.map((item) =>
+            item.full_name + " (" + item.email + ") — " + item.invitation_url
+        ).join("\n");
+        try {
+            await navigator.clipboard.writeText(text);
+            setBulkCopied(true);
+        } catch {
+            setBulkError("Automatic copy was blocked by the browser. Copy each link from its field below.");
+        }
+    };
+
     return (
         <div className="space-y-6">
             <PageHeader
@@ -175,6 +414,155 @@ function ManageUsers() {
                     </div>
                 </Card>
             )}
+
+            <Card title="Bulk invite staff" subtitle="Upload a CSV to create multiple Department Admin and Officer invitations in one go.">
+                <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <button
+                            type="button"
+                            onClick={downloadBulkTemplate}
+                            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:border-sage"
+                        >
+                            Download CSV template
+                        </button>
+                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-sage px-4 py-2.5 text-sm font-semibold text-white">
+                            <UserPlus size={16} />
+                            Choose CSV file
+                            <input
+                                type="file"
+                                accept=".csv,text/csv"
+                                onChange={handleBulkFile}
+                                className="sr-only"
+                            />
+                        </label>
+                        <span className="text-xs text-slate-500">Maximum 100 staff rows per upload.</span>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
+                        Required columns: <strong>full_name, email, role, department</strong>.
+                        Role must be <code>department_admin</code> or <code>officer</code>.
+                        Department can be its exact name, department code, or ID. Each email must be unique.
+                    </div>
+
+                    {bulkError && <Notice tone="error">{bulkError}</Notice>}
+                    {bulkSummary && <Notice tone="success">{bulkSummary}</Notice>}
+
+                    {bulkRows.length > 0 && (
+                        <div className="space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-sm font-semibold text-slate-800">
+                                    CSV preview: {bulkRows.filter((row) => !row.error).length} valid, {bulkRows.filter((row) => row.error).length} invalid
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setBulkRows([]);
+                                        setBulkResults([]);
+                                        setBulkSummary("");
+                                        setBulkError("");
+                                    }}
+                                    className="text-sm font-semibold text-slate-500 underline"
+                                >
+                                    Clear file
+                                </button>
+                            </div>
+                            <div className="overflow-x-auto rounded-xl border border-slate-200">
+                                <table className="min-w-full text-left text-xs">
+                                    <thead className="bg-slate-50 uppercase tracking-wide text-slate-500">
+                                        <tr>
+                                            <th className="px-3 py-2">CSV row</th>
+                                            <th className="px-3 py-2">Name / email</th>
+                                            <th className="px-3 py-2">Role</th>
+                                            <th className="px-3 py-2">Department</th>
+                                            <th className="px-3 py-2">Validation</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {bulkRows.map((row) => (
+                                            <tr key={row.row}>
+                                                <td className="px-3 py-3">{row.row}</td>
+                                                <td className="px-3 py-3">
+                                                    <p className="font-semibold text-slate-800">{row.full_name || "—"}</p>
+                                                    <p className="text-slate-500">{row.email || "—"}</p>
+                                                </td>
+                                                <td className="px-3 py-3">{row.role ? ROLE_LABEL[row.role] : "Invalid"}</td>
+                                                <td className="px-3 py-3">{row.department_name || "—"}</td>
+                                                <td className={"px-3 py-3 " + (row.error ? "text-red-600" : "text-emerald-700")}>
+                                                    {row.error || "Ready"}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={submitBulkInvitations}
+                                disabled={bulkSubmitting || !bulkRows.some((row) => !row.error)}
+                                className="inline-flex items-center gap-2 rounded-xl bg-sage px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                            >
+                                <UserPlus size={17} />
+                                {bulkSubmitting ? "Creating invitations..." : "Create invitations for valid rows"}
+                            </button>
+                        </div>
+                    )}
+
+                    {bulkResults.length > 0 && (
+                        <div className="space-y-3 border-t border-slate-200 pt-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <p className="text-sm font-semibold text-slate-800">
+                                    Results: {bulkResults.filter((item) => item.status === "created").length} created, {bulkResults.filter((item) => item.status !== "created").length} not created
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={copyAllBulkInvitations}
+                                    disabled={!bulkResults.some((item) => item.status === "created")}
+                                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50"
+                                >
+                                    {bulkCopied ? "All links copied" : "Copy all created invitation links"}
+                                </button>
+                            </div>
+                            <div className="space-y-3">
+                                {bulkResults.map((item) => (
+                                    <div key={"row-" + item.row + "-" + item.email} className="rounded-xl border border-slate-200 p-3">
+                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                            <div>
+                                                <p className="text-sm font-semibold text-slate-800">
+                                                    Row {item.row}: {item.full_name || "Unnamed staff member"}
+                                                </p>
+                                                <p className="text-xs text-slate-500">{item.email} · {ROLE_LABEL[item.role] || item.role || "Unknown role"}</p>
+                                            </div>
+                                            <span className={"rounded-full px-2.5 py-1 text-xs font-semibold " + (item.status === "created" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700")}>
+                                                {item.status === "created" ? "Invitation created" : "Not created"}
+                                            </span>
+                                        </div>
+                                        {item.invitation_url ? (
+                                            <textarea
+                                                readOnly
+                                                value={item.invitation_url}
+                                                rows={2}
+                                                onFocus={(event) => event.target.select()}
+                                                className="mt-3 w-full resize-y rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700"
+                                                aria-label={"Invitation link for " + item.email}
+                                            />
+                                        ) : (
+                                            <p className="mt-2 text-xs text-red-600">{item.detail || "The row could not be processed."}</p>
+                                        )}
+                                        {item.expires_at && (
+                                            <p className="mt-1 text-xs text-slate-500">
+                                                Link expires: {new Date(item.expires_at).toLocaleString()}
+                                            </p>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                            <p className="text-xs leading-5 text-slate-500">
+                                Invitation links are shown only in this result and expire after 24 hours. Copy and share each link with its intended staff member. Each person must activate their own account and complete MFA setup.
+                            </p>
+                        </div>
+                    )}
+                </div>
+            </Card>
 
             <Card title="Invite staff member" subtitle="Generate a one-time link, then copy and share it with the staff member yourself.">
                 <form onSubmit={submitInvitation} className="grid gap-4 md:grid-cols-2">

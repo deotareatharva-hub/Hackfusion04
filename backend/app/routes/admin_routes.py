@@ -34,6 +34,10 @@ class CreateStaffRequest(BaseModel):
     department_id: int = Field(gt=0)
 
 
+class BulkCreateStaffRequest(BaseModel):
+    staff: list[CreateStaffRequest] = Field(min_length=1, max_length=100)
+
+
 def require_system_admin(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -127,11 +131,10 @@ def list_users(
     return result
 
 
-@router.post("/users", status_code=201)
-def invite_staff_user(
+def _create_staff_invitation(
     payload: CreateStaffRequest,
-    db: Session = Depends(get_db),
-    system_admin: User = Depends(require_system_admin),
+    db: Session,
+    system_admin: User,
 ):
     """Create/re-invite a staff account and return its one-time link to the admin."""
     if payload.role not in {"department_admin", "officer"}:
@@ -282,6 +285,83 @@ def invite_staff_user(
             "department_id": department.id,
             "is_active": user.is_active,
         },
+    }
+
+
+@router.post("/users", status_code=201)
+def invite_staff_user(
+    payload: CreateStaffRequest,
+    db: Session = Depends(get_db),
+    system_admin: User = Depends(require_system_admin),
+):
+    return _create_staff_invitation(payload, db, system_admin)
+
+
+@router.post("/users/bulk", status_code=201)
+def invite_staff_users_bulk(
+    payload: BulkCreateStaffRequest,
+    db: Session = Depends(get_db),
+    system_admin: User = Depends(require_system_admin),
+):
+    """Create staff invitations row-by-row; one invalid row does not cancel others."""
+    results = []
+    seen_emails = set()
+
+    for row_number, staff in enumerate(payload.staff, start=1):
+        email = str(staff.email).strip().lower()
+        if email in seen_emails:
+            results.append({
+                "row": row_number,
+                "status": "failed",
+                "full_name": staff.full_name,
+                "email": email,
+                "role": staff.role,
+                "detail": "This email appears more than once in the uploaded CSV.",
+            })
+            continue
+        seen_emails.add(email)
+
+        try:
+            invitation = _create_staff_invitation(staff, db, system_admin)
+            invited_user = invitation["user"]
+            results.append({
+                "row": row_number,
+                "status": "created",
+                "full_name": invited_user["full_name"],
+                "email": invited_user["email"],
+                "role": invited_user["role"],
+                "department_id": invited_user["department_id"],
+                "invitation_url": invitation["invitation_url"],
+                "expires_at": invitation["expires_at"],
+            })
+        except HTTPException as exc:
+            db.rollback()
+            results.append({
+                "row": row_number,
+                "status": "failed",
+                "full_name": staff.full_name,
+                "email": email,
+                "role": staff.role,
+                "detail": str(exc.detail),
+            })
+        except Exception:
+            db.rollback()
+            results.append({
+                "row": row_number,
+                "status": "failed",
+                "full_name": staff.full_name,
+                "email": email,
+                "role": staff.role,
+                "detail": "Unable to create the staff invitation for this row.",
+            })
+
+    created_count = sum(item["status"] == "created" for item in results)
+    failed_count = len(results) - created_count
+    return {
+        "message": f"Created {created_count} invitation(s); {failed_count} row(s) failed.",
+        "created_count": created_count,
+        "failed_count": failed_count,
+        "results": results,
     }
 
 
