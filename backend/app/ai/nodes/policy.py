@@ -194,14 +194,6 @@ def policy_agent(state: GrievanceState) -> GrievanceState:
             "auto_resolution_allowed": bool(state.get("auto_resolution_allowed")),
             "policy_version": state["policy_version"],
         })
-        state["audit_actions"] = state.get("audit_actions", [])
-        state["audit_actions"].append({
-            "agent": "Policy Agent",
-            "action": "Policy validation completed",
-            "category_code": category_code,
-            "policy_flags": state["policy_flags"],
-            "human_review_required": requires_human_review,
-        })
 
     except Exception as e:
         state.setdefault("errors", []).append(f"Policy Agent error: {str(e)}")
