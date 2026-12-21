@@ -61,7 +61,7 @@ def _validate_intake_result(result: dict, allowed_codes: list[str]) -> dict:
     extracted_fields = result["extracted_fields"]
     if not isinstance(extracted_fields, dict):
         raise ValueError("AI extracted_fields must be an object.")
-    required_extracted_fields = {"issue", "location", "department_hint"}
+    required_extracted_fields = {"issue", "description", "location", "department_hint"}
     if set(extracted_fields) != required_extracted_fields:
         raise ValueError("AI extracted_fields does not match the required schema.")
     if not all(isinstance(value, str) for value in extracted_fields.values()):
@@ -150,12 +150,14 @@ Location: {location}
 The complaint may be written in Marathi, Hindi, English, or a mixture of them,
 including colloquial wording, spelling variation, and Devanagari or Latin script.
 Understand the meaning rather than relying on exact keywords. Preserve the citizen's
-language when summarizing the issue and location; do not invent details.
+language when summarizing the issue, description, and location; do not invent details.
+Write description as a clear, concise, factual complaint summary. Keep all material
+facts from the original and do not add assumptions.
 
 Return a JSON object with:
 - category_code: exactly one category_code from the official master, or "NO_MATCH"
 - confidence: a number from 0.0 to 1.0 representing confidence in the selection
-- extracted_fields: object with issue, location, and department_hint strings
+- extracted_fields: object with issue, description, location, and department_hint strings
 - missing_fields: array of missing information needed to process the complaint
 - urgency: one of "low", "medium", "high", or "critical", based on the described impact
 
@@ -182,10 +184,11 @@ Rules:
                 "type": "OBJECT",
                 "properties": {
                     "issue": {"type": "STRING"},
+                    "description": {"type": "STRING"},
                     "location": {"type": "STRING"},
                     "department_hint": {"type": "STRING"},
                 },
-                "required": ["issue", "location", "department_hint"],
+                "required": ["issue", "description", "location", "department_hint"],
             },
             "missing_fields": {
                 "type": "ARRAY",
@@ -217,10 +220,11 @@ Rules:
                 "type": "object",
                 "properties": {
                     "issue": {"type": "string"},
+                    "description": {"type": "string"},
                     "location": {"type": "string"},
                     "department_hint": {"type": "string"},
                 },
-                "required": ["issue", "location", "department_hint"],
+                "required": ["issue", "description", "location", "department_hint"],
                 "additionalProperties": False,
             },
             "missing_fields": {
