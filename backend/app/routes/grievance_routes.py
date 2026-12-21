@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
+from rapidfuzz import fuzz
 
 from app.ai.pipeline import grievance_pipeline
 from app.database import get_db
@@ -8,7 +10,7 @@ from app.models.grievance import Grievance
 from app.models.user import User
 from app.models.role_profiles import DepartmentAdmin, Officer, SystemAdmin
 from app.models.grievance_category import GrievanceCategory
-from app.models.workflow import Notification
+from app.models.workflow import GrievanceSupporter, Notification
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
 
 
@@ -31,8 +33,62 @@ def get_visible_grievances(db: Session, user: User):
             raise HTTPException(status_code=403, detail="Officer profile is missing.")
         return query.filter(Grievance.assigned_officer_id == user.id, Grievance.status != "pending_review")
     if user.role == "citizen":
-        return query.filter(Grievance.citizen_id == user.id)
+        supported_ids = db.query(GrievanceSupporter.grievance_id).filter(GrievanceSupporter.citizen_id == user.id)
+        return query.filter(or_(Grievance.citizen_id == user.id, Grievance.id.in_(supported_ids)))
     raise HTTPException(status_code=403, detail="You are not authorized to access grievances.")
+
+
+def _similarity_score(title: str, description: str, location: str, grievance: Grievance) -> int:
+    incoming_text = f"{title} {description}".strip().lower()
+    existing_text = f"{grievance.title} {grievance.description}".strip().lower()
+    text_score = fuzz.token_set_ratio(incoming_text, existing_text)
+    location_score = fuzz.token_set_ratio(location.lower(), (grievance.location or "").lower())
+    return round(text_score * 0.75 + location_score * 0.25)
+
+
+@router.post("/similar")
+def find_similar_grievances(data: GrievanceCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if current_user.role != "citizen":
+        raise HTTPException(status_code=403, detail="Only citizens can search for similar grievances.")
+    candidates = db.query(Grievance).filter(
+        Grievance.status.notin_(["pending_review", "resolved"]),
+        Grievance.is_sensitive.is_(False), Grievance.identity_hiding.is_(False),
+    ).order_by(Grievance.created_at.desc()).limit(250).all()
+    matches = []
+    for item in candidates:
+        if item.citizen_id == current_user.id:
+            continue
+        score = _similarity_score(data.title, data.description, data.location, item)
+        if score >= 58:
+            count = db.query(GrievanceSupporter.id).filter(GrievanceSupporter.grievance_id == item.id).count()
+            matches.append({"id": item.id, "title": item.title, "description": item.description[:500], "location": item.location, "status": item.status, "created_at": item.created_at, "similarity_score": score, "supporter_count": count + 1})
+    matches.sort(key=lambda row: row["similarity_score"], reverse=True)
+    return {"matches": matches[:5]}
+
+
+@router.post("/{grievance_id}/support")
+def support_existing_grievance(grievance_id: int, data: GrievanceCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if current_user.role != "citizen":
+        raise HTTPException(status_code=403, detail="Only citizens can support a grievance.")
+    grievance = db.query(Grievance).filter(
+        Grievance.id == grievance_id,
+        Grievance.status.notin_(["pending_review", "resolved"]),
+        Grievance.is_sensitive.is_(False), Grievance.identity_hiding.is_(False),
+    ).first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="This grievance is not available for community support.")
+    if grievance.citizen_id == current_user.id:
+        raise HTTPException(status_code=409, detail="You are already the original complainant.")
+    if _similarity_score(data.title, data.description, data.location, grievance) < 58:
+        raise HTTPException(status_code=409, detail="This complaint does not match closely enough to support that grievance.")
+    existing = db.query(GrievanceSupporter).filter(GrievanceSupporter.grievance_id == grievance.id, GrievanceSupporter.citizen_id == current_user.id).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="You have already supported this grievance.")
+    db.add(GrievanceSupporter(grievance_id=grievance.id, citizen_id=current_user.id))
+    db.add(Notification(user_id=grievance.citizen_id, grievance_id=grievance.id, type="status", title="More citizens support your grievance", message=f"Another citizen has supported grievance #{grievance.id}."))
+    db.commit()
+    count = db.query(GrievanceSupporter.id).filter(GrievanceSupporter.grievance_id == grievance.id).count()
+    return {"success": True, "grievance_id": grievance.id, "supporter_count": count + 1, "message": "Your support has been added to this community grievance."}
 
 
 @router.post("/", response_model=GrievanceResponse, status_code=201)
