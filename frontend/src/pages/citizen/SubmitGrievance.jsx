@@ -6,12 +6,14 @@ import Notice from "../../components/common/Notice";
 import { Input, Textarea } from "../../components/common/FormFields";
 import { getErrorMessage } from "../../utils/errors";
 import { getCategories } from "../../services/categoryService";
+import NaturalIntakePanel from "../../components/citizen/NaturalIntakePanel";
 
 
 const EMPTY_FORM = { title: "", description: "", location: "", category_code: "" };
 
 function SubmitGrievance() {
     const [form, setForm] = useState(EMPTY_FORM);
+    const [urgency, setUrgency] = useState("medium");
     const [submitting, setSubmitting] = useState(false);
     const [categories, setCategories] = useState([]);
     const [categoriesLoading, setCategoriesLoading] = useState(true);
@@ -130,9 +132,11 @@ function SubmitGrievance() {
                 description: form.description.trim(),
                 location: form.location.trim(),
                 category_code: form.category_code,
+                urgency,
             });
             setSubmitted(response.data);
             setForm(EMPTY_FORM);
+            setUrgency("medium");
         } catch (err) {
             setError(getErrorMessage(err));
         } finally {
@@ -206,6 +210,21 @@ function SubmitGrievance() {
                     Describe the issue, select its official category, and tell us where it happened. GrievSathi will apply the category's policy before routing it.
                 </p>
             </div>
+
+            <NaturalIntakePanel
+                categories={categories}
+                onApply={(draft) => {
+                    setForm({
+                        title: draft.title,
+                        description: draft.description,
+                        location: draft.location,
+                        category_code: draft.category_code,
+                    });
+                    setUrgency(draft.urgency || "medium");
+                    setMatches([]);
+                    setError("");
+                }}
+            />
 
             <form onSubmit={handleSubmit} className="space-y-6 rounded-2xl border border-beige bg-white p-6 shadow-sm sm:p-8">
                 <div className="flex items-center gap-3 border-b border-beige pb-5">
@@ -285,6 +304,22 @@ function SubmitGrievance() {
                     minLength={2}
                     required
                 />
+
+                <div>
+                    <label htmlFor="grievance-urgency" className="mb-1.5 block text-sm font-medium text-slate-700">Urgency</label>
+                    <select
+                        id="grievance-urgency"
+                        value={urgency}
+                        onChange={(event) => setUrgency(event.target.value)}
+                        className="w-full rounded-xl border border-beige bg-white px-3 py-3 text-sm outline-none focus:border-sage"
+                    >
+                        <option value="low">Low — can be addressed routinely</option>
+                        <option value="medium">Medium — needs attention</option>
+                        <option value="high">High — needs prompt attention</option>
+                        <option value="critical">Critical — immediate safety concern</option>
+                    </select>
+                    <p className="mt-1.5 text-xs text-slate-500">Confirm or change the suggested urgency. Safety and policy rules may still require human review.</p>
+                </div>
 
                 <div className="border-t border-beige pt-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
