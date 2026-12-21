@@ -39,12 +39,13 @@ function ProofPhoto({ photo }) {
 }
 
 
-function ResolutionReviewPanel({ grievanceId, onConfirmed }) {
+function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed }) {
     const [resolution, setResolution] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [feedback, setFeedback] = useState("");
     const [confirming, setConfirming] = useState(false);
+    const [reviewNote, setReviewNote] = useState("");
     const [success, setSuccess] = useState("");
 
     const reload = async () => {
@@ -84,10 +85,19 @@ function ResolutionReviewPanel({ grievanceId, onConfirmed }) {
         }
     };
 
+    const approve = async () => {
+        setConfirming(true); setError(""); setSuccess("");
+        try {
+            const response = await api.post("/api/workflow/grievances/" + grievanceId + "/approve-resolution", { review_note: reviewNote.trim() || null });
+            setResolution(response.data);
+            setSuccess("Department approval recorded. The citizen has been notified to review the evidence.");
+        } catch (err) { setError(getErrorMessage(err)); }
+        finally { setConfirming(false); }
+    };
     if (loading || !resolution) {
         return error ? <Notice tone="error">{error}</Notice> : null;
     }
-    if (!["awaiting_citizen", "resolved"].includes(resolution.status)) return null;
+    if (!["awaiting_department", "awaiting_citizen", "resolved"].includes(resolution.status)) return null;
 
     return (
         <Card title="Review resolution" subtitle="Check the officer's completion message and compare the before-and-after photos.">
