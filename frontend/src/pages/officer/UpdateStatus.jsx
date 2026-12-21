@@ -230,9 +230,9 @@ function UpdateStatus() {
                                 onChange={(event) => setMessage(event.target.value)}
                                 placeholder="Describe the work performed and how the grievance was addressed."
                             />
-                            <Notice tone="info">You must upload both before-work and after-work photos. Submitting this form sends the case to the citizen for confirmation; it does not close the grievance.</Notice>
+                            <Notice tone="info">Photos are optional. You can submit the completion details without uploading images. The department admin will review the resolution before citizen confirmation.</Notice>
                             <div className="flex justify-end">
-                                <Button type="submit" icon={CheckCircle2} loading={saving} disabled={!beforePhoto || !afterPhoto || message.trim().length < 10 || Boolean(uploadingType)}>
+                                <Button type="submit" icon={CheckCircle2} loading={saving} disabled={message.trim().length < 10 || saving || Boolean(uploadingType)}>
                                     Submit completion for citizen review
                                 </Button>
                             </div>

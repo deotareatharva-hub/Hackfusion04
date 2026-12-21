@@ -435,13 +435,6 @@ def complete_resolution(
     _require_assigned_officer(current_user, grievance, resolution)
     if resolution.status != "in_progress" or not resolution.start_at:
         raise HTTPException(status_code=409, detail="Start the task before submitting completion.")
-    photo_types = {
-        photo_type for (photo_type,) in db.query(ResolutionPhoto.photo_type).filter(
-            ResolutionPhoto.resolution_id == resolution.id
-        ).all()
-    }
-    if not {"before", "after"}.issubset(photo_types):
-        raise HTTPException(status_code=422, detail="Upload both before-work and after-work photos.")
     resolution.resolution_message = data.resolution_message.strip()
     resolution.completed_at = datetime.now(timezone.utc)
     resolution.completed_by_user_id = current_user.id
