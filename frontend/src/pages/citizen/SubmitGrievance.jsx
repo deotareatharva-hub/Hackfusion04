@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { CheckCircle2, FileText, MapPin, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, FileText, MapPin, Send, Mic, MicOff } from "lucide-react";
 import api from "../../services/api";
 import Button from "../../components/common/Button";
 import Notice from "../../components/common/Notice";
@@ -17,6 +17,62 @@ function SubmitGrievance() {
     const [matches, setMatches] = useState([]);
     const [checkingMatches, setCheckingMatches] = useState(false);
     const [supported, setSupported] = useState(null);
+    const [speechLanguage, setSpeechLanguage] = useState("mr-IN");
+    const [isListening, setIsListening] = useState(false);
+    const [speechMessage, setSpeechMessage] = useState("");
+    const recognitionRef = useRef(null);
+
+    useEffect(() => () => {
+        recognitionRef.current?.stop();
+    }, []);
+
+    const toggleSpeechInput = () => {
+        if (isListening) {
+            recognitionRef.current?.stop();
+            setIsListening(false);
+            return;
+        }
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+            setSpeechMessage("Speech recognition is not supported in this browser. Please use the text field or try Chrome or Edge.");
+            return;
+        }
+        const recognition = new SpeechRecognition();
+        recognition.lang = speechLanguage;
+        recognition.continuous = false;
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+        recognition.onstart = () => {
+            setIsListening(true);
+            setSpeechMessage("Listening… speak clearly, then pause to add your words.");
+        };
+        recognition.onresult = (event) => {
+            const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+            if (transcript) {
+                setForm((current) => ({ ...current, description: current.description.trim() ? current.description.trim() + " " + transcript : transcript }));
+                setMatches([]);
+                setError("");
+                setSpeechMessage("Speech added to your complaint. You can edit the text before submitting.");
+            }
+        };
+        recognition.onerror = (event) => {
+            const messages = {
+                "not-allowed": "Microphone access is blocked. Allow microphone access in your browser settings and try again.",
+                "no-speech": "No speech was detected. Please try again.",
+                "audio-capture": "No microphone was found. Check your microphone and try again.",
+                network: "Speech recognition could not connect. Please try again or type your complaint.",
+            };
+            setSpeechMessage(messages[event.error] || "Speech recognition stopped. Please try again or type your complaint.");
+            setIsListening(false);
+        };
+        recognition.onend = () => setIsListening(false);
+        recognitionRef.current = recognition;
+        setSpeechMessage("");
+        try { recognition.start(); } catch {
+            setIsListening(false);
+            setSpeechMessage("Could not start the microphone. Please try again.");
+        }
+    };
 
     const handleChange = (event) => {
         const { name, value } = event.target;
@@ -151,17 +207,28 @@ function SubmitGrievance() {
                     required
                 />
 
-                <Textarea
-                    label="Complaint description"
-                    name="description"
-                    value={form.description}
-                    onChange={handleChange}
-                    placeholder="Explain what happened, how long it has been happening and any useful details."
-                    rows={5}
-                    minLength={10}
-                    maxLength={10000}
-                    required
-                />
+                <div>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+                        <label htmlFor="grievance-description" className="block text-sm font-medium text-slate-700">
+                            Complaint description <span className="text-red-500">*</span>
+                        </label>
+                        <div className="flex items-center gap-2">
+                            <label htmlFor="speech-language" className="sr-only">Speech language</label>
+                            <select id="speech-language" value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)} disabled={isListening} className="rounded-lg border border-beige bg-white px-2 py-2 text-xs text-slate-700" aria-label="Speech language">
+                                <option value="mr-IN">मराठी</option>
+                                <option value="hi-IN">हिन्दी</option>
+                                <option value="en-IN">English (India)</option>
+                            </select>
+                            <Button type="button" size="sm" variant="secondary" onClick={toggleSpeechInput}>
+                                {isListening ? <MicOff size={16} /> : <Mic size={16} />}
+                                {isListening ? "Stop" : "Speak"}
+                            </Button>
+                        </div>
+                    </div>
+                    <Textarea name="description" id="grievance-description" value={form.description} onChange={handleChange} placeholder="Type your complaint here, or use Speak to dictate it in Marathi, Hindi or English." rows={5} minLength={10} maxLength={10000} required />
+                    <p className="mt-1.5 text-xs text-slate-500">You can type and edit the text at any time. Speech is added to the existing description.</p>
+                    {speechMessage && <p role="status" aria-live="polite" className={"mt-2 text-xs " + (isListening ? "text-sage" : "text-slate-500")}>{speechMessage}</p>}
+                </div>
 
                 <Input
                     label="Issue location"
