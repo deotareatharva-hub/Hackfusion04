@@ -7,6 +7,7 @@ import Notice from "../common/Notice";
 const EMPTY_DRAFT = {
     title: "",
     description: "",
+    original_complaint: "",
     location: "",
     category_code: "",
     urgency: "medium",
@@ -185,7 +186,9 @@ function NaturalIntakePanel({ categories, onApply }) {
                             </label>
                         </div>
                         <div>
-                            <p className="mb-1.5 text-xs font-medium text-slate-600">Original complaint (editable)</p>
+                            <p className="mb-1.5 text-xs font-medium text-slate-600">Original complaint</p>
+                            <p className="mb-3 rounded-lg bg-white/70 px-3 py-2.5 text-sm leading-6 text-slate-600">{draft.original_complaint}</p>
+                            <p className="mb-1.5 text-xs font-medium text-slate-600">AI-structured description (editable)</p>
                             <textarea value={draft.description} onChange={(event) => updateDraft("description", event.target.value)} rows={3} className="w-full rounded-lg border border-beige bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-sage" />
                         </div>
                         {draft.missing_details?.length > 0 && (
