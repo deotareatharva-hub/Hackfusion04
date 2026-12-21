@@ -142,6 +142,25 @@ by similar words. The category and subcategory names are authoritative.
 OFFICIAL CATEGORY MASTER:
 {json.dumps(category_catalog, ensure_ascii=False)}
 
+HISTORICAL PRECEDENT CONTEXT (SUPPORTING EVIDENCE ONLY):
+{json.dumps([
+    {
+        "category": item.get("category"),
+        "subcategory": item.get("subcategory"),
+        "status": item.get("status"),
+        "resolution": item.get("resolution_text"),
+        "similarity_percent": item.get("similarity_percent"),
+        "rationale": item.get("evidence_rationale"),
+    }
+    for item in state.get("similar_grievances", [])[:5]
+], ensure_ascii=False)}
+
+Treat historical cases only as supporting context. They may be outdated, incomplete,
+or from a different locality. Do not copy their category automatically, do not treat
+past outcomes as policy, and do not use them to decide sensitivity, identity protection,
+human-review requirements, department routing, or grievance closure. The official
+category master and the current complaint remain authoritative.
+
 CITIZEN COMPLAINT:
 Title: {title}
 Description: {description}
