@@ -72,6 +72,7 @@ function App() {
                         <Route element={<ProtectedRoute roles={["department_admin"]} />}>
                             <Route element={<DashboardLayout />}>
                                 <Route path="/department-admin" element={<DepartmentAdminDashboard />} />
+                                <Route path="/department-admin/grievances/:id" element={<GrievanceDetails />} />
                                 <Route path="/department-admin/notifications" element={<Notifications />} />
                             </Route>
                         </Route>
