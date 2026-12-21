@@ -83,11 +83,10 @@ def policy_agent(state: GrievanceState) -> GrievanceState:
                 policy_flags.append("IDENTITY_PROTECTION_REQUIRED")
 
             if not category.auto_resolution_allowed:
+                # This controls whether an AI may resolve the grievance itself.
+                # It does not prevent safe classification or routing to a human
+                # department officer, so it must not trigger intake review.
                 policy_flags.append("AUTO_RESOLUTION_DISABLED")
-                requires_human_review = True
-                human_review_reasons.append(
-                    "Automatic resolution is not permitted for this category."
-                )
 
         # Additional precautionary content check.
         matched_keywords = [
