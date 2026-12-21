@@ -17,6 +17,7 @@ export const STATUS_META = {
     under_review: { label: "Under Review", tone: "amber", group: "pending" },
     assigned: { label: "Assigned", tone: "sky", group: "pending" },
     in_progress: { label: "In Progress", tone: "blue", group: "in_progress" },
+    awaiting_department: { label: "Awaiting Department Approval", tone: "amber", group: "awaiting_department" },
     awaiting_citizen: { label: "Awaiting Citizen", tone: "amber", group: "awaiting_citizen" },
     resolved: { label: "Resolved", tone: "green", group: "resolved" },
     closed: { label: "Closed", tone: "green", group: "resolved" },
