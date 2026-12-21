@@ -87,7 +87,7 @@ export function AuthProvider({ children }) {
             password,
             expected_role: expectedRole,
         });
-        // System Admin password-only login returns a complete access session.
+        // Staff login returns a complete access session for every staff role.
         if (response.data?.access_token && response.data?.user) {
             return { account: persistLogin(response.data) };
         }
@@ -104,34 +104,6 @@ export function AuthProvider({ children }) {
             password,
             confirm_password: confirmPassword,
         });
-        return response.data;
-    }, []);
-
-    const setupStaffMfa = useCallback(async (setupToken) => {
-        const response = await api.post(
-            "/api/auth/staff/mfa/setup",
-            {},
-            { headers: { Authorization: `Bearer ${setupToken}` } }
-        );
-        return response.data;
-    }, []);
-
-    const confirmStaffMfa = useCallback(async (setupToken, code) => {
-        const response = await api.post(
-            "/api/auth/staff/mfa/confirm",
-            { code },
-            { headers: { Authorization: `Bearer ${setupToken}` } }
-        );
-        const account = persistLogin(response.data);
-        return account;
-    }, [persistLogin]);
-
-    const verifyStaffMfa = useCallback(async (mfaToken, code) => {
-        const response = await api.post(
-            "/api/auth/staff/mfa/verify",
-            { code },
-            { headers: { Authorization: `Bearer ${mfaToken}` } }
-        );
         return persistLogin(response.data);
     }, [persistLogin]);
 
@@ -151,11 +123,8 @@ export function AuthProvider({ children }) {
             googleLogin,
             staffLogin,
             activateStaffAccount,
-            setupStaffMfa,
-            confirmStaffMfa,
-            verifyStaffMfa,
         }),
-        [user, isLoading, logout, googleLogin, staffLogin, activateStaffAccount, setupStaffMfa, confirmStaffMfa, verifyStaffMfa]
+        [user, isLoading, logout, googleLogin, staffLogin, activateStaffAccount]
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
