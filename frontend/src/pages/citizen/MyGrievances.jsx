@@ -1,19 +1,13 @@
-import { useMemo } from "react";
 import { PlusCircle } from "lucide-react";
 import PageHeader from "../../components/common/PageHeader";
 import Button from "../../components/common/Button";
 import GrievanceListPanel from "../../components/grievance/GrievanceListPanel";
 import useGrievanceData from "../../hooks/useGrievanceData";
-import { useAuth } from "../../context/AuthContext";
 
 function MyGrievances() {
-    const { user } = useAuth();
     const { grievances, categories, loading, error, reload } = useGrievanceData();
-
-    const mine = useMemo(
-        () => grievances.filter((grievance) => grievance.citizen_id === user.id),
-        [grievances, user.id]
-    );
+    // The API scopes this list to grievances submitted or supported by this citizen.
+    const mine = grievances;
 
     return (
         <>
