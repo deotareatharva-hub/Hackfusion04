@@ -5,6 +5,7 @@ psycopg[binary]
 python-dotenv
 pandas
 google-genai
+groq
 rapidfuzz
 alembic
 google-auth
