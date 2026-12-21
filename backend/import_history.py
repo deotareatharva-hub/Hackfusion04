@@ -71,6 +71,12 @@ def import_history():
                 grievance.ai_auto_closed = to_bool(row["ai_auto_closed"])
                 grievance.data_origin = row["data_origin"]
 
+                # CSV imports may change complaint text or privacy flags. Clear
+                # stale vectors so the explicit backfill job regenerates only
+                # privacy-eligible records from the latest source data.
+                grievance.embedding = None
+                grievance.embedding_model = None
+
         db.commit()
 
         print("Historical grievance import completed!")
