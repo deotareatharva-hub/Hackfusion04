@@ -193,6 +193,9 @@ def policy_agent(state: GrievanceState) -> GrievanceState:
             "identity_hiding": bool(state.get("identity_hiding")),
             "auto_resolution_allowed": bool(state.get("auto_resolution_allowed")),
             "policy_version": state["policy_version"],
+            "historical_evidence_count": len(state.get("similar_grievances", [])),
+            "historical_evidence_summary": state.get("historical_evidence_summary", ""),
+            "historical_evidence_authority": "supporting_evidence_only",
         })
 
     except Exception as e:
