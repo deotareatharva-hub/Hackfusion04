@@ -13,7 +13,7 @@ const EMPTY_FORM = { title: "", description: "", location: "", category_code: ""
 
 function SubmitGrievance() {
     const [form, setForm] = useState(EMPTY_FORM);
-    const [urgency, setUrgency] = useState("medium");
+    const [urgency, setUrgency] = useState(null);
     const [submitting, setSubmitting] = useState(false);
     const [categories, setCategories] = useState([]);
     const [categoriesLoading, setCategoriesLoading] = useState(true);
@@ -132,11 +132,11 @@ function SubmitGrievance() {
                 description: form.description.trim(),
                 location: form.location.trim(),
                 category_code: form.category_code,
-                urgency,
+                urgency: urgency || undefined,
             });
             setSubmitted(response.data);
             setForm(EMPTY_FORM);
-            setUrgency("medium");
+            setUrgency(null);
         } catch (err) {
             setError(getErrorMessage(err));
         } finally {
@@ -309,7 +309,7 @@ function SubmitGrievance() {
                     <label htmlFor="grievance-urgency" className="mb-1.5 block text-sm font-medium text-slate-700">Urgency</label>
                     <select
                         id="grievance-urgency"
-                        value={urgency}
+                        value={urgency || "medium"}
                         onChange={(event) => setUrgency(event.target.value)}
                         className="w-full rounded-xl border border-beige bg-white px-3 py-3 text-sm outline-none focus:border-sage"
                     >
