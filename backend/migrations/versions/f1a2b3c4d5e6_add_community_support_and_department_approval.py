@@ -42,6 +42,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("UPDATE resolutions SET status = 'awaiting_citizen' WHERE status = 'awaiting_department'")
     op.drop_constraint("ck_resolutions_status", "resolutions", type_="check")
     op.create_check_constraint(
         "ck_resolutions_status", "resolutions",
