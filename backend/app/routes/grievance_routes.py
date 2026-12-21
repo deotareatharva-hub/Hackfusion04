@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from rapidfuzz import fuzz
 
 from app.ai.pipeline import grievance_pipeline
+from app.ai.nodes.intake import intake_agent
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.grievance import Grievance
@@ -175,7 +177,7 @@ def create_grievance(
         description=grievance_data.description.strip(),
         category_code=category_code,
         location=grievance_data.location.strip(),
-        priority=category.default_priority if category else "medium",
+        priority=grievance_data.urgency or (category.default_priority if category else "medium"),
         department_id=category.responsible_department_id if category and not requires_review else None,
         is_sensitive=bool(state.get("is_sensitive", False)),
         requires_human_review=requires_review,
@@ -225,3 +227,81 @@ def get_grievance(grievance_id: int, db: Session = Depends(get_db), current_user
     if not grievance:
         raise HTTPException(status_code=404, detail="Grievance not found.")
     return grievance
+
+
+
+class NaturalIntakeRequest(BaseModel):
+    complaint: str = Field(min_length=10, max_length=10000)
+
+
+@router.post("/intake/draft")
+def create_natural_intake_draft(
+    data: NaturalIntakeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Convert a citizen's free-form multilingual complaint into an editable draft.
+
+    This endpoint never creates a grievance. The citizen must review the
+    returned fields and explicitly submit through the existing POST / endpoint.
+    """
+    if current_user.role != "citizen":
+        raise HTTPException(status_code=403, detail="Only citizens can create an intake draft.")
+
+    complaint = data.complaint.strip()
+    state = {
+        "citizen_id": current_user.id,
+        "title": "",
+        "description": complaint,
+        "location": "",
+        "errors": [],
+        "audit_actions": [],
+    }
+
+    state = intake_agent(state)
+    category = None
+    category_code = state.get("category_code")
+    if category_code:
+        category = db.query(GrievanceCategory).filter(
+            GrievanceCategory.category_code == category_code
+        ).first()
+
+    text = complaint.lower()
+    urgent_terms = (
+        "urgent", "emergency", "immediately", "danger", "fire", "live wire",
+        "electric shock", "gas leak", "आग", "करंट", "तातडी", "तात्काळ",
+        "धोका", "अपघात", "विषारी", "धमकी", "आपत्कालीन", "खूप गंभीर",
+    )
+    high_urgency = any(term in text for term in urgent_terms)
+    urgency = "high" if high_urgency else "medium"
+
+    extracted = state.get("extracted_fields") or {}
+    title = (extracted.get("issue") or "").strip()
+    location = (extracted.get("location") or "").strip()
+    missing_details = list(state.get("missing_fields") or [])
+    if not location and "location" not in [item.lower() for item in missing_details]:
+        missing_details.append("Exact location (area, street or landmark)")
+    if not title:
+        title = complaint[:120].strip()
+        if "Clear issue summary" not in missing_details:
+            missing_details.append("Clear issue summary")
+
+    return {
+        "title": title[:200],
+        "description": complaint,
+        "location": location[:255],
+        "category_code": category.category_code if category else None,
+        "category": (
+            f"{category.category} — {category.subcategory}" if category else None
+        ),
+        "urgency": urgency,
+        "confidence": state.get("confidence", 0.0),
+        "missing_details": missing_details,
+        "provider": state.get("ai_provider"),
+        "category_match_status": state.get("category_match_status", "unmatched"),
+        "requires_human_review": bool(
+            state.get("requires_human_review")
+            or state.get("errors")
+            or not category
+        ),
+    }
