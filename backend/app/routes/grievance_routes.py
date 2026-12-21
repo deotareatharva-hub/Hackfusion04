@@ -132,6 +132,8 @@ def create_grievance(
 
     review_data = {
         "confidence": state.get("confidence"),
+        "ai_provider": state.get("ai_provider", ""),
+        "ai_fallback_reason": state.get("ai_fallback_reason", ""),
         "extracted_fields": state.get("extracted_fields", {}),
         "missing_fields": state.get("missing_fields", []),
         "category_match_status": state.get("category_match_status", "error"),
