@@ -350,7 +350,7 @@ def assign_grievance(
     grievance = _get_grievance(db, grievance_id)
     if grievance.department_id != department_id:
         raise HTTPException(status_code=404, detail="Grievance not found in your department.")
-    if grievance.is_sensitive or grievance.identity_hiding or grievance.requires_human_review or grievance.status == "pending_review":
+    if grievance.requires_human_review or grievance.status == "pending_review":
         raise HTTPException(status_code=409, detail="This grievance must be reviewed by the System Admin before department assignment.")
     if grievance.status not in {"submitted", "assigned"}:
         raise HTTPException(status_code=409, detail="This grievance is no longer waiting for assignment.")
