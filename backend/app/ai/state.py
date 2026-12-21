@@ -22,6 +22,10 @@ class GrievanceState(TypedDict, total=False):
 
     # Memory and RAG Agent
     similar_grievances: list[dict[str, Any]]
+    historical_evidence_summary: str
+    historical_retrieval_status: str
+    historical_retrieval_error: str
+    historical_embedding_model: str
 
     # Duplicate Detection Agent
     is_duplicate: bool
