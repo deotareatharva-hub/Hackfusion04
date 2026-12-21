@@ -6,6 +6,7 @@ from rapidfuzz import fuzz
 
 from app.ai.pipeline import grievance_pipeline
 from app.ai.nodes.intake import intake_agent
+from app.ai.nodes.policy import policy_agent
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.grievance import Grievance
@@ -143,6 +144,11 @@ def create_grievance(
             state["requires_human_review"] = True
             state["category_match_status"] = "error"
 
+    # Manual category selection bypasses the AI pipeline, so always run the
+    # official policy guard for that path. Re-run it after pipeline errors too.
+    if grievance_data.category_code or state.get("errors"):
+        state = policy_agent(state)
+
     category = None
     category_code = state.get("category_code")
     if category_code:
@@ -151,8 +157,13 @@ def create_grievance(
         ).first()
 
     requires_review = bool(
-        state.get("requires_human_review") or state.get("errors")
-        or not category or state.get("category_match_status") != "matched"
+        state.get("requires_human_review")
+        or state.get("errors")
+        or not category
+        or state.get("category_match_status") != "matched"
+        or state.get("is_sensitive")
+        or state.get("identity_hiding")
+        or not state.get("auto_resolution_allowed")
     )
     if not category:
         category_code = None
@@ -168,6 +179,9 @@ def create_grievance(
         "policy_flags": state.get("policy_flags", []),
         "human_review_reason": state.get("human_review_reason", ""),
         "auto_resolution_allowed": bool(state.get("auto_resolution_allowed", False)),
+        "policy_decision": state.get("policy_decision", "HUMAN_REVIEW"),
+        "policy_version": state.get("policy_version", "category-master-v1"),
+        "confidence_threshold": 0.55,
         "errors": state.get("errors", []),
         "audit_actions": state.get("audit_actions", []),
     }
