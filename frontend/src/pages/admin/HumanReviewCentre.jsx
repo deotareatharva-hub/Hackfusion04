@@ -140,6 +140,54 @@ function HumanReviewCentre() {
                                     )}
                                 </div>
 
+                                <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <h3 className="text-sm font-semibold text-slate-800">Historical case evidence</h3>
+                                            <p className="mt-1 text-xs text-slate-600">Semantic matches from Mock Grievance History. Supporting precedents only—not an automated decision.</p>
+                                        </div>
+                                        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
+                                            {(evidence.similar_grievances || []).length} similar cases
+                                        </span>
+                                    </div>
+                                    {evidence.historical_evidence_summary && (
+                                        <p className="mt-3 text-sm leading-5 text-slate-700">{evidence.historical_evidence_summary}</p>
+                                    )}
+                                    {(evidence.similar_grievances || []).length > 0 ? (
+                                        <div className="mt-3 space-y-3">
+                                            {evidence.similar_grievances.map((caseItem) => (
+                                                <article key={caseItem.grievance_code} className="rounded-lg border border-indigo-100 bg-white p-3">
+                                                    <div className="flex flex-wrap items-start justify-between gap-2">
+                                                        <div>
+                                                            <p className="text-xs font-semibold text-slate-500">{caseItem.grievance_code || "Historical case"}</p>
+                                                            <p className="mt-1 text-sm font-semibold text-slate-800">
+                                                                {caseItem.category || "Unclassified"}{caseItem.subcategory ? ` — ${caseItem.subcategory}` : ""}
+                                                            </p>
+                                                        </div>
+                                                        <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800">
+                                                            {typeof caseItem.similarity_percent === "number" ? `${caseItem.similarity_percent.toFixed(1)}% match` : "Semantic match"}
+                                                        </span>
+                                                    </div>
+                                                    {caseItem.complaint_excerpt && <p className="mt-2 text-sm text-slate-700">{caseItem.complaint_excerpt}</p>}
+                                                    {caseItem.resolution_text && (
+                                                        <div className="mt-2">
+                                                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Recorded resolution</p>
+                                                            <p className="mt-1 text-sm text-slate-700">{caseItem.resolution_text}</p>
+                                                        </div>
+                                                    )}
+                                                    <p className="mt-2 text-xs leading-5 text-slate-500">{caseItem.evidence_rationale}</p>
+                                                </article>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <p className="mt-3 text-sm text-slate-600">
+                                            {evidence.historical_retrieval_status === "completed"
+                                                ? "No historical case met the semantic similarity threshold."
+                                                : "Historical evidence is unavailable for this grievance. Continue with the standard review process."}
+                                        </p>
+                                    )}
+                                </div>
+
                                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                                     <label className="text-sm font-medium text-slate-700">
                                         Official category
