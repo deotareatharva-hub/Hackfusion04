@@ -140,6 +140,9 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
         "assigned_officer_name": assigned_officer_name,
         "assigned_by_user_id": resolution.assigned_by_user_id,
         "status": resolution.status,
+        "department_approved_at": resolution.department_approved_at,
+        "department_approved_by_user_id": resolution.department_approved_by_user_id,
+        "department_review_note": resolution.department_review_note,
         "resolution_message": resolution.resolution_message,
         "citizen_feedback": resolution.citizen_feedback,
         "start_at": resolution.start_at,
@@ -428,12 +431,42 @@ def complete_resolution(
     resolution.resolution_message = data.resolution_message.strip()
     resolution.completed_at = datetime.now(timezone.utc)
     resolution.completed_by_user_id = current_user.id
+    resolution.status = "awaiting_department"
+    grievance.status = "awaiting_department"
+    _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
+                              "Resolution evidence needs approval", f"Grievance #{grievance.id} is waiting for department review of the officer's completion evidence.")
+    db.commit()
+    db.refresh(resolution)
+    return _resolution_payload(db, resolution)
+
+
+class DepartmentApprovalRequest(BaseModel):
+    review_note: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/grievances/{grievance_id}/approve-resolution")
+def approve_resolution(
+    grievance_id: int,
+    data: DepartmentApprovalRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "department_admin":
+        raise HTTPException(status_code=403, detail="Only the department admin can approve completion evidence.")
+    department_id = _department_id_for_admin(db, current_user)
+    grievance = _get_grievance(db, grievance_id)
+    if grievance.department_id != department_id:
+        raise HTTPException(status_code=404, detail="Grievance not found in your department.")
+    resolution = _get_resolution(db, grievance_id)
+    if resolution.status != "awaiting_department":
+        raise HTTPException(status_code=409, detail="This resolution is not waiting for department approval.")
+    resolution.department_approved_at = datetime.now(timezone.utc)
+    resolution.department_approved_by_user_id = current_user.id
+    resolution.department_review_note = data.review_note.strip() if data.review_note else None
     resolution.status = "awaiting_citizen"
     grievance.status = "awaiting_citizen"
-    _notify(db, grievance.citizen_id, grievance.id, "resolution", "Resolution ready for review",
-            f"The officer submitted completion proof for grievance #{grievance.id}. Review the message and photos.")
-    _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
-                              "Officer submitted completion", f"Grievance #{grievance.id} is waiting for citizen confirmation.")
+    _notify(db, grievance.citizen_id, grievance.id, "resolution", "Resolution ready for your confirmation",
+            f"The department approved the officer's completion evidence for grievance #{grievance.id}. Review the message and photos.")
     db.commit()
     db.refresh(resolution)
     return _resolution_payload(db, resolution)
