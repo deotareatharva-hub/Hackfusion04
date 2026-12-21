@@ -11,7 +11,7 @@ class Resolution(Base):
     __tablename__ = "resolutions"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('assigned', 'in_progress', 'awaiting_citizen', 'resolved')",
+            "status IN ('assigned', 'in_progress', 'awaiting_department', 'awaiting_citizen', 'resolved')",
             name="ck_resolutions_status",
         ),
     )
@@ -29,6 +29,9 @@ class Resolution(Base):
     start_at = Column(DateTime(timezone=True), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
     completed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    department_approved_at = Column(DateTime(timezone=True), nullable=True)
+    department_approved_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    department_review_note = Column(Text, nullable=True)
     citizen_confirmed_at = Column(DateTime(timezone=True), nullable=True)
     citizen_confirmed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
@@ -66,4 +69,16 @@ class Notification(Base):
     title = Column(String(160), nullable=False)
     message = Column(String(1000), nullable=False)
     is_read = Column(Boolean, nullable=False, default=False, server_default="false")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class GrievanceSupporter(Base):
+    __tablename__ = "grievance_supporters"
+    __table_args__ = (
+        UniqueConstraint("grievance_id", "citizen_id", name="uq_grievance_supporter"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    grievance_id = Column(Integer, ForeignKey("grievances.id", ondelete="CASCADE"), nullable=False, index=True)
+    citizen_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

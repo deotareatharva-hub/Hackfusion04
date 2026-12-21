@@ -40,10 +40,6 @@ function GrievanceDetails() {
     }
     if (error) return <ErrorState message={error} onRetry={() => window.location.reload()} />;
 
-    if (user.role === "citizen" && grievance.citizen_id !== user.id) {
-        return <>{backButton}<EmptyState title="Not available" message="This grievance is not associated with your account." /></>;
-    }
-
     const displayGrievance = resolutionConfirmed ? { ...grievance, status: "resolved" } : grievance;
     const actions = user.role === "officer" ? (
         <>
@@ -56,9 +52,9 @@ function GrievanceDetails() {
         <>
             {backButton}
             <GrievanceDetailView grievance={displayGrievance} role={user.role} actions={actions} />
-            {user.role === "citizen" && (
+            {["citizen", "department_admin"].includes(user.role) && (
                 <div className="mt-6">
-                    <ResolutionReviewPanel grievanceId={id} onConfirmed={() => setResolutionConfirmed(true)} />
+                    <ResolutionReviewPanel grievanceId={id} role={user.role} onConfirmed={() => setResolutionConfirmed(true)} />
                 </div>
             )}
         </>

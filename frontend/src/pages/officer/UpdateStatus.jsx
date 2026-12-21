@@ -131,7 +131,7 @@ function UpdateStatus() {
             await api.post(`/api/workflow/grievances/${id}/complete`, {
                 resolution_message: message.trim(),
             });
-            setSuccess("Completion submitted. The citizen and department admin have been notified.");
+            setSuccess("Completion submitted. The department admin has been notified and must approve the evidence before citizen confirmation.");
             await loadTask();
         } catch (err) {
             setActionError(getErrorMessage(err));
@@ -241,7 +241,7 @@ function UpdateStatus() {
                 </>
             )}
 
-            {resolution && ["awaiting_citizen", "resolved"].includes(resolution.status) && (
+            {resolution && ["awaiting_department", "awaiting_citizen", "resolved"].includes(resolution.status) && (
                 <Card title={resolution.status === "resolved" ? "Resolution confirmed" : "Completion submitted"}>
                     <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{resolution.resolution_message}</p>
                     <div className="mt-3 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
@@ -251,8 +251,11 @@ function UpdateStatus() {
                     <div className="mt-5 grid gap-4 md:grid-cols-2">
                         {resolution.photos.map((photo) => <PhotoEvidence key={photo.id} photo={photo}/>)}
                     </div>
+                    {resolution.status === "awaiting_department" && (
+                        <Notice tone="info" className="mt-4">Waiting for the department admin to review and approve the completion evidence.</Notice>
+                    )}
                     {resolution.status === "awaiting_citizen" && (
-                        <Notice tone="info" className="mt-4">Waiting for the citizen to review the completion message and photos.</Notice>
+                        <Notice tone="info" className="mt-4">Department approved the evidence. Waiting for the citizen to review the completion message and photos.</Notice>
                     )}
                 </Card>
             )}

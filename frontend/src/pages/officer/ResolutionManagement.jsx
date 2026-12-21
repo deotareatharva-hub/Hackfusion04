@@ -12,7 +12,7 @@ import { formatGrievanceId, truncate } from "../../utils/format";
 
 const TABS = [
     { key: "active", label: "My tasks" },
-    { key: "awaiting_citizen", label: "Awaiting citizen" },
+    { key: "awaiting_review", label: "Submitted for review" },
     { key: "resolved", label: "Resolved" },
 ];
 
@@ -22,7 +22,7 @@ function ResolutionManagement() {
 
     const rows = useMemo(() => queue.filter((grievance) => {
         if (tab === "resolved") return grievance.status === "resolved";
-        if (tab === "awaiting_citizen") return grievance.status === "awaiting_citizen";
+        if (tab === "awaiting_review") return ["awaiting_department", "awaiting_citizen"].includes(grievance.status);
         return ["assigned", "in_progress"].includes(grievance.status);
     }), [queue, tab]);
 

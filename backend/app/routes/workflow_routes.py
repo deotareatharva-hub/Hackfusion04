@@ -14,7 +14,7 @@ from app.dependencies import get_current_user
 from app.models.grievance import Grievance
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.user import User
-from app.models.workflow import Notification, Resolution, ResolutionPhoto
+from app.models.workflow import GrievanceSupporter, Notification, Resolution, ResolutionPhoto
 
 
 router = APIRouter(prefix="/api/workflow", tags=["Grievance workflow"])
@@ -61,6 +61,15 @@ def _notify(
         message=message,
     ))
 
+def _notify_grievance_citizens(db: Session, grievance: Grievance, notification_type: str, title: str, message: str) -> None:
+    citizen_ids = {grievance.citizen_id}
+    supporter_ids = db.query(GrievanceSupporter.citizen_id).filter(
+        GrievanceSupporter.grievance_id == grievance.id
+    ).all()
+    citizen_ids.update(user_id for (user_id,) in supporter_ids)
+    for user_id in citizen_ids:
+        _notify(db, user_id, grievance.id, notification_type, title, message)
+
 
 def _notify_department_admins(
     db: Session,
@@ -97,7 +106,12 @@ def _can_access_grievance(db: Session, user: User, grievance: Grievance) -> bool
     if user.role == "system_admin":
         return True
     if user.role == "citizen":
-        return grievance.citizen_id == user.id
+        if grievance.citizen_id == user.id:
+            return True
+        return db.query(GrievanceSupporter.id).filter(
+            GrievanceSupporter.grievance_id == grievance.id,
+            GrievanceSupporter.citizen_id == user.id,
+        ).first() is not None
     if user.role == "officer":
         return grievance.assigned_officer_id == user.id
     if user.role == "department_admin":
@@ -140,6 +154,9 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
         "assigned_officer_name": assigned_officer_name,
         "assigned_by_user_id": resolution.assigned_by_user_id,
         "status": resolution.status,
+        "department_approved_at": resolution.department_approved_at,
+        "department_approved_by_user_id": resolution.department_approved_by_user_id,
+        "department_review_note": resolution.department_review_note,
         "resolution_message": resolution.resolution_message,
         "citizen_feedback": resolution.citizen_feedback,
         "start_at": resolution.start_at,
@@ -300,7 +317,7 @@ def assign_grievance(
                 f"Grievance #{grievance.id} has been reassigned to another officer.")
     _notify(db, officer.user_id, grievance.id, "assignment", "New grievance assigned",
             f"You have been assigned grievance #{grievance.id}: {grievance.title}.")
-    _notify(db, grievance.citizen_id, grievance.id, "assignment", "Officer assigned",
+    _notify_grievance_citizens(db, grievance, "assignment", "Officer assigned",
             f"An officer has been assigned to grievance #{grievance.id}.")
     db.commit()
     db.refresh(resolution)
@@ -336,7 +353,7 @@ def start_resolution_work(
     resolution.start_at = datetime.now(timezone.utc)
     resolution.status = "in_progress"
     grievance.status = "in_progress"
-    _notify(db, grievance.citizen_id, grievance.id, "status", "Work started",
+    _notify_grievance_citizens(db, grievance, "status", "Work started",
             f"The officer has started work on grievance #{grievance.id}.")
     _notify_department_admins(db, grievance.department_id, grievance.id, "status",
                               "Officer started work", f"Work has started on grievance #{grievance.id}.")
@@ -428,12 +445,44 @@ def complete_resolution(
     resolution.resolution_message = data.resolution_message.strip()
     resolution.completed_at = datetime.now(timezone.utc)
     resolution.completed_by_user_id = current_user.id
+    resolution.status = "awaiting_department"
+    grievance.status = "awaiting_department"
+    _notify_grievance_citizens(db, grievance, "resolution", "Officer submitted completion evidence",
+                               f"The officer submitted completion details for grievance #{grievance.id}. The department will review the proof before asking you to confirm.")
+    _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
+                              "Resolution evidence needs approval", f"Grievance #{grievance.id} is waiting for department review of the officer's completion evidence.")
+    db.commit()
+    db.refresh(resolution)
+    return _resolution_payload(db, resolution)
+
+
+class DepartmentApprovalRequest(BaseModel):
+    review_note: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/grievances/{grievance_id}/approve-resolution")
+def approve_resolution(
+    grievance_id: int,
+    data: DepartmentApprovalRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "department_admin":
+        raise HTTPException(status_code=403, detail="Only the department admin can approve completion evidence.")
+    department_id = _department_id_for_admin(db, current_user)
+    grievance = _get_grievance(db, grievance_id)
+    if grievance.department_id != department_id:
+        raise HTTPException(status_code=404, detail="Grievance not found in your department.")
+    resolution = _get_resolution(db, grievance_id)
+    if resolution.status != "awaiting_department":
+        raise HTTPException(status_code=409, detail="This resolution is not waiting for department approval.")
+    resolution.department_approved_at = datetime.now(timezone.utc)
+    resolution.department_approved_by_user_id = current_user.id
+    resolution.department_review_note = data.review_note.strip() if data.review_note else None
     resolution.status = "awaiting_citizen"
     grievance.status = "awaiting_citizen"
-    _notify(db, grievance.citizen_id, grievance.id, "resolution", "Resolution ready for review",
-            f"The officer submitted completion proof for grievance #{grievance.id}. Review the message and photos.")
-    _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
-                              "Officer submitted completion", f"Grievance #{grievance.id} is waiting for citizen confirmation.")
+    _notify_grievance_citizens(db, grievance, "resolution", "Resolution ready for your confirmation",
+            f"The department approved the officer's completion evidence for grievance #{grievance.id}. Review the message and photos.")
     db.commit()
     db.refresh(resolution)
     return _resolution_payload(db, resolution)
@@ -447,9 +496,14 @@ def confirm_resolution(
     current_user: User = Depends(get_current_user),
 ):
     if current_user.role != "citizen":
-        raise HTTPException(status_code=403, detail="Only the citizen who submitted the grievance can confirm it.")
+        raise HTTPException(status_code=403, detail="Only a citizen linked to this grievance can confirm it.")
     grievance = _get_grievance(db, grievance_id)
-    if grievance.citizen_id != current_user.id:
+    is_original_citizen = grievance.citizen_id == current_user.id
+    is_supporter = db.query(GrievanceSupporter.id).filter(
+        GrievanceSupporter.grievance_id == grievance.id,
+        GrievanceSupporter.citizen_id == current_user.id,
+    ).first() is not None
+    if not is_original_citizen and not is_supporter:
         raise HTTPException(status_code=404, detail="Grievance not found.")
     resolution = _get_resolution(db, grievance_id)
     if resolution.status != "awaiting_citizen":
@@ -460,6 +514,8 @@ def confirm_resolution(
     if data.feedback and data.feedback.strip():
         resolution.citizen_feedback = data.feedback.strip()
     grievance.status = "resolved"
+    _notify_grievance_citizens(db, grievance, "resolution", "Grievance marked resolved",
+                               f"A linked citizen confirmed resolution of grievance #{grievance.id}.")
     _notify(db, resolution.assigned_officer_id, grievance.id, "resolution", "Citizen confirmed resolution",
             f"The citizen confirmed that grievance #{grievance.id} is resolved.")
     _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",

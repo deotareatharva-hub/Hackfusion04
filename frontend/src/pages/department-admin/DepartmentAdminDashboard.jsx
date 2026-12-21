@@ -68,6 +68,7 @@ function DepartmentAdminDashboard() {
     const pending = grievances.filter((item) => item.status === "submitted");
     const assigned = grievances.filter((item) => item.status === "assigned");
     const active = grievances.filter((item) => item.status === "in_progress");
+    const awaitingDepartment = grievances.filter((item) => item.status === "awaiting_department");
     const awaitingCitizen = grievances.filter((item) => item.status === "awaiting_citizen");
     const availableOfficers = officers.filter((item) => item.eligible_for_assignment);
 
@@ -156,6 +157,15 @@ function DepartmentAdminDashboard() {
                         Assigned to <strong>{assignedOfficer.full_name}</strong>. Active workload: {assignedOfficer.active_task_count} task(s).
                     </p>
                 )}
+                {grievance.status === "awaiting_department" && (
+                    <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                        <p className="text-sm font-semibold text-slate-800">Officer completion evidence submitted</p>
+                        <p className="mt-1 text-xs text-slate-600">Review the officer's completion details and proof photos from the grievance record before approving.</p>
+                        <Button className="mt-3" to={"/department-admin/grievances/" + grievance.id}>
+                            Review evidence and photos
+                        </Button>
+                    </div>
+                )}
             </article>
         );
     };
@@ -219,6 +229,11 @@ function DepartmentAdminDashboard() {
                     {active.length > 0 && (
                         <Card title="Work in progress">
                             <div className="space-y-3">{active.map(renderQueueCard)}</div>
+                        </Card>
+                    )}
+                    {awaitingDepartment.length > 0 && (
+                        <Card title="Department approval required" subtitle="Review the officer's completion evidence before the citizen is asked to confirm.">
+                            <div className="space-y-3">{awaitingDepartment.map(renderQueueCard)}</div>
                         </Card>
                     )}
                     {awaitingCitizen.length > 0 && (
