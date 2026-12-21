@@ -14,7 +14,7 @@ from app.dependencies import get_current_user
 from app.models.grievance import Grievance
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.user import User
-from app.models.workflow import Notification, Resolution, ResolutionPhoto
+from app.models.workflow import GrievanceSupporter, Notification, Resolution, ResolutionPhoto
 
 
 router = APIRouter(prefix="/api/workflow", tags=["Grievance workflow"])
@@ -97,7 +97,12 @@ def _can_access_grievance(db: Session, user: User, grievance: Grievance) -> bool
     if user.role == "system_admin":
         return True
     if user.role == "citizen":
-        return grievance.citizen_id == user.id
+        if grievance.citizen_id == user.id:
+            return True
+        return db.query(GrievanceSupporter.id).filter(
+            GrievanceSupporter.grievance_id == grievance.id,
+            GrievanceSupporter.citizen_id == user.id,
+        ).first() is not None
     if user.role == "officer":
         return grievance.assigned_officer_id == user.id
     if user.role == "department_admin":
@@ -482,7 +487,12 @@ def confirm_resolution(
     if current_user.role != "citizen":
         raise HTTPException(status_code=403, detail="Only the citizen who submitted the grievance can confirm it.")
     grievance = _get_grievance(db, grievance_id)
-    if grievance.citizen_id != current_user.id:
+    is_original_citizen = grievance.citizen_id == current_user.id
+    is_supporter = db.query(GrievanceSupporter.id).filter(
+        GrievanceSupporter.grievance_id == grievance.id,
+        GrievanceSupporter.citizen_id == current_user.id,
+    ).first() is not None
+    if not is_original_citizen and not is_supporter:
         raise HTTPException(status_code=404, detail="Grievance not found.")
     resolution = _get_resolution(db, grievance_id)
     if resolution.status != "awaiting_citizen":
