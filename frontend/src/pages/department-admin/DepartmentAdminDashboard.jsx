@@ -179,8 +179,8 @@ function DepartmentAdminDashboard() {
                     <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
                         <p className="text-sm font-semibold text-slate-800">Officer completion evidence submitted</p>
                         <p className="mt-1 text-xs text-slate-600">Review the officer's completion details and proof photos from the grievance record before approving.</p>
-                        <Button className="mt-3" onClick={() => approveResolution(grievance)} loading={approvingId === grievance.id}>
-                            Approve completion evidence
+                        <Button className="mt-3" to={"/department-admin/grievances/" + grievance.id}>
+                            Review evidence and photos
                         </Button>
                     </div>
                 )}
