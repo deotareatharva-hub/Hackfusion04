@@ -1,5 +1,6 @@
 
 from sqlalchemy import Column, Integer, String, Text, Boolean, Date
+from pgvector.sqlalchemy import Vector
 
 from app.database import Base
 
@@ -37,3 +38,7 @@ class GrievanceHistory(Base):
     resolution_actor = Column(String(100), nullable=True)
     ai_auto_closed = Column(Boolean, default=False)
     data_origin = Column(String(50), nullable=True)
+
+    # Dense semantic vector generated from complaint + official classification.
+    embedding = Column(Vector(768), nullable=True)
+    embedding_model = Column(String(100), nullable=True)
