@@ -306,10 +306,15 @@ function ManageUsers() {
                     department_id: Number(row.department_id),
                 })),
             });
-            const serverResults = (response.data.results || []).map((item) => ({
-                ...item,
-                source: "server",
-            }));
+            const serverResults = (response.data.results || []).map((item) => {
+                const sourceRow = validRows[(item.row || 1) - 1];
+                return {
+                    ...item,
+                    row: sourceRow?.row ?? item.row,
+                    department_name: sourceRow?.department_name || "",
+                    source: "server",
+                };
+            });
             const clientResults = invalidRows.map((row) => ({
                 row: row.row,
                 status: "invalid",
