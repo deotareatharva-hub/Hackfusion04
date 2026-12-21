@@ -1,5 +1,8 @@
 import os
+from pathlib import Path
 
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -46,6 +49,14 @@ app.include_router(workflow_router)
 app.include_router(notifications_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
+
+
+@app.on_event("startup")
+def apply_database_migrations():
+    """Apply pending Alembic migrations before serving requests."""
+    backend_dir = Path(__file__).resolve().parent.parent
+    alembic_config = Config(str(backend_dir / "alembic.ini"))
+    command.upgrade(alembic_config, "head")
 
 
 @app.get("/")
