@@ -447,6 +447,8 @@ def complete_resolution(
     resolution.completed_by_user_id = current_user.id
     resolution.status = "awaiting_department"
     grievance.status = "awaiting_department"
+    _notify_grievance_citizens(db, grievance, "resolution", "Officer submitted completion evidence",
+                               f"The officer submitted completion details for grievance #{grievance.id}. The department will review the proof before asking you to confirm.")
     _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
                               "Resolution evidence needs approval", f"Grievance #{grievance.id} is waiting for department review of the officer's completion evidence.")
     db.commit()
@@ -512,6 +514,8 @@ def confirm_resolution(
     if data.feedback and data.feedback.strip():
         resolution.citizen_feedback = data.feedback.strip()
     grievance.status = "resolved"
+    _notify_grievance_citizens(db, grievance, "resolution", "Grievance marked resolved",
+                               f"A linked citizen confirmed resolution of grievance #{grievance.id}.")
     _notify(db, resolution.assigned_officer_id, grievance.id, "resolution", "Citizen confirmed resolution",
             f"The citizen confirmed that grievance #{grievance.id} is resolved.")
     _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
