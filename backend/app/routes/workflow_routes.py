@@ -61,6 +61,15 @@ def _notify(
         message=message,
     ))
 
+def _notify_grievance_citizens(db: Session, grievance: Grievance, notification_type: str, title: str, message: str) -> None:
+    citizen_ids = {grievance.citizen_id}
+    supporter_ids = db.query(GrievanceSupporter.citizen_id).filter(
+        GrievanceSupporter.grievance_id == grievance.id
+    ).all()
+    citizen_ids.update(user_id for (user_id,) in supporter_ids)
+    for user_id in citizen_ids:
+        _notify(db, user_id, grievance.id, notification_type, title, message)
+
 
 def _notify_department_admins(
     db: Session,
