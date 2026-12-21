@@ -197,7 +197,7 @@ function NaturalIntakePanel({ categories, onApply }) {
                         {draft.requires_human_review && <Notice tone="info">This complaint may need additional verification. The normal safety and policy review still applies after submission.</Notice>}
                         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-beige pt-4">
                             <span className="text-xs text-slate-500">No grievance is submitted at this step.</span>
-                            <Button type="button" onClick={applyDraft} disabled={!draft.title.trim() || !draft.description.trim() || !draft.location.trim() || !draft.category_code}>
+                            <Button type="button" onClick={applyDraft} disabled={!draft.title.trim() || !draft.description.trim()}>
                                 Review draft in submission form
                             </Button>
                         </div>
