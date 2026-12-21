@@ -42,6 +42,7 @@ def _validate_intake_result(result: dict, allowed_codes: list[str]) -> dict:
         "confidence",
         "extracted_fields",
         "missing_fields",
+        "urgency",
     }
     if set(result) != expected_fields:
         raise ValueError("AI intake response does not match the required schema.")
@@ -72,11 +73,16 @@ def _validate_intake_result(result: dict, allowed_codes: list[str]) -> dict:
     ):
         raise ValueError("AI missing_fields must be an array of strings.")
 
+    urgency = str(result["urgency"]).strip().lower()
+    if urgency not in {"low", "medium", "high", "critical"}:
+        raise ValueError("AI urgency must be low, medium, high, or critical.")
+
     return {
         "category_code": selected_code,
         "confidence": confidence,
         "extracted_fields": extracted_fields,
         "missing_fields": missing_fields,
+        "urgency": urgency,
     }
 
 
@@ -141,11 +147,17 @@ Title: {title}
 Description: {description}
 Location: {location}
 
+The complaint may be written in Marathi, Hindi, English, or a mixture of them,
+including colloquial wording, spelling variation, and Devanagari or Latin script.
+Understand the meaning rather than relying on exact keywords. Preserve the citizen's
+language when summarizing the issue and location; do not invent details.
+
 Return a JSON object with:
 - category_code: exactly one category_code from the official master, or "NO_MATCH"
 - confidence: a number from 0.0 to 1.0 representing confidence in the selection
 - extracted_fields: object with issue, location, and department_hint strings
-- missing_fields: array of missing information
+- missing_fields: array of missing information needed to process the complaint
+- urgency: one of "low", "medium", "high", or "critical", based on the described impact
 
 Rules:
 - Never invent or modify a category code.
@@ -179,12 +191,17 @@ Rules:
                 "type": "ARRAY",
                 "items": {"type": "STRING"},
             },
+            "urgency": {
+                "type": "STRING",
+                "enum": ["low", "medium", "high", "critical"],
+            },
         },
         "required": [
             "category_code",
             "confidence",
             "extracted_fields",
             "missing_fields",
+            "urgency",
         ],
     }
 
@@ -210,12 +227,17 @@ Rules:
                 "type": "array",
                 "items": {"type": "string"},
             },
+            "urgency": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "critical"],
+            },
         },
         "required": [
             "category_code",
             "confidence",
             "extracted_fields",
             "missing_fields",
+            "urgency",
         ],
         "additionalProperties": False,
     }
@@ -236,6 +258,7 @@ Rules:
         state["confidence"] = result["confidence"]
         state["extracted_fields"] = result["extracted_fields"]
         state["missing_fields"] = result["missing_fields"]
+        state["urgency"] = result["urgency"]
 
         selected_code = result["category_code"]
 
