@@ -278,11 +278,12 @@ def create_natural_intake_draft(
         "तातडी", "तात्काळ", "धोका", "अपघात", "विषारी", "धमकी",
         "खूप गंभीर", "जल्दी", "तुरंत", "खतरा", "गंभीर",
     )
-    urgency = (
+    fallback_urgency = (
         "critical" if any(term in text for term in critical_terms)
         else "high" if any(term in text for term in urgent_terms)
         else "medium"
     )
+    urgency = state.get("urgency") or fallback_urgency
 
     extracted = state.get("extracted_fields") or {}
     title = (extracted.get("issue") or "").strip()
