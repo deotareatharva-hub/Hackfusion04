@@ -16,6 +16,7 @@ class GrievanceState(TypedDict, total=False):
     ai_category: str
     confidence: float
     missing_fields: list[str]
+    urgency: str
     ai_provider: str
     ai_fallback_reason: str
 
