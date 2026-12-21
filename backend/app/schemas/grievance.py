@@ -7,6 +7,7 @@ class GrievanceCreate(BaseModel):
     description: str = Field(min_length=10, max_length=10000)
     location: str = Field(min_length=2, max_length=255)
     category_code: str | None = Field(default=None, min_length=2, max_length=20)
+    urgency: str | None = Field(default=None, pattern="^(low|medium|high|critical)$")
 
 
 class GrievanceResponse(BaseModel):
