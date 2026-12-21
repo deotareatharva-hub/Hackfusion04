@@ -317,7 +317,7 @@ def assign_grievance(
                 f"Grievance #{grievance.id} has been reassigned to another officer.")
     _notify(db, officer.user_id, grievance.id, "assignment", "New grievance assigned",
             f"You have been assigned grievance #{grievance.id}: {grievance.title}.")
-    _notify(db, grievance.citizen_id, grievance.id, "assignment", "Officer assigned",
+    _notify_grievance_citizens(db, grievance, "assignment", "Officer assigned",
             f"An officer has been assigned to grievance #{grievance.id}.")
     db.commit()
     db.refresh(resolution)
@@ -353,7 +353,7 @@ def start_resolution_work(
     resolution.start_at = datetime.now(timezone.utc)
     resolution.status = "in_progress"
     grievance.status = "in_progress"
-    _notify(db, grievance.citizen_id, grievance.id, "status", "Work started",
+    _notify_grievance_citizens(db, grievance, "status", "Work started",
             f"The officer has started work on grievance #{grievance.id}.")
     _notify_department_admins(db, grievance.department_id, grievance.id, "status",
                               "Officer started work", f"Work has started on grievance #{grievance.id}.")
@@ -479,7 +479,7 @@ def approve_resolution(
     resolution.department_review_note = data.review_note.strip() if data.review_note else None
     resolution.status = "awaiting_citizen"
     grievance.status = "awaiting_citizen"
-    _notify(db, grievance.citizen_id, grievance.id, "resolution", "Resolution ready for your confirmation",
+    _notify_grievance_citizens(db, grievance, "resolution", "Resolution ready for your confirmation",
             f"The department approved the officer's completion evidence for grievance #{grievance.id}. Review the message and photos.")
     db.commit()
     db.refresh(resolution)
