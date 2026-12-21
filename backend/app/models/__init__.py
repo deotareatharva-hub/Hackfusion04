@@ -15,4 +15,4 @@ from app.models.user_security import (
     StaffInvitation,
     UserMFA,
 )
-from app.models.workflow import Notification, Resolution, ResolutionPhoto
+from app.models.workflow import GrievanceSupporter, Notification, Resolution, ResolutionPhoto
