@@ -494,7 +494,7 @@ def confirm_resolution(
     current_user: User = Depends(get_current_user),
 ):
     if current_user.role != "citizen":
-        raise HTTPException(status_code=403, detail="Only the citizen who submitted the grievance can confirm it.")
+        raise HTTPException(status_code=403, detail="Only a citizen linked to this grievance can confirm it.")
     grievance = _get_grievance(db, grievance_id)
     is_original_citizen = grievance.citizen_id == current_user.id
     is_supporter = db.query(GrievanceSupporter.id).filter(
