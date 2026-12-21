@@ -121,7 +121,7 @@ class AIProviderFailoverTests(unittest.TestCase):
 
             self.assertEqual(result["category_code"], "C004")
             self.assertEqual(provider, "groq")
-            self.assertEqual(fallback_reason, "ValueError")
+            self.assertEqual(fallback_reason, "JSONDecodeError")
 
     def test_groq_is_used_when_gemini_key_is_missing(self):
         with patch.dict(
