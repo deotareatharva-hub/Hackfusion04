@@ -298,7 +298,8 @@ def create_natural_intake_draft(
 
     return {
         "title": title[:200],
-        "description": complaint,
+        "description": (extracted.get("description") or complaint).strip()[:10000],
+        "original_complaint": complaint,
         "location": location[:255],
         "category_code": category.category_code if category else None,
         "category": (
