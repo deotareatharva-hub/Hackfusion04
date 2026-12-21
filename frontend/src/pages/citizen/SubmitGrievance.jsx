@@ -148,6 +148,8 @@ function SubmitGrievance() {
                 urgency: urgency || undefined,
             });
             const grievance = response.data;
+            let uploadedCount = 0;
+            let uploadWarning = "";
             for (const photo of evidencePhotos) {
                 const body = new FormData();
                 body.append("file", photo);
@@ -156,9 +158,15 @@ function SubmitGrievance() {
                     body.append("longitude", String(gpsLocation.longitude));
                     body.append("location_accuracy_m", String(gpsLocation.accuracy));
                 }
-                await api.post(`/api/workflow/grievances/${grievance.id}/attachments`, body);
+                try {
+                    await api.post(`/api/workflow/grievances/${grievance.id}/attachments`, body);
+                    uploadedCount += 1;
+                } catch (uploadError) {
+                    uploadWarning = `Grievance #${grievance.id} was created, but only ${uploadedCount} of ${evidencePhotos.length} photos uploaded. You can open the grievance and retry adding evidence. ${getErrorMessage(uploadError)}`;
+                    break;
+                }
             }
-            setSubmitted({ ...grievance, attachment_count: evidencePhotos.length });
+            setSubmitted({ ...grievance, attachment_count: uploadedCount, attachment_warning: uploadWarning });
             setForm(EMPTY_FORM);
             setUrgency(null);
             setEvidencePhotos([]);
@@ -210,6 +218,8 @@ function SubmitGrievance() {
                             <p className="text-sm font-medium">{needsReview ? "Waiting for System Admin review" : "Forwarded to the responsible department"}</p>
                         </div>
                     </div>
+                    {submitted.attachment_warning && <Notice tone="warning" className="mt-5 text-left">{submitted.attachment_warning}</Notice>}
+                    {submitted.attachment_count > 0 && <p className="mt-3 text-xs text-slate-500">{submitted.attachment_count} photo(s) attached successfully.</p>}
                     {needsReview ? (
                         <Notice tone="info" className="mt-5 text-left">
                             Our AI system has sent your grievance for additional verification. A System Admin will review it before it is forwarded to the responsible department. You can track its status from My Grievances.
@@ -331,6 +341,29 @@ function SubmitGrievance() {
                     minLength={2}
                     required
                 />
+
+                <section className="rounded-xl border border-beige p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div><p className="text-sm font-semibold text-slate-800">Photo evidence (optional)</p><p className="mt-1 text-xs text-slate-500">Add up to 3 JPG, PNG or WEBP photos, maximum 5 MB each.</p></div>
+                        <label className="cursor-pointer rounded-lg border border-sage px-3 py-2 text-xs font-semibold text-sage hover:bg-sage-light/20">
+                            Add photos
+                            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => {
+                                const chosen = Array.from(event.target.files || []);
+                                const valid = chosen.filter((file) => ["image/jpeg", "image/png", "image/webp"].includes(file.type) && file.size <= 5 * 1024 * 1024);
+                                setEvidencePhotos((current) => [...current, ...valid].slice(0, 3));
+                                if (valid.length !== chosen.length) setGpsMessage("Only JPG, PNG or WEBP photos up to 5 MB are accepted. Maximum 3 photos.");
+                                event.target.value = "";
+                            }} />
+                        </label>
+                    </div>
+                    {evidencePhotos.length > 0 && <ul className="mt-3 space-y-2">{evidencePhotos.map((photo, index) => <li key={photo.name + photo.lastModified + index} className="flex items-center justify-between rounded-lg bg-cream px-3 py-2 text-xs"><span className="truncate">{photo.name} · {(photo.size / 1024 / 1024).toFixed(2)} MB</span><button type="button" className="ml-3 font-semibold text-red-600" onClick={() => setEvidencePhotos((current) => current.filter((_, i) => i !== index))}>Remove</button></li>)}</ul>}
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <Button type="button" size="sm" variant="secondary" onClick={captureGps}>Attach current GPS location</Button>
+                        {gpsLocation && <button type="button" className="text-xs font-semibold text-red-600" onClick={() => { setGpsLocation(null); setGpsMessage("GPS location removed."); }}>Remove GPS</button>}
+                    </div>
+                    {gpsLocation && <p className="mt-2 text-xs text-slate-500">GPS captured (±{Math.round(gpsLocation.accuracy)} m). Coordinates will be shared with authorized grievance staff.</p>}
+                    {gpsMessage && <p role="status" className="mt-2 text-xs text-slate-500">{gpsMessage}</p>}
+                </section>
 
                 <div>
                     <label htmlFor="grievance-urgency" className="mb-1.5 block text-sm font-medium text-slate-700">Urgency</label>
