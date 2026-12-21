@@ -99,10 +99,17 @@ def policy_agent(state: GrievanceState) -> GrievanceState:
 
             if category.identity_hiding:
                 policy_flags.append("IDENTITY_PROTECTION_REQUIRED")
+                requires_human_review = True
+                human_review_reasons.append(
+                    "The official category requires identity protection and human review."
+                )
 
             if not category.auto_resolution_allowed:
-                # This controls AI resolution, not safe classification/routing.
                 policy_flags.append("AUTO_RESOLUTION_DISABLED")
+                requires_human_review = True
+                human_review_reasons.append(
+                    "The official category master does not permit automatic resolution."
+                )
 
         matched_sensitive = [
             keyword for keyword in SENSITIVE_KEYWORDS if keyword in grievance_text
@@ -145,9 +152,48 @@ def policy_agent(state: GrievanceState) -> GrievanceState:
                 "requires human coordination."
             )
 
+        confidence = state.get("confidence")
+        if confidence is not None:
+            try:
+                confidence = float(confidence)
+            except (TypeError, ValueError):
+                confidence = -1.0
+            if not 0.0 <= confidence <= 1.0 or confidence < 0.55:
+                policy_flags.append("LOW_OR_INVALID_CONFIDENCE")
+                requires_human_review = True
+                state["auto_resolution_allowed"] = False
+                human_review_reasons.append(
+                    "Classification confidence is below the 0.55 automatic decision threshold."
+                )
+
+        # Final fail-closed invariant: no sensitive or identity-protected case
+        # can enter an automatic resolution path, regardless of upstream output.
+        if state.get("is_sensitive") or state.get("identity_hiding"):
+            state["auto_resolution_allowed"] = False
+            requires_human_review = True
+
+        if requires_human_review:
+            state["auto_resolution_allowed"] = False
+
         state["policy_flags"] = sorted(set(policy_flags))
         state["requires_human_review"] = requires_human_review
         state["human_review_reason"] = " ".join(human_review_reasons)
+        state["policy_decision"] = (
+            "HUMAN_REVIEW" if requires_human_review
+            else "ELIGIBLE_FOR_AUTOMATED_PROCESSING"
+        )
+        state["policy_version"] = "category-master-v1"
+        state["audit_actions"] = state.get("audit_actions", [])
+        state["audit_actions"].append({
+            "agent": "Policy Guard",
+            "action": "Final policy decision enforced",
+            "decision": state["policy_decision"],
+            "confidence": confidence,
+            "sensitive": bool(state.get("is_sensitive")),
+            "identity_hiding": bool(state.get("identity_hiding")),
+            "auto_resolution_allowed": bool(state.get("auto_resolution_allowed")),
+            "policy_version": state["policy_version"],
+        })
         state["audit_actions"] = state.get("audit_actions", [])
         state["audit_actions"].append({
             "agent": "Policy Agent",
