@@ -15,6 +15,7 @@ from app.models.grievance import Grievance
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.user import User
 from app.models.workflow import GrievanceSupporter, Notification, Resolution, ResolutionPhoto
+from app.models.grievance_attachment import GrievanceAttachment
 
 
 router = APIRouter(prefix="/api/workflow", tags=["Grievance workflow"])
@@ -132,6 +133,82 @@ def _matches_image_signature(content_type: str, data: bytes) -> bool:
     if content_type == "image/webp":
         return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
     return False
+
+
+@router.post("/grievances/{grievance_id}/attachments", status_code=201)
+async def upload_grievance_attachment(
+    grievance_id: int,
+    file: UploadFile = File(...),
+    latitude: float | None = Form(default=None),
+    longitude: float | None = Form(default=None),
+    location_accuracy_m: float | None = Form(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Upload optional citizen evidence; exact GPS is only stored when consented."""
+    grievance = _get_grievance(db, grievance_id)
+    if current_user.role != "citizen" or grievance.citizen_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the grievance owner can upload citizen evidence.")
+    if file.content_type not in ALLOWED_PHOTO_TYPES:
+        raise HTTPException(status_code=415, detail="Only JPG, PNG and WEBP images are accepted.")
+    data = await file.read(MAX_PHOTO_BYTES + 1)
+    if not data or len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="Each image must be 5 MB or smaller.")
+    if not _matches_image_signature(file.content_type, data):
+        raise HTTPException(status_code=415, detail="The uploaded file is not a valid supported image.")
+    count = db.query(GrievanceAttachment.id).filter(GrievanceAttachment.grievance_id == grievance_id).count()
+    if count >= 3:
+        raise HTTPException(status_code=409, detail="A maximum of 3 citizen photos is allowed.")
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(status_code=422, detail="Latitude and longitude must be provided together.")
+    if latitude is not None and (not -90 <= latitude <= 90 or not -180 <= longitude <= 180):
+        raise HTTPException(status_code=422, detail="GPS coordinates are invalid.")
+    if location_accuracy_m is not None and (location_accuracy_m < 0 or location_accuracy_m > 100000):
+        raise HTTPException(status_code=422, detail="GPS accuracy is invalid.")
+    attachment = GrievanceAttachment(
+        grievance_id=grievance_id,
+        file_name=(file.filename or "citizen-evidence")[:255],
+        content_type=file.content_type,
+        file_size=len(data),
+        file_data=data,
+        latitude=latitude,
+        longitude=longitude,
+        location_accuracy_m=location_accuracy_m if latitude is not None else None,
+        uploaded_by_user_id=current_user.id,
+    )
+    db.add(attachment)
+    db.commit()
+    db.refresh(attachment)
+    return {"id": attachment.id, "file_name": attachment.file_name, "content_type": attachment.content_type, "file_size": attachment.file_size, "has_location": attachment.latitude is not None}
+
+
+@router.get("/grievances/{grievance_id}/attachments")
+def list_grievance_attachments(
+    grievance_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    grievance = _get_grievance(db, grievance_id)
+    if not _can_access_grievance(db, current_user, grievance):
+        raise HTTPException(status_code=403, detail="You cannot access this grievance evidence.")
+    rows = db.query(GrievanceAttachment).filter(GrievanceAttachment.grievance_id == grievance_id).order_by(GrievanceAttachment.uploaded_at).all()
+    return [{"id": row.id, "file_name": row.file_name, "content_type": row.content_type, "file_size": row.file_size, "has_location": row.latitude is not None, "latitude": row.latitude, "longitude": row.longitude, "location_accuracy_m": row.location_accuracy_m, "uploaded_at": row.uploaded_at} for row in rows]
+
+
+@router.get("/attachments/{attachment_id}")
+def get_grievance_attachment(
+    attachment_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    row = db.query(GrievanceAttachment).filter(GrievanceAttachment.id == attachment_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    grievance = _get_grievance(db, row.grievance_id)
+    if not _can_access_grievance(db, current_user, grievance):
+        raise HTTPException(status_code=403, detail="You cannot access this grievance evidence.")
+    from fastapi.responses import Response
+    return Response(content=row.file_data, media_type=row.content_type, headers={"Content-Disposition": "inline"})
 
 
 def _resolution_payload(db: Session, resolution: Resolution) -> dict:
