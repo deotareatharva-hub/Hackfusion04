@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, AudioLines, CheckCircle2, Languages, LoaderCircle, Mic, MicOff, Sparkles } from "lucide-react";
+import { AlertCircle, CheckCircle2, Languages, Mic, MicOff, Sparkles } from "lucide-react";
 import api from "../../services/api";
 import Button from "../common/Button";
 import Notice from "../common/Notice";
