@@ -14,6 +14,9 @@ const EMPTY_FORM = { title: "", description: "", location: "", category_code: ""
 function SubmitGrievance() {
     const [form, setForm] = useState(EMPTY_FORM);
     const [urgency, setUrgency] = useState(null);
+    const [evidencePhotos, setEvidencePhotos] = useState([]);
+    const [gpsLocation, setGpsLocation] = useState(null);
+    const [gpsMessage, setGpsMessage] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [categories, setCategories] = useState([]);
     const [categoriesLoading, setCategoriesLoading] = useState(true);
@@ -122,6 +125,16 @@ function SubmitGrievance() {
         } catch (err) { setError(getErrorMessage(err)); }
         finally { setCheckingMatches(false); }
     };
+    const captureGps = () => {
+        if (!navigator.geolocation) { setGpsMessage("Location is not supported by this browser."); return; }
+        setGpsMessage("Requesting your permission…");
+        navigator.geolocation.getCurrentPosition(
+            ({ coords }) => { setGpsLocation({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }); setGpsMessage("GPS location added. You can remove it before submitting."); },
+            (err) => { setGpsMessage(err.code === 1 ? "Location permission was denied. You can still submit without GPS." : "Could not get your location. You can still submit without GPS."); },
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+    };
+
     const handleSubmit = async (event) => {
         event.preventDefault();
         setSubmitting(true);
@@ -134,9 +147,23 @@ function SubmitGrievance() {
                 category_code: form.category_code,
                 urgency: urgency || undefined,
             });
-            setSubmitted(response.data);
+            const grievance = response.data;
+            for (const photo of evidencePhotos) {
+                const body = new FormData();
+                body.append("file", photo);
+                if (gpsLocation) {
+                    body.append("latitude", String(gpsLocation.latitude));
+                    body.append("longitude", String(gpsLocation.longitude));
+                    body.append("location_accuracy_m", String(gpsLocation.accuracy));
+                }
+                await api.post(`/api/workflow/grievances/${grievance.id}/attachments`, body);
+            }
+            setSubmitted({ ...grievance, attachment_count: evidencePhotos.length });
             setForm(EMPTY_FORM);
             setUrgency(null);
+            setEvidencePhotos([]);
+            setGpsLocation(null);
+            setGpsMessage("");
         } catch (err) {
             setError(getErrorMessage(err));
         } finally {
