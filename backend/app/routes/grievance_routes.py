@@ -7,6 +7,7 @@ from rapidfuzz import fuzz
 from app.ai.pipeline import grievance_pipeline
 from app.ai.nodes.intake import intake_agent
 from app.ai.nodes.policy import policy_agent
+from app.ai.nodes.historical_retriever import historical_retriever
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.grievance import Grievance
@@ -144,8 +145,13 @@ def create_grievance(
             state["requires_human_review"] = True
             state["category_match_status"] = "error"
 
-    # Manual category selection bypasses the AI pipeline, so always run the
-    # official policy guard for that path. Re-run it after pipeline errors too.
+    # Manual category selection bypasses the AI pipeline. Retrieve historical
+    # precedents for that path as well, before policy evaluation. Retrieval is
+    # supporting evidence only and never changes policy or routing decisions.
+    if grievance_data.category_code or state.get("historical_retrieval_status") is None:
+        state = historical_retriever(state, db=db)
+
+    # Policy remains authoritative; historical precedents are context only.
     if grievance_data.category_code or state.get("errors"):
         state = policy_agent(state)
 
@@ -182,6 +188,10 @@ def create_grievance(
         "policy_decision": state.get("policy_decision", "HUMAN_REVIEW"),
         "policy_version": state.get("policy_version", "category-master-v1"),
         "confidence_threshold": 0.55,
+        "similar_grievances": state.get("similar_grievances", [])[:5],
+        "historical_evidence_summary": state.get("historical_evidence_summary", ""),
+        "historical_retrieval_status": state.get("historical_retrieval_status", "unavailable"),
+        "historical_embedding_model": state.get("historical_embedding_model", ""),
         "errors": state.get("errors", []),
         "audit_actions": state.get("audit_actions", []),
     }
@@ -272,6 +282,9 @@ def create_natural_intake_draft(
         "audit_actions": [],
     }
 
+    # Retrieve precedents before intake so the agent can consider them as
+    # context, while the prompt explicitly forbids treating them as decisions.
+    state = historical_retriever(state, db=db)
     state = intake_agent(state)
     category = None
     category_code = state.get("category_code")
