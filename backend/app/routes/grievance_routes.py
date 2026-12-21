@@ -267,13 +267,22 @@ def create_natural_intake_draft(
         ).first()
 
     text = complaint.lower()
-    urgent_terms = (
-        "urgent", "emergency", "immediately", "danger", "fire", "live wire",
-        "electric shock", "gas leak", "आग", "करंट", "तातडी", "तात्काळ",
-        "धोका", "अपघात", "विषारी", "धमकी", "आपत्कालीन", "खूप गंभीर",
+    critical_terms = (
+        "life threatening", "life-threatening", "fire", "gas leak", "live wire",
+        "electric shock", "major accident", "आग लागली", "गॅस गळती",
+        "वीज प्रवाह", "करंट लागला", "जीवाला धोका", "जीवघेणा",
+        "आग", "करंट", "आपत्कालीन",
     )
-    high_urgency = any(term in text for term in urgent_terms)
-    urgency = "high" if high_urgency else "medium"
+    urgent_terms = (
+        "urgent", "emergency", "immediately", "danger", "unsafe",
+        "तातडी", "तात्काळ", "धोका", "अपघात", "विषारी", "धमकी",
+        "खूप गंभीर", "जल्दी", "तुरंत", "खतरा", "गंभीर",
+    )
+    urgency = (
+        "critical" if any(term in text for term in critical_terms)
+        else "high" if any(term in text for term in urgent_terms)
+        else "medium"
+    )
 
     extracted = state.get("extracted_fields") or {}
     title = (extracted.get("issue") or "").strip()
