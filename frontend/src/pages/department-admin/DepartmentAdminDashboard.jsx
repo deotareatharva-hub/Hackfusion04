@@ -19,7 +19,6 @@ function DepartmentAdminDashboard() {
     const [selectedOfficer, setSelectedOfficer] = useState({});
     const [loading, setLoading] = useState(true);
     const [assigningId, setAssigningId] = useState(null);
-    const [approvingId, setApprovingId] = useState(null);
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
 
@@ -90,23 +89,6 @@ function DepartmentAdminDashboard() {
             setError(getErrorMessage(err));
         } finally {
             setAssigningId(null);
-        }
-    };
-
-    const approveResolution = async (grievance) => {
-        setApprovingId(grievance.id);
-        setError("");
-        setSuccess("");
-        try {
-            await api.post("/api/workflow/grievances/" + grievance.id + "/approve-resolution", {
-                review_note: "Completion evidence reviewed and approved by the department.",
-            });
-            setSuccess("Completion evidence for " + formatGrievanceId(grievance.id) + " approved. The citizen can now confirm the resolution.");
-            await reload();
-        } catch (err) {
-            setError(getErrorMessage(err));
-        } finally {
-            setApprovingId(null);
         }
     };
 
