@@ -100,10 +100,16 @@ function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed }) {
     if (!["awaiting_department", "awaiting_citizen", "resolved"].includes(resolution.status)) return null;
 
     return (
-        <Card title="Review resolution" subtitle="Check the officer's completion message and compare the before-and-after photos.">
+        <Card title={role === "department_admin" ? "Department evidence review" : "Review resolution"} subtitle="Check the officer's completion message and compare the before-and-after photos.">
             {success && <Notice tone="success">{success}</Notice>}
+            {resolution.status === "awaiting_department" && role === "citizen" && (
+                <Notice tone="info">The officer submitted the work proof. The department must review it before you can confirm the resolution.</Notice>
+            )}
             {resolution.status === "resolved" && !success && (
-                <Notice tone="success">You confirmed this grievance as resolved.</Notice>
+                <Notice tone="success">This grievance has been confirmed as resolved.</Notice>
+            )}
+            {resolution.department_approved_at && (
+                <Notice tone="success">Department approval recorded on {new Date(resolution.department_approved_at).toLocaleString()}.</Notice>
             )}
             <div className="rounded-xl bg-cream p-4">
                 <p className="text-xs text-slate-500">Officer's completion message</p>
@@ -125,15 +131,16 @@ function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed }) {
                 </div>
             )}
 
-            {resolution.status === "awaiting_citizen" && (
+            {resolution.status === "awaiting_department" && role === "department_admin" && (
                 <div className="mt-5 space-y-4 border-t border-beige pt-5">
-                    <Textarea
-                        label="Feedback (optional)"
-                        rows={3}
-                        value={feedback}
-                        onChange={(event) => setFeedback(event.target.value)}
-                        placeholder="Share any feedback about the completed work."
-                    />
+                    <Textarea label="Department review note (optional)" rows={3} value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} placeholder="Add a note for the audit record." />
+                    {error && <Notice tone="error">{error}</Notice>}
+                    <div className="flex justify-end"><Button icon={CheckCircle2} onClick={approve} loading={confirming}>Approve completion evidence</Button></div>
+                </div>
+            )}
+            {resolution.status === "awaiting_citizen" && role === "citizen" && (
+                <div className="mt-5 space-y-4 border-t border-beige pt-5">
+                    <Textarea label="Feedback (optional)" rows={3} value={feedback} onChange={(event) => setFeedback(event.target.value)} placeholder="Share any feedback about the completed work." />
                     {error && <Notice tone="error">{error}</Notice>}
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <p className="text-xs text-slate-500">Confirm only after reviewing the evidence.</p>
