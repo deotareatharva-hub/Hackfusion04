@@ -101,6 +101,66 @@ class ManualWorkflowPolicyTests(unittest.TestCase):
         self.assertIn("MULTI_DEPARTMENT_ISSUE", result["policy_flags"])
         self.assertTrue(session.closed)
 
+
+    def test_identity_hiding_category_requires_human_review(self):
+        session = FakeSession(self.make_category(
+            identity_hiding=True,
+            auto_resolution_allowed=True,
+        ))
+        state = {
+            "category_code": "C003",
+            "title": "Confidential civic complaint",
+            "description": "Please protect my identity.",
+            "confidence": 0.99,
+        }
+        with patch("app.ai.nodes.policy.SessionLocal", return_value=session):
+            result = policy_agent(state)
+
+        self.assertTrue(result["identity_hiding"])
+        self.assertTrue(result["requires_human_review"])
+        self.assertFalse(result["auto_resolution_allowed"])
+        self.assertEqual(result["policy_decision"], "HUMAN_REVIEW")
+        self.assertTrue(session.closed)
+
+    def test_low_confidence_never_allows_automatic_processing(self):
+        session = FakeSession(self.make_category())
+        state = {
+            "category_code": "C003",
+            "title": "Water issue",
+            "description": "Unclear water complaint.",
+            "confidence": 0.54,
+        }
+        with patch("app.ai.nodes.policy.SessionLocal", return_value=session):
+            result = policy_agent(state)
+
+        self.assertTrue(result["requires_human_review"])
+        self.assertFalse(result["auto_resolution_allowed"])
+        self.assertIn("LOW_OR_INVALID_CONFIDENCE", result["policy_flags"])
+        self.assertEqual(result["policy_decision"], "HUMAN_REVIEW")
+        self.assertTrue(session.closed)
+
+    def test_sensitive_flag_overrides_high_confidence_and_upstream_allow(self):
+        session = FakeSession(self.make_category(
+            sensitive=True,
+            identity_hiding=False,
+            auto_resolution_allowed=True,
+        ))
+        state = {
+            "category_code": "C003",
+            "title": "Sensitive complaint",
+            "description": "Private complaint details.",
+            "confidence": 0.99,
+            "auto_resolution_allowed": True,
+        }
+        with patch("app.ai.nodes.policy.SessionLocal", return_value=session):
+            result = policy_agent(state)
+
+        self.assertTrue(result["is_sensitive"])
+        self.assertTrue(result["requires_human_review"])
+        self.assertFalse(result["auto_resolution_allowed"])
+        self.assertEqual(result["policy_decision"], "HUMAN_REVIEW")
+        self.assertTrue(session.closed)
+
     def test_valid_proof_photo_signatures_are_accepted(self):
         self.assertTrue(_matches_image_signature("image/jpeg", b"\xff\xd8\xffpayload"))
         self.assertTrue(_matches_image_signature("image/png", b"\x89PNG\r\n\x1a\npayload"))
