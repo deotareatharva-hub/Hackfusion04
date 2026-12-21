@@ -147,6 +147,18 @@ def google_login(payload: GoogleAuthRequest, db: Session = Depends(get_db)):
             raise HTTPException(status_code=403, detail="Account is disabled.")
         user.google_sub = google_sub
     else:
+        pending_staff_invitation = db.query(StaffInvitation).filter(
+            StaffInvitation.email == email,
+            StaffInvitation.accepted_at.is_(None),
+            StaffInvitation.revoked_at.is_(None),
+            StaffInvitation.expires_at > datetime.now(timezone.utc),
+        ).first()
+        if pending_staff_invitation:
+            raise HTTPException(
+                status_code=409,
+                detail="This email has a pending staff invitation. Use the invitation link to activate the staff account.",
+            )
+
         user = User(
             full_name=full_name,
             email=email,
@@ -181,7 +193,7 @@ def activate_staff_account(
     payload: StaffActivationRequest,
     db: Session = Depends(get_db),
 ):
-    """Accept a one-time invitation and activate the staff account."""
+    """Create (or complete a legacy pending) staff account after password setup."""
     if payload.password != payload.confirm_password:
         raise HTTPException(status_code=400, detail="Passwords do not match.")
 
@@ -201,25 +213,125 @@ def activate_staff_account(
             detail="Invitation is invalid, expired or already used.",
         )
 
-    user = db.query(User).filter(User.id == invitation.user_id).first()
-    if not user or user.role not in STAFF_ROLES:
-        raise HTTPException(status_code=400, detail="Staff account is unavailable.")
+    if (
+        not invitation.email
+        or not invitation.full_name
+        or invitation.role not in {"department_admin", "officer"}
+        or not invitation.department_id
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="The invitation is incomplete. Ask the System Admin to generate a new link.",
+        )
 
     try:
-        user.hashed_password = hash_password(payload.password)
-        user.is_active = True
+        # Older invitations may already reference an inactive users row. New
+        # invitations have user_id=NULL and are provisioned only at this point.
+        user = None
+        if invitation.user_id is not None:
+            user = db.query(User).filter(
+                User.id == invitation.user_id
+            ).with_for_update().first()
+            if not user:
+                raise HTTPException(
+                    status_code=400,
+                    detail="The invited staff account is unavailable. Ask the System Admin for a new link.",
+                )
+        else:
+            user = db.query(User).filter(
+                User.email == invitation.email
+            ).with_for_update().first()
+            if user and (user.is_active or user.role != invitation.role):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This email already belongs to another account. Contact the System Admin.",
+                )
+
+        if user is None:
+            user = User(
+                full_name=invitation.full_name,
+                email=invitation.email,
+                role=invitation.role,
+                department_id=invitation.department_id,
+                hashed_password=hash_password(payload.password),
+                google_sub=None,
+                is_active=True,
+            )
+            db.add(user)
+            db.flush()
+        else:
+            if user.role != invitation.role:
+                raise HTTPException(
+                    status_code=409,
+                    detail="The invitation role does not match the existing account.",
+                )
+            user.full_name = invitation.full_name
+            user.email = invitation.email
+            user.role = invitation.role
+            user.department_id = invitation.department_id
+            user.hashed_password = hash_password(payload.password)
+            user.is_active = True
+
+        # Role profiles are provisioned only after the password has been set.
+        if invitation.role == "department_admin":
+            profile = db.query(DepartmentAdmin).filter(
+                DepartmentAdmin.user_id == user.id
+            ).first()
+            if profile:
+                profile.department_id = invitation.department_id
+            else:
+                db.add(DepartmentAdmin(
+                    user_id=user.id,
+                    department_id=invitation.department_id,
+                    created_by_user_id=invitation.created_by_user_id,
+                ))
+        else:
+            profile = db.query(Officer).filter(
+                Officer.user_id == user.id
+            ).first()
+            if profile:
+                profile.department_id = invitation.department_id
+            else:
+                db.add(Officer(
+                    user_id=user.id,
+                    department_id=invitation.department_id,
+                    created_by_user_id=invitation.created_by_user_id,
+                ))
+
+        invitation.user_id = user.id
         invitation.accepted_at = now
+        db.flush()
+
+        # Build and validate the exact session contract before committing so
+        # a malformed response cannot leave an accepted but unusable invitation.
+        session = _access_response(user, db)
+        session_user = session.get("user") or {}
+        if (
+            not session.get("access_token")
+            or session_user.get("id") != user.id
+            or session_user.get("role") != invitation.role
+            or session_user.get("email") != invitation.email
+        ):
+            raise RuntimeError("Staff activation did not produce a complete authentication session.")
 
         db.commit()
+        return session
+
+    except HTTPException:
+        db.rollback()
+        raise
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Staff account was not activated because a complete login session could not be created.",
+        )
     except Exception:
         db.rollback()
         raise HTTPException(status_code=500, detail="Unable to activate staff account.")
-
-    return _access_response(user, db)
-
 
 @router.post("/staff/login")
 def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):

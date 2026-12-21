@@ -54,8 +54,16 @@ class StaffInvitation(Base):
     user_id = Column(
         Integer,
         ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
+    )
+    email = Column(String(150), nullable=False, index=True)
+    full_name = Column(String(100), nullable=False)
+    role = Column(String(30), nullable=False)
+    department_id = Column(
+        Integer,
+        ForeignKey("departments.id"),
+        nullable=False,
     )
     # Store a hash of the one-time invitation token, not the token itself.
     token_hash = Column(String(255), nullable=False)

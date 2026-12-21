@@ -136,7 +136,7 @@ def _create_staff_invitation(
     db: Session,
     system_admin: User,
 ):
-    """Create/re-invite a staff account and return its one-time link to the admin."""
+    """Create a pending invitation; provision the staff account only on activation."""
     if payload.role not in {"department_admin", "officer"}:
         raise HTTPException(
             status_code=400,
@@ -152,91 +152,27 @@ def _create_staff_invitation(
 
     email = str(payload.email).lower().strip()
     full_name = payload.full_name.strip()
-    user = db.query(User).filter(User.email == email).first()
 
     try:
-        if user:
-            if user.role == "citizen":
-                # Preserve users.id so any existing grievance/audit references remain valid.
-                db.query(Citizen).filter(
-                    Citizen.user_id == user.id
-                ).delete(synchronize_session=False)
-                user.role = payload.role
-                user.google_sub = None
-                user.department_id = department.id
-                user.hashed_password = None
-                user.is_active = False
-                user.full_name = full_name
-            elif user.role == payload.role and not user.is_active:
-                # Re-issue an invitation for a pending/deactivated account of the same role.
-                user.department_id = department.id
-                user.full_name = full_name
-                user.hashed_password = None
-
-                # A deactivated staff account must enroll MFA again after a fresh invitation.
-                mfa_record = db.query(UserMFA).filter(
-                    UserMFA.user_id == user.id
-                ).first()
-                if mfa_record:
-                    mfa_record.secret_ciphertext = None
-                    mfa_record.is_enabled = False
-                    mfa_record.confirmed_at = None
-                    mfa_record.last_verified_at = None
-
-                db.query(MFARecoveryCode).filter(
-                    MFARecoveryCode.user_id == user.id
-                ).delete(synchronize_session=False)
-            else:
+        # Existing active accounts and accounts of a different role must not be
+        # overwritten. An inactive legacy account may be reused at activation.
+        existing_user = db.query(User).filter(
+            User.email == email
+        ).with_for_update().first()
+        legacy_user_id = None
+        if existing_user:
+            if existing_user.is_active or existing_user.role != payload.role:
                 raise HTTPException(
                     status_code=409,
-                    detail="This email already belongs to an active account or a different staff role.",
+                    detail="This email already belongs to an active account or a different role.",
                 )
-        else:
-            user = User(
-                full_name=full_name,
-                email=email,
-                role=payload.role,
-                department_id=department.id,
-                hashed_password=None,
-                google_sub=None,
-                is_active=False,
-            )
-            db.add(user)
-            db.flush()
+            legacy_user_id = existing_user.id
 
-        if payload.role == "department_admin":
-            profile = db.query(DepartmentAdmin).filter(
-                DepartmentAdmin.user_id == user.id
-            ).first()
-            if not profile:
-                db.add(
-                    DepartmentAdmin(
-                        user_id=user.id,
-                        department_id=department.id,
-                        created_by_user_id=system_admin.id,
-                    )
-                )
-            else:
-                profile.department_id = department.id
-        else:
-            profile = db.query(Officer).filter(
-                Officer.user_id == user.id
-            ).first()
-            if not profile:
-                db.add(
-                    Officer(
-                        user_id=user.id,
-                        department_id=department.id,
-                        created_by_user_id=system_admin.id,
-                    )
-                )
-            else:
-                profile.department_id = department.id
-
-        # Revoke previous unused invitation links before issuing a new one.
+        # Revoke every older pending invitation for this email, including
+        # invitations that have not yet been linked to a users row.
         now = datetime.now(timezone.utc)
         db.query(StaffInvitation).filter(
-            StaffInvitation.user_id == user.id,
+            StaffInvitation.email == email,
             StaffInvitation.accepted_at.is_(None),
             StaffInvitation.revoked_at.is_(None),
         ).update(
@@ -248,7 +184,11 @@ def _create_staff_invitation(
         token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
         db.add(
             StaffInvitation(
-                user_id=user.id,
+                user_id=legacy_user_id,
+                email=email,
+                full_name=full_name,
+                role=payload.role,
+                department_id=department.id,
                 token_hash=token_hash,
                 expires_at=now + timedelta(hours=24),
                 created_by_user_id=system_admin.id,
@@ -256,9 +196,7 @@ def _create_staff_invitation(
         )
 
         invitation_url = _build_invitation_url(raw_token)
-
         db.commit()
-        db.refresh(user)
 
     except HTTPException:
         db.rollback()
@@ -273,20 +211,21 @@ def _create_staff_invitation(
             detail="Unable to create the staff invitation.",
         )
 
+    # Keep the existing response shape for the admin UI and bulk invite flow.
+    # id is null for a new invite because no users row exists yet.
     return {
-        "message": "Staff invitation generated. Copy the link now; it is shown only once.",
+        "message": "Invitation generated. The staff account will be created after the recipient sets a password and activates the link.",
         "invitation_url": invitation_url,
         "expires_at": now + timedelta(hours=24),
         "user": {
-            "id": user.id,
-            "full_name": user.full_name,
-            "email": user.email,
-            "role": user.role,
+            "id": legacy_user_id,
+            "full_name": full_name,
+            "email": email,
+            "role": payload.role,
             "department_id": department.id,
-            "is_active": user.is_active,
+            "is_active": False,
         },
     }
-
 
 @router.post("/users", status_code=201)
 def invite_staff_user(

@@ -557,7 +557,7 @@ function ManageUsers() {
                                 ))}
                             </div>
                             <p className="text-xs leading-5 text-slate-500">
-                                Invitation links are shown only in this result and expire after 24 hours. Copy and share each link with its intended staff member. Each person must activate their own account and complete MFA setup.
+                                Invitation links are shown only in this result and expire after 24 hours. Copy and share each link with its intended staff member. A staff account is created only after the recipient sets a password and successfully activates the invitation.
                             </p>
                         </div>
                     )}
@@ -671,7 +671,7 @@ function ManageUsers() {
                             className="inline-flex items-center gap-2 rounded-xl bg-sage px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
                         >
                             <UserPlus size={17} />
-                            {submitting ? "Generating link..." : `Create ${ROLE_LABEL[form.role]} account and generate invitation`}
+                            {submitting ? "Generating link..." : `Generate ${ROLE_LABEL[form.role]} invitation`}
                         </button>
                     </div>
                 </form>
