@@ -252,8 +252,10 @@ def create_grievance(
                     incident_result.get("status"),
                     incident_result.get("incident_id"),
                 )
+        # Assign a fresh JSON object after flush so SQLAlchemy detects and persists
+        # the clustering audit field instead of missing an in-place dict mutation.
         review_data["incident_clustering"] = incident_result
-        new_grievance.ai_review_data = review_data
+        new_grievance.ai_review_data = {**review_data}
         if requires_review:
             admins = db.query(SystemAdmin.user_id).all()
             for (admin_user_id,) in admins:
