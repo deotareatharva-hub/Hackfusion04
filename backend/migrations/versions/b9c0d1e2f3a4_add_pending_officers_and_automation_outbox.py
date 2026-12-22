@@ -1,7 +1,7 @@
 """Add pending officer activation and encrypted automation outbox.
 
 Revision ID: b9c0d1e2f3a4
-Revises: a7b8c9d0e1f2
+Revises: c9d0e1f2a3b4
 """
 
 from alembic import op
