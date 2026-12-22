@@ -3,6 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy import or_
 from rapidfuzz import fuzz
 
@@ -256,6 +257,7 @@ def create_grievance(
         # the clustering audit field instead of missing an in-place dict mutation.
         review_data["incident_clustering"] = incident_result
         new_grievance.ai_review_data = {**review_data}
+        flag_modified(new_grievance, "ai_review_data")
         if requires_review:
             admins = db.query(SystemAdmin.user_id).all()
             for (admin_user_id,) in admins:
