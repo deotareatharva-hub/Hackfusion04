@@ -292,6 +292,7 @@ def activate_staff_account(
             if profile:
                 profile.department_id = invitation.department_id
                 profile.activation_pending = False
+                profile.availability_status = "available"
             else:
                 db.add(Officer(
                     user_id=user.id,
