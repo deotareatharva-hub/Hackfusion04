@@ -1,4 +1,5 @@
 import unittest
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -52,6 +53,9 @@ class FakeDB:
         for item in self.added:
             if isinstance(item, Grievance) and item.id is None:
                 item.id = self.next_id
+
+    def begin_nested(self):
+        return nullcontext()
 
     def commit(self):
         self.committed = True
@@ -129,6 +133,8 @@ class GrievanceSubmissionRouteTests(unittest.TestCase):
         notices = [item for item in db.added if isinstance(item, Notification)]
         self.assertEqual([item.user_id for item in notices], [200, 201])
         self.assertTrue(db.committed)
+        self.assertIn('incident_clustering', result.ai_review_data)
+        self.assertEqual(result.ai_review_data['incident_clustering']['reason'], 'missing_or_invalid_coordinates')
 
     def test_sensitive_ai_grievance_goes_to_system_admin_without_department(self):
         state = {
