@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -18,6 +20,8 @@ from app.models.workflow import GrievanceSupporter, Notification
 from app.services.incident_clustering import cluster_grievance
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/grievances", tags=["Grievances"])
 
@@ -218,7 +222,36 @@ def create_grievance(
         db.flush()
         incident_result = {"status": "skipped", "reason": "human_review_required"}
         if not requires_review:
-            incident_result = cluster_grievance(db, new_grievance)
+            logger.info(
+                "Incident clustering started for grievance_id=%s category_code=%s gps_present=%s",
+                new_grievance.id,
+                new_grievance.category_code,
+                new_grievance.latitude is not None and new_grievance.longitude is not None,
+            )
+            try:
+                # Isolate clustering writes so a clustering-only database failure
+                # cannot roll back an otherwise valid citizen grievance.
+                with db.begin_nested():
+                    incident_result = cluster_grievance(db, new_grievance)
+            except Exception:
+                logger.exception(
+                    "Incident clustering failed for grievance_id=%s; grievance submission will continue.",
+                    new_grievance.id,
+                )
+                incident_result = {"status": "error", "reason": "clustering_internal_error"}
+            if incident_result.get("status") == "skipped":
+                logger.warning(
+                    "Incident clustering skipped for grievance_id=%s reason=%s",
+                    new_grievance.id,
+                    incident_result.get("reason", "unspecified"),
+                )
+            else:
+                logger.info(
+                    "Incident clustering finished for grievance_id=%s status=%s incident_id=%s",
+                    new_grievance.id,
+                    incident_result.get("status"),
+                    incident_result.get("incident_id"),
+                )
         review_data["incident_clustering"] = incident_result
         new_grievance.ai_review_data = review_data
         if requires_review:
