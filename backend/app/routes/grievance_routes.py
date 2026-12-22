@@ -15,6 +15,7 @@ from app.models.user import User
 from app.models.role_profiles import DepartmentAdmin, Officer, SystemAdmin
 from app.models.grievance_category import GrievanceCategory
 from app.models.workflow import GrievanceSupporter, Notification
+from app.services.incident_clustering import cluster_grievance
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
 
 
@@ -201,6 +202,8 @@ def create_grievance(
         description=grievance_data.description.strip(),
         category_code=category_code,
         location=grievance_data.location.strip(),
+        latitude=grievance_data.latitude,
+        longitude=grievance_data.longitude,
         priority=grievance_data.urgency or (category.default_priority if category else "medium"),
         department_id=category.responsible_department_id if category and not requires_review else None,
         is_sensitive=bool(state.get("is_sensitive", False)),
@@ -213,6 +216,11 @@ def create_grievance(
     try:
         db.add(new_grievance)
         db.flush()
+        incident_result = {"status": "skipped", "reason": "human_review_required"}
+        if not requires_review:
+            incident_result = cluster_grievance(db, new_grievance)
+        review_data["incident_clustering"] = incident_result
+        new_grievance.ai_review_data = review_data
         if requires_review:
             admins = db.query(SystemAdmin.user_id).all()
             for (admin_user_id,) in admins:
