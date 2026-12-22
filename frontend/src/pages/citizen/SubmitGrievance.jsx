@@ -144,6 +144,8 @@ function SubmitGrievance() {
                 title: form.title.trim(),
                 description: form.description.trim(),
                 location: form.location.trim(),
+                latitude: gpsLocation?.latitude ?? null,
+                longitude: gpsLocation?.longitude ?? null,
                 category_code: form.category_code,
                 urgency: urgency || undefined,
             });
@@ -343,6 +345,29 @@ function SubmitGrievance() {
                 />
 
                 <section className="rounded-xl border border-beige p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <p className="text-sm font-semibold text-slate-800">Incident coordinates (optional)</p>
+                            <p className="mt-1 max-w-xl text-xs text-slate-500">Share your device's GPS location so GrievSathi can identify nearby reports about the same incident. Your typed issue location remains required.</p>
+                        </div>
+                        <Button type="button" size="sm" variant="secondary" onClick={captureGps} loading={false}>
+                            <MapPin size={15} /> {gpsLocation ? "Refresh GPS location" : "Use my current location"}
+                        </Button>
+                    </div>
+                    {gpsLocation ? (
+                        <div className="mt-3 rounded-lg bg-sage-light/20 p-3">
+                            <p className="text-xs font-semibold text-sage">GPS location captured</p>
+                            <p className="mt-1 break-all font-mono text-xs text-slate-700">Latitude: {gpsLocation.latitude.toFixed(6)} · Longitude: {gpsLocation.longitude.toFixed(6)}</p>
+                            <p className="mt-1 text-xs text-slate-500">Accuracy: approximately {Math.round(gpsLocation.accuracy)} m. Coordinates will be sent with this grievance.</p>
+                            <button type="button" className="mt-2 text-xs font-semibold text-red-600" onClick={() => { setGpsLocation(null); setGpsMessage("GPS location removed. You can still submit without it."); }}>Remove coordinates</button>
+                        </div>
+                    ) : (
+                        <p className="mt-3 text-xs text-slate-500">No GPS coordinates attached. You can still submit your grievance without sharing device location.</p>
+                    )}
+                    {gpsMessage && <p role="status" aria-live="polite" className="mt-2 text-xs text-slate-600">{gpsMessage}</p>}
+                </section>
+
+                <section className="rounded-xl border border-beige p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div><p className="text-sm font-semibold text-slate-800">Photo evidence (optional)</p><p className="mt-1 text-xs text-slate-500">Add up to 3 JPG, PNG or WEBP photos, maximum 5 MB each.</p></div>
                         <label className="cursor-pointer rounded-lg border border-sage px-3 py-2 text-xs font-semibold text-sage hover:bg-sage-light/20">
@@ -357,12 +382,6 @@ function SubmitGrievance() {
                         </label>
                     </div>
                     {evidencePhotos.length > 0 && <ul className="mt-3 space-y-2">{evidencePhotos.map((photo, index) => <li key={photo.name + photo.lastModified + index} className="flex items-center justify-between rounded-lg bg-cream px-3 py-2 text-xs"><span className="truncate">{photo.name} · {(photo.size / 1024 / 1024).toFixed(2)} MB</span><button type="button" className="ml-3 font-semibold text-red-600" onClick={() => setEvidencePhotos((current) => current.filter((_, i) => i !== index))}>Remove</button></li>)}</ul>}
-                    <div className="mt-3 flex flex-wrap items-center gap-3">
-                        <Button type="button" size="sm" variant="secondary" onClick={captureGps}>Attach current GPS location</Button>
-                        {gpsLocation && <button type="button" className="text-xs font-semibold text-red-600" onClick={() => { setGpsLocation(null); setGpsMessage("GPS location removed."); }}>Remove GPS</button>}
-                    </div>
-                    {gpsLocation && <p className="mt-2 text-xs text-slate-500">GPS captured (±{Math.round(gpsLocation.accuracy)} m). Coordinates will be shared with authorized grievance staff.</p>}
-                    {gpsMessage && <p role="status" className="mt-2 text-xs text-slate-500">{gpsMessage}</p>}
                 </section>
 
                 <div>
