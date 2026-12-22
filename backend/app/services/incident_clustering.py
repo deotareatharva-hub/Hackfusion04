@@ -112,12 +112,16 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
 
     if best:
         incident, semantic, distance, score = best
+        prior_time = incident.last_reported_at
+        if prior_time.tzinfo is None:
+            prior_time = prior_time.replace(tzinfo=timezone.utc)
+        time_delta = int(abs((now - prior_time).total_seconds()))
         link = IncidentGrievance(
             incident_id=incident.id,
             grievance_id=grievance.id,
             semantic_score=semantic,
             distance_meters=distance,
-            time_delta_seconds=int(abs((now - (incident.last_reported_at.replace(tzinfo=timezone.utc) if incident.last_reported_at.tzinfo is None else incident.last_reported_at)).total_seconds())),
+            time_delta_seconds=time_delta,
             match_score=score,
             match_method="semantic_geo_time",
             link_status="confirmed",
