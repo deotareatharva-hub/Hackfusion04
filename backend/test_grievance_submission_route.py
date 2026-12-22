@@ -81,6 +81,8 @@ class GrievanceSubmissionRouteTests(unittest.TestCase):
             title="Water pipeline leakage",
             description="A public water pipe is leaking near our street.",
             location="Shivaji Nagar",
+            latitude=None,
+            longitude=None,
             category_code=None,
             urgency=None,
         )
