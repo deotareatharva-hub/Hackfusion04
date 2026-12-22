@@ -1,9 +1,12 @@
-from datetime import datetime, timezone
+import hashlib
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 import re
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -11,11 +14,15 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.models.department import Department
 from app.models.grievance import Grievance
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.user import User
-from app.models.workflow import GrievanceSupporter, Notification, Resolution, ResolutionPhoto
+from app.models.user_security import StaffInvitation
+from app.models.workflow import AutomationOutbox, GrievanceSupporter, Notification, Resolution, ResolutionPhoto
 from app.models.grievance_attachment import GrievanceAttachment
+from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
+from app.services.staff_invitations import build_staff_invitation_url
 
 
 router = APIRouter(prefix="/api/workflow", tags=["Grievance workflow"])
@@ -277,28 +284,38 @@ def get_department_officers(
         User, User.id == Officer.user_id
     ).filter(
         Officer.department_id == department_id,
-        User.is_active.is_(True),
         User.role == "officer",
     ).all()
 
-    officers = [
-        {
+    officers = []
+    for profile, user in records:
+        account_status = "active" if user.is_active else (
+            "pending_activation" if profile.activation_pending else "inactive"
+        )
+        eligible = (
+            profile.availability_status == "available"
+            and (user.is_active or profile.activation_pending)
+        )
+        officers.append({
             "user_id": profile.user_id,
             "full_name": user.full_name,
             "email": user.email,
             "designation": profile.designation,
             "availability_status": profile.availability_status,
+            "account_status": account_status,
             "active_task_count": workload.get(profile.user_id, 0),
-            "eligible_for_assignment": profile.availability_status == "available",
-        }
-        for profile, user in records
-    ]
+            "eligible_for_assignment": eligible,
+        })
+
     officers.sort(key=lambda item: (
         not item["eligible_for_assignment"],
+        item["account_status"] == "pending_activation",
         item["active_task_count"],
         item["full_name"].lower(),
     ))
     return officers
+
+
 
 
 @router.get("/officers/me")
@@ -340,6 +357,7 @@ def update_officer_availability(
 def assign_grievance(
     grievance_id: int,
     data: AssignOfficerRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -363,9 +381,14 @@ def assign_grievance(
     officer_user = db.query(User).filter(
         User.id == data.officer_id,
         User.role == "officer",
-        User.is_active.is_(True),
     ).first()
     if not officer or not officer_user:
+        raise HTTPException(status_code=409, detail="This officer is not available in your department.")
+
+    is_pending_activation = not officer_user.is_active and officer.activation_pending
+    if not officer_user.is_active and not is_pending_activation:
+        raise HTTPException(status_code=409, detail="This officer account is inactive and cannot be assigned.")
+    if officer_user.is_active and officer.availability_status != "available":
         raise HTTPException(status_code=409, detail="This officer is not currently available for assignment.")
 
     resolution = db.query(Resolution).filter(
@@ -373,8 +396,57 @@ def assign_grievance(
     ).first()
     if resolution and resolution.status in {"in_progress", "awaiting_citizen", "resolved"}:
         raise HTTPException(status_code=409, detail="Work has already started. This task cannot be reassigned.")
+    if (
+        resolution
+        and resolution.assigned_officer_id == officer.user_id
+        and resolution.status == "assigned"
+        and grievance.status == "assigned"
+    ):
+        return _resolution_payload(db, resolution)
 
     previous_officer_id = resolution.assigned_officer_id if resolution else None
+    now = datetime.now(timezone.utc)
+    if previous_officer_id and previous_officer_id != officer.user_id:
+        previous_profile = db.query(Officer).filter(
+            Officer.user_id == previous_officer_id
+        ).first()
+        if previous_profile and previous_profile.activation_pending:
+            previous_profile.availability_status = "available"
+            db.query(StaffInvitation).filter(
+                StaffInvitation.user_id == previous_officer_id,
+                StaffInvitation.accepted_at.is_(None),
+                StaffInvitation.revoked_at.is_(None),
+            ).update({"revoked_at": now}, synchronize_session=False)
+
+    activation_url = None
+    invitation_expires_at = None
+    if is_pending_activation:
+        raw_token = secrets.token_urlsafe(32)
+        invitation_expires_at = now + timedelta(hours=24)
+        try:
+            activation_url = build_staff_invitation_url(raw_token)
+        except RuntimeError as exc:
+            db.rollback()
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        db.query(StaffInvitation).filter(
+            StaffInvitation.user_id == officer_user.id,
+            StaffInvitation.accepted_at.is_(None),
+            StaffInvitation.revoked_at.is_(None),
+        ).update({"revoked_at": now}, synchronize_session=False)
+        db.add(StaffInvitation(
+            user_id=officer_user.id,
+            email=officer_user.email,
+            full_name=officer_user.full_name,
+            role="officer",
+            department_id=department_id,
+            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+            expires_at=invitation_expires_at,
+            created_by_user_id=current_user.id,
+        ))
+        # Do not issue another assignment while this officer is activating.
+        officer.availability_status = "busy"
+
     if resolution is None:
         resolution = Resolution(
             grievance_id=grievance.id,
@@ -398,9 +470,79 @@ def assign_grievance(
             f"You have been assigned grievance #{grievance.id}: {grievance.title}.")
     _notify_grievance_citizens(db, grievance, "assignment", "Officer assigned",
             f"An officer has been assigned to grievance #{grievance.id}.")
-    db.commit()
+
+    department = db.query(Department).filter(Department.id == department_id).first()
+    frontend_origin = next(
+        (origin.strip().rstrip("/") for origin in os.getenv("FRONTEND_ORIGINS", "").split(",") if origin.strip()),
+        "",
+    )
+    is_sensitive = bool(grievance.is_sensitive or grievance.identity_hiding)
+    automation_data = {
+        "recipient": {"name": officer_user.full_name, "email": officer_user.email},
+        "assignment": {
+            "assigned_by": current_user.full_name,
+            "department_name": department.name if department else "",
+        },
+        "grievance": {
+            "id": grievance.id,
+            "reference": f"GRV-{grievance.id:06d}",
+            "department_name": department.name if department else "",
+            "category_code": None if is_sensitive else grievance.category_code,
+            "location": None if is_sensitive else grievance.location,
+            "priority": grievance.priority,
+            "sensitive": is_sensitive,
+        },
+        "activation": {
+            "required": is_pending_activation,
+            "url": activation_url,
+            "expires_at": invitation_expires_at.isoformat() if invitation_expires_at else None,
+        },
+        "dashboard_url": frontend_origin,
+    }
+
+    try:
+        automation_event = queue_automation_event(
+            db,
+            event_type="grievance.officer_assigned",
+            data=automation_data,
+        )
+        db.commit()
+    except RuntimeError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="The assignment email cannot be queued securely. Configure AUTOMATION_EVENT_ENCRYPTION_KEY or MFA_ENCRYPTION_KEY in Render.",
+        ) from exc
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Unable to save the officer assignment and notification event.")
+
     db.refresh(resolution)
-    return _resolution_payload(db, resolution)
+    background_tasks.add_task(dispatch_automation_event, automation_event.event_id)
+    result = _resolution_payload(db, resolution)
+    result["automation_event_id"] = automation_event.event_id
+    result["notification_status"] = "queued"
+    result["activation_required"] = is_pending_activation
+    return result
+
+
+
+
+@router.post("/automation-events/retry-pending")
+def retry_pending_automation_events(
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Retry queued events after n8n webhook settings have been configured."""
+    if current_user.role != "system_admin":
+        raise HTTPException(status_code=403, detail="Only the System Admin can retry automation events.")
+    pending_events = db.query(AutomationOutbox).filter(
+        AutomationOutbox.status == "pending"
+    ).order_by(AutomationOutbox.created_at.asc()).limit(50).all()
+    for event in pending_events:
+        background_tasks.add_task(dispatch_automation_event, event.event_id)
+    return {"queued_count": len(pending_events)}
 
 
 @router.get("/grievances/{grievance_id}/resolution")

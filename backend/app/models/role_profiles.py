@@ -85,6 +85,12 @@ class Officer(Base):
         default="available",
         server_default="available",
     )
+    activation_pending = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
     created_by_user_id = Column(
         Integer,
         ForeignKey("users.id", ondelete="SET NULL"),

@@ -82,3 +82,18 @@ class GrievanceSupporter(Base):
     grievance_id = Column(Integer, ForeignKey("grievances.id", ondelete="CASCADE"), nullable=False, index=True)
     citizen_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AutomationOutbox(Base):
+    """Encrypted, durable events waiting to be delivered to n8n."""
+
+    __tablename__ = "automation_outbox"
+
+    event_id = Column(String(36), primary_key=True)
+    event_type = Column(String(100), nullable=False, index=True)
+    payload_encrypted = Column(Text, nullable=False)
+    status = Column(String(20), nullable=False, default="pending", server_default="pending", index=True)
+    attempt_count = Column(Integer, nullable=False, default=0, server_default="0")
+    last_error = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    delivered_at = Column(DateTime(timezone=True), nullable=True)

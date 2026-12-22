@@ -364,7 +364,7 @@ function ManageUsers() {
         <div className="space-y-6">
             <PageHeader
                 title="Manage Users"
-                subtitle="View platform accounts and generate one-time invitation links for department admins and officers."
+                subtitle="Manage platform accounts. Department admins receive an invitation link; officers are activated when a department admin assigns their first grievance."
                 actions={
                     <button
                         type="button"
@@ -415,7 +415,7 @@ function ManageUsers() {
                 </Card>
             )}
 
-            <Card title="Bulk invite staff" subtitle="Upload a CSV to create multiple Department Admin and Officer invitations in one go.">
+            <Card title="Bulk register staff" subtitle="Upload department admins and officers. Officer activation emails are sent when they receive their first grievance assignment.">
                 <div className="space-y-4">
                     <div className="flex flex-wrap items-center gap-3">
                         <button
@@ -441,7 +441,7 @@ function ManageUsers() {
                     <div className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
                         Required columns: <strong>full_name, email, role, department</strong>.
                         Role must be <code>department_admin</code> or <code>officer</code>.
-                        Department can be its exact name, department code, or ID. Each email must be unique.
+                        Department can be its exact name, department code, or ID. Each email must be unique. Officers are added to the roster as pending and receive an activation email only when assigned a grievance.
                     </div>
 
                     {bulkError && <Notice tone="error">{bulkError}</Notice>}
@@ -533,7 +533,7 @@ function ManageUsers() {
                                                 <p className="text-xs text-slate-500">{item.email} · {ROLE_LABEL[item.role] || item.role || "Unknown role"}</p>
                                             </div>
                                             <span className={"rounded-full px-2.5 py-1 text-xs font-semibold " + (item.status === "created" ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700")}>
-                                                {item.status === "created" ? "Invitation created" : "Not created"}
+                                                {item.status === "created" ? (item.role === "officer" ? "Officer registered" : "Invitation created") : "Not created"}
                                             </span>
                                         </div>
                                         {item.invitation_url ? (
@@ -546,7 +546,7 @@ function ManageUsers() {
                                                 aria-label={"Invitation link for " + item.email}
                                             />
                                         ) : (
-                                            <p className="mt-2 text-xs text-red-600">{item.detail || "The row could not be processed."}</p>
+                                            <p className={"mt-2 text-xs " + (item.status === "created" ? "text-emerald-700" : "text-red-600")}>{item.status === "created" && item.role === "officer" ? "Added to the department roster. The activation email will be sent when first assigned a grievance." : item.detail || "The row could not be processed."}</p>
                                         )}
                                         {item.expires_at && (
                                             <p className="mt-1 text-xs text-slate-500">
@@ -557,14 +557,14 @@ function ManageUsers() {
                                 ))}
                             </div>
                             <p className="text-xs leading-5 text-slate-500">
-                                Invitation links are shown only in this result and expire after 24 hours. Copy and share each link with its intended staff member. A staff account is created only after the recipient sets a password and successfully activates the invitation.
+                                Department Admin invitation links expire after 24 hours. Officers are registered as pending accounts and receive their one-time activation link only when a department admin assigns them a grievance.
                             </p>
                         </div>
                     )}
                 </div>
             </Card>
 
-            <Card title="Invite staff member" subtitle="Generate a one-time link, then copy and share it with the staff member yourself.">
+            <Card title={form.role === "officer" ? "Register officer" : "Invite department admin"} subtitle={form.role === "officer" ? "Add an officer to a department roster. The officer receives an activation email when first assigned a grievance." : "Generate a one-time activation link for the department administrator."}>
                 <form onSubmit={submitInvitation} className="grid gap-4 md:grid-cols-2">
                     <label className="block text-sm font-medium text-slate-700">
                         Full name
@@ -639,7 +639,7 @@ function ManageUsers() {
                                     {form.role === "officer" && <Check size={18} className="text-sage" />}
                                 </span>
                                 <span className="mt-3 block font-semibold text-slate-800">
-                                    Invite Officer
+                                    Register Officer
                                 </span>
                                 <span className="mt-1 block text-xs leading-5 text-slate-500">
                                     Handle assigned grievances and submit progress updates.
@@ -671,7 +671,7 @@ function ManageUsers() {
                             className="inline-flex items-center gap-2 rounded-xl bg-sage px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
                         >
                             <UserPlus size={17} />
-                            {submitting ? "Generating link..." : `Generate ${ROLE_LABEL[form.role]} invitation`}
+                            {submitting ? "Saving..." : (form.role === "officer" ? "Register Officer" : "Generate Department Admin invitation")}
                         </button>
                     </div>
                 </form>

@@ -153,6 +153,103 @@ def _create_staff_invitation(
     email = str(payload.email).lower().strip()
     full_name = payload.full_name.strip()
 
+    # Officers join their department roster immediately, but receive their
+    # activation link only when a department admin assigns their first grievance.
+    if payload.role == "officer":
+        try:
+            existing_user = db.query(User).filter(
+                User.email == email
+            ).with_for_update().first()
+            if existing_user:
+                if (
+                    existing_user.is_active
+                    or existing_user.role != "officer"
+                    or existing_user.hashed_password
+                    or existing_user.google_sub
+                ):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="This email already belongs to an active or previously activated account.",
+                    )
+                officer_profile = db.query(Officer).filter(
+                    Officer.user_id == existing_user.id
+                ).first()
+                if officer_profile and (
+                    not officer_profile.activation_pending
+                    or officer_profile.department_id != department.id
+                    or officer_profile.availability_status != "available"
+                ):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="This officer is already registered or belongs to another department.",
+                    )
+                existing_user.full_name = full_name
+                existing_user.department_id = department.id
+                officer_user = existing_user
+            else:
+                officer_user = User(
+                    full_name=full_name,
+                    email=email,
+                    role="officer",
+                    department_id=department.id,
+                    hashed_password=None,
+                    google_sub=None,
+                    is_active=False,
+                )
+                db.add(officer_user)
+                db.flush()
+
+            officer_profile = db.query(Officer).filter(
+                Officer.user_id == officer_user.id
+            ).first()
+            if officer_profile is None:
+                db.add(Officer(
+                    user_id=officer_user.id,
+                    department_id=department.id,
+                    availability_status="available",
+                    activation_pending=True,
+                    created_by_user_id=system_admin.id,
+                ))
+            else:
+                officer_profile.activation_pending = True
+                officer_profile.availability_status = "available"
+
+            # Retire older unused activation links for this email.
+            db.query(StaffInvitation).filter(
+                StaffInvitation.email == email,
+                StaffInvitation.accepted_at.is_(None),
+                StaffInvitation.revoked_at.is_(None),
+            ).update(
+                {"revoked_at": datetime.now(timezone.utc)},
+                synchronize_session=False,
+            )
+            db.commit()
+            return {
+                "message": (
+                    "Officer registered in the department roster. The activation email "
+                    "will be sent automatically when a department admin assigns a grievance."
+                ),
+                "invitation_url": None,
+                "expires_at": None,
+                "user": {
+                    "id": officer_user.id,
+                    "full_name": officer_user.full_name,
+                    "email": officer_user.email,
+                    "role": officer_user.role,
+                    "department_id": department.id,
+                    "is_active": False,
+                },
+            }
+        except HTTPException:
+            db.rollback()
+            raise
+        except Exception as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=500,
+                detail="Unable to register the pending officer account.",
+            ) from exc
+
     try:
         # Existing active accounts and accounts of a different role must not be
         # overwritten. An inactive legacy account may be reused at activation.

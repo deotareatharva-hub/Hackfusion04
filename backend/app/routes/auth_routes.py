@@ -291,10 +291,12 @@ def activate_staff_account(
             ).first()
             if profile:
                 profile.department_id = invitation.department_id
+                profile.activation_pending = False
             else:
                 db.add(Officer(
                     user_id=user.id,
                     department_id=invitation.department_id,
+                    activation_pending=False,
                     created_by_user_id=invitation.created_by_user_id,
                 ))
 

@@ -83,7 +83,7 @@ function DepartmentAdminDashboard() {
                 officer_id: officerId,
             });
             const officer = officerMap[officerId];
-            setSuccess(`${formatGrievanceId(grievance.id)} assigned to ${officer?.full_name || "the selected officer"}.`);
+            setSuccess(`${formatGrievanceId(grievance.id)} assigned to ${officer?.full_name || "the selected officer"}. ${officer?.account_status === "pending_activation" ? "An activation email has been queued." : "An assignment email has been queued."}`);
             await reload();
         } catch (err) {
             setError(getErrorMessage(err));
@@ -137,7 +137,7 @@ function DepartmentAdminDashboard() {
                                 <option value="">Select available officer</option>
                                 {availableOfficers.map((officer) => (
                                     <option key={officer.user_id} value={officer.user_id}>
-                                        {officer.full_name} · {officer.active_task_count} active task(s)
+                                        {officer.full_name} · {officer.account_status === "pending_activation" ? "Pending activation — email on assignment" : `${officer.active_task_count} active task(s)`}
                                     </option>
                                 ))}
                             </select>
@@ -202,9 +202,9 @@ function DepartmentAdminDashboard() {
                         </Card>
                     </div>
 
-                    <Card title="Officer availability and workload" subtitle="Available officers are ordered by the number of active tasks, lowest first.">
+                    <Card title="Officer availability and workload" subtitle="Active officers and registered officers awaiting activation are shown here. Pending officers receive their activation email when first assigned.">
                         {officers.length === 0 ? (
-                            <EmptyState icon={Users} title="No officers in this department" message="Ask the System Admin to invite officers and assign them to this department." />
+                            <EmptyState icon={Users} title="No officers in this department" message="Ask the System Admin to register officers for this department. They receive an activation email when assigned their first grievance." />
                         ) : (
                             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                                 {officers.map((officer) => (
@@ -212,7 +212,7 @@ function DepartmentAdminDashboard() {
                                         <div className="flex items-start justify-between gap-2">
                                             <p className="font-semibold text-slate-800">{officer.full_name}</p>
                                             <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${officer.eligible_for_assignment ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>
-                                                {officer.availability_status.replace("_", " ")}
+                                                {officer.account_status === "pending_activation" ? "Pending activation" : officer.availability_status.replace("_", " ")}
                                             </span>
                                         </div>
                                         <p className="mt-1 text-xs text-slate-500">{officer.designation || "Grievance Officer"}</p>
