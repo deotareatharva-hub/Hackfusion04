@@ -1,16 +1,65 @@
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
-from app.models.incident import Incident
+from app.models.incident import Incident, IncidentGrievance
 from app.services.incident_clustering import (
     MAX_DISTANCE_METERS,
-    MIN_TEXT_SIMILARITY,
+    MIN_SEMANTIC_SIMILARITY,
+    TIME_WINDOW_HOURS,
+    _cosine_similarity,
     _haversine_meters,
     _safe_coordinates,
-    _text_similarity,
     cluster_grievance,
 )
+
+EMBEDDING_MODEL = "gemini-embedding-001"
+VECTOR = [1.0] + [0.0] * 767
+
+
+def make_grievance(**overrides):
+    values = {
+        "id": 101,
+        "requires_human_review": False,
+        "is_sensitive": False,
+        "identity_hiding": False,
+        "category_code": "C001",
+        "latitude": 18.5204,
+        "longitude": 73.8567,
+        "title": "Water pipeline leakage",
+        "description": "A major water pipeline is leaking near the residential road.",
+        "department_id": 4,
+        "location": "Main road",
+        "incident_embedding": None,
+        "incident_embedding_model": None,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def make_incident(**overrides):
+    values = {
+        "id": 501,
+        "incident_code": "INC-TEST501",
+        "category_code": "C001",
+        "status": "open",
+        "last_reported_at": datetime.now(timezone.utc),
+        "latitude": 18.5205,
+        "longitude": 73.8568,
+        "title": "Water pipeline leakage",
+        "summary": "A pipeline is leaking water beside the residential road.",
+        "embedding": VECTOR,
+        "embedding_model": EMBEDDING_MODEL,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def db_with_candidates(candidates):
+    db = MagicMock()
+    db.query.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = candidates
+    return db
 
 
 class IncidentClusteringUnitTests(unittest.TestCase):
@@ -22,63 +71,122 @@ class IncidentClusteringUnitTests(unittest.TestCase):
         self.assertFalse(_safe_coordinates(91, 73.85))
         self.assertFalse(_safe_coordinates(None, 73.85))
 
-    def test_text_similarity_handles_reordered_words(self):
-        incident = SimpleNamespace(
-            title="Large pothole causing problems on the main road",
-            summary="A large pothole has developed on the main road near our residential locality.",
-        )
-        score = _text_similarity(
-            "Damaged road and deep pothole near residential area",
-            "There is a deep hole in the road near our neighbourhood. Vehicles struggle to cross.",
-            incident,
-        )
-        self.assertGreaterEqual(score, MIN_TEXT_SIMILARITY)
+    def test_cosine_similarity_handles_identical_and_orthogonal_vectors(self):
+        self.assertAlmostEqual(_cosine_similarity([1.0, 0.0], [1.0, 0.0]), 1.0)
+        self.assertAlmostEqual(_cosine_similarity([1.0, 0.0], [0.0, 1.0]), 0.0)
+        self.assertEqual(_cosine_similarity([1.0], [1.0, 2.0]), 0.0)
 
-    def test_protected_or_unlocated_grievance_is_skipped(self):
+    def test_protected_grievance_is_skipped_before_embedding(self):
         db = MagicMock()
-        grievance = SimpleNamespace(
-            requires_human_review=True, is_sensitive=False, identity_hiding=False,
-            category_code="C001", latitude=18.52, longitude=73.85,
-        )
-        result = cluster_grievance(db, grievance)
+        grievance = make_grievance(requires_human_review=True)
+        with patch("app.services.incident_clustering.embed_text") as embed:
+            result = cluster_grievance(db, grievance)
+        embed.assert_not_called()
         self.assertEqual(result["status"], "skipped")
         db.query.assert_not_called()
 
-    def test_missing_gps_is_skipped_without_external_provider(self):
+    def test_missing_gps_is_skipped_before_embedding(self):
         db = MagicMock()
-        grievance = SimpleNamespace(
-            requires_human_review=False, is_sensitive=False, identity_hiding=False,
-            category_code="C001", latitude=None, longitude=None,
-            title="Road pothole", description="Large pothole on the road",
-        )
-        result = cluster_grievance(db, grievance)
+        grievance = make_grievance(latitude=None, longitude=None)
+        with patch("app.services.incident_clustering.embed_text") as embed:
+            result = cluster_grievance(db, grievance)
+        embed.assert_not_called()
         self.assertEqual(result["reason"], "missing_or_invalid_coordinates")
         db.query.assert_not_called()
 
-    def test_creates_incident_without_embedding_provider(self):
+    def test_embedding_provider_failure_is_reported_without_dropping_grievance(self):
         db = MagicMock()
-        db.query.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = []
-        grievance = SimpleNamespace(
-            id=101, requires_human_review=False, is_sensitive=False,
-            identity_hiding=False, category_code="C001",
-            latitude=18.5204, longitude=73.8567, title="Large pothole",
-            description="A large pothole is damaging vehicles on the road.",
-            department_id=4, location="Main road",
-        )
+        grievance = make_grievance()
+        with patch(
+            "app.services.incident_clustering.embed_text",
+            side_effect=RuntimeError("embedding provider offline"),
+        ):
+            result = cluster_grievance(db, grievance)
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["reason"], "embedding_unavailable")
+        self.assertTrue(result["retryable"])
+        db.query.assert_not_called()
+
+    def test_creates_root_incident_with_semantic_embedding(self):
+        db = db_with_candidates([])
+        grievance = make_grievance()
 
         def assign_id():
             for call in db.add.call_args_list:
                 value = call.args[0]
                 if isinstance(value, Incident):
-                    value.id = 501
-        db.flush.side_effect = assign_id
+                    value.id = 701
 
-        result = cluster_grievance(db, grievance)
+        db.flush.side_effect = assign_id
+        with patch("app.services.incident_clustering.embed_text", return_value=VECTOR):
+            result = cluster_grievance(db, grievance)
+
         self.assertEqual(result["status"], "created")
-        self.assertEqual(result["incident_id"], 501)
+        self.assertEqual(result["incident_id"], 701)
+        self.assertTrue(result["incident_code"].startswith("INC-"))
+        self.assertEqual(grievance.incident_embedding, VECTOR)
         added = [call.args[0] for call in db.add.call_args_list]
-        self.assertTrue(any(isinstance(item, Incident) for item in added))
-        self.assertGreater(MAX_DISTANCE_METERS, 0)
+        root = next(item for item in added if isinstance(item, Incident))
+        link = next(item for item in added if isinstance(item, IncidentGrievance))
+        self.assertEqual(root.embedding_model, EMBEDDING_MODEL)
+        self.assertEqual(root.embedding, VECTOR)
+        self.assertEqual(link.grievance_id, grievance.id)
+        self.assertEqual(link.link_status, "confirmed")
+
+    def test_semantically_similar_nearby_recent_incident_is_linked(self):
+        incident = make_incident()
+        db = db_with_candidates([incident])
+        grievance = make_grievance()
+        with patch("app.services.incident_clustering.embed_text", return_value=VECTOR):
+            result = cluster_grievance(db, grievance)
+
+        self.assertEqual(result["status"], "linked")
+        self.assertEqual(result["incident_id"], incident.id)
+        self.assertEqual(result["incident_code"], incident.incident_code)
+        self.assertGreaterEqual(result["semantic_score"], MIN_SEMANTIC_SIMILARITY)
+        added = [call.args[0] for call in db.add.call_args_list]
+        link = next(item for item in added if isinstance(item, IncidentGrievance))
+        self.assertEqual(link.match_method, "semantic_geo_time")
+        self.assertAlmostEqual(link.semantic_score, 1.0, places=5)
+
+    def test_legacy_incident_embedding_is_backfilled_before_comparison(self):
+        incident = make_incident(embedding=None, embedding_model=None)
+        db = db_with_candidates([incident])
+        grievance = make_grievance()
+        with (
+            patch("app.services.incident_clustering.embed_text", return_value=VECTOR),
+            patch("app.services.incident_clustering.embed_texts", return_value=[VECTOR]) as backfill,
+        ):
+            result = cluster_grievance(db, grievance)
+        backfill.assert_called_once()
+        self.assertEqual(incident.embedding, VECTOR)
+        self.assertEqual(incident.embedding_model, EMBEDDING_MODEL)
+        self.assertEqual(result["status"], "linked")
+
+    def test_legacy_embedding_backfill_failure_is_visible_and_does_not_create_root(self):
+        incident = make_incident(embedding=None, embedding_model=None)
+        db = db_with_candidates([incident])
+        with (
+            patch("app.services.incident_clustering.embed_text", return_value=VECTOR),
+            patch("app.services.incident_clustering.embed_texts", side_effect=RuntimeError("offline")),
+        ):
+            result = cluster_grievance(db, make_grievance())
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["reason"], "candidate_embedding_unavailable")
+        self.assertTrue(result["retryable"])
+        self.assertFalse(any(isinstance(call.args[0], Incident) for call in db.add.call_args_list))
+
+    def test_different_semantics_do_not_merge_even_when_location_and_time_match(self):
+        incident = make_incident(embedding=[0.0, 1.0] + [0.0] * 766)
+        db = db_with_candidates([incident])
+        with patch("app.services.incident_clustering.embed_text", return_value=VECTOR):
+            result = cluster_grievance(db, make_grievance())
+        self.assertEqual(result["status"], "created")
+        self.assertEqual(result["match_method"], "new_incident")
+
+    def test_distance_and_time_constants_are_bounded(self):
+        self.assertEqual(MAX_DISTANCE_METERS, 1000.0)
+        self.assertEqual(TIME_WINDOW_HOURS, 72)
 
 
 if __name__ == "__main__":
