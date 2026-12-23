@@ -44,6 +44,7 @@ function IncidentOverview({
     officers = [],
     onAssignmentComplete,
 }) {
+    const { t } = useLocale();
     const [incidents, setIncidents] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
