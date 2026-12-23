@@ -16,9 +16,11 @@ import { computeSlaSummary } from "../../utils/sla";
 import { groupCount } from "../../utils/grievance";
 import { countByGroup } from "../../utils/status";
 import { formatGrievanceId } from "../../utils/format";
+import { useLocale } from "../../context/LocaleContext";
 
 function AdminDashboard() {
     const { grievances, categories, loading, error, reload } = useGrievanceData();
+    const { t } = useLocale();
 
     const [totalUsers, setTotalUsers] = useState(0);
 
@@ -54,7 +56,7 @@ function AdminDashboard() {
     }, [categories]);
 
     if (error) return <Card><ErrorState message={error} onRetry={reload} /></Card>;
-    if (loading) return <LoadingState message="Loading dashboard…" />;
+    if (loading) return <LoadingState message="{t("Loading dashboard…")}" />;
 
     const compliance = sla.available && sla.met + sla.breached > 0
         ? Math.round((sla.met / (sla.met + sla.breached)) * 100)
@@ -63,32 +65,32 @@ function AdminDashboard() {
     return (
         <div className="space-y-6">
             <div>
-                <h1 className="text-2xl font-bold">Administrator Dashboard</h1>
-                <p className="mt-1 text-sm text-slate-500">System-wide view of grievances and performance.</p>
+                <h1 className="text-2xl font-bold">{t("Administrator Dashboard")}</h1>
+                <p className="mt-1 text-sm text-slate-500">{t("System-wide view of grievances and performance.")}</p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard title="Total Users" value={totalUsers} detail="Accounts in the database" icon={Users} />
-                <StatCard title="Total Grievances" value={grievances.length} detail="From the backend" icon={FileText} />
-                <StatCard title="Resolved" value={counts.resolved} detail="Marked resolved" icon={CheckCircle2} />
-                <StatCard title="Pending" value={counts.pending + counts.in_progress} detail="Open grievances" icon={Clock} tone="amber" />
+                <StatCard title={t("Total Users")} value={totalUsers} detail={t("Accounts in the database")} icon={Users} />
+                <StatCard title={t("Total Grievances")} value={grievances.length} detail={t("From the backend")} icon={FileText} />
+                <StatCard title={t("Resolved")} value={counts.resolved} detail={t("Marked resolved")} icon={CheckCircle2} />
+                <StatCard title={t("Pending")} value={counts.pending + counts.in_progress} detail={t("Open grievances")} icon={Clock} tone="amber" />
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
-                <Card title="Grievances by Department" subtitle="Top departments by volume">
+                <Card title={t("Grievances by Department")} subtitle={t("Top departments by volume")}>
                     <BarChart data={byDepartment} emptyMessage="No grievances submitted yet." />
                 </Card>
-                <Card title="Grievances by Category" subtitle="Top categories by volume">
+                <Card title={t("Grievances by Category")} subtitle={t("Top categories by volume")}>
                     <BarChart data={byCategory} color="#A1BC98" emptyMessage="No grievances submitted yet." />
                 </Card>
             </div>
 
             <div className="grid gap-6 lg:grid-cols-6">
-                <Card className="lg:col-span-2" title="SLA Performance" icon={Timer}>
+                <Card className="lg:col-span-2" title={t("SLA Performance")} icon={Timer}>
                     {sla.available ? (
                         <DonutChart
                             centerValue={compliance != null ? `${compliance}%` : "—"}
-                            centerLabel="Within SLA"
+                            centerLabel={t("Within SLA")}
                             data={[
                                 { label: "Met", value: sla.met, color: "#778872" },
                                 { label: "On track", value: sla.onTrack, color: "#A1BC98" },
@@ -110,7 +112,7 @@ function AdminDashboard() {
                     )}
                 </Card>
 
-                <Card className="lg:col-span-2" title="Status Distribution">
+                <Card className="lg:col-span-2" title={t("Status Distribution")}>
                     <DonutChart
                         centerValue={grievances.length}
                         data={[
@@ -122,9 +124,9 @@ function AdminDashboard() {
                     />
                 </Card>
 
-                <Card className="lg:col-span-2" title="Recent Activity" icon={History} subtitle="Latest submissions">
+                <Card className="lg:col-span-2" title={t("Recent Activity")} icon={History} subtitle={t("Latest submissions")}>
                     {grievances.length === 0 ? (
-                        <p className="py-4 text-center text-sm text-slate-500">No activity yet.</p>
+                        <p className="py-4 text-center text-sm text-slate-500">{t("No activity yet.")}</p>
                     ) : (
                         <ul className="space-y-3">
                             {grievances.slice(0, 5).map((g) => (
@@ -143,7 +145,7 @@ function AdminDashboard() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                <Button to="/admin/analytics" variant="secondary" size="sm">Open full analytics</Button>
+                <Button to="/admin/analytics" variant="secondary" size="sm">{t("Open full analytics")}</Button>
             </div>
         </div>
     );
