@@ -106,7 +106,18 @@ class GrievanceSubmissionRouteTests(unittest.TestCase):
             current_state["historical_evidence_summary"] = "Evidence only."
             return current_state
 
+        def relevance(current_state, db=None):
+            current_state.update({
+                "is_civic_grievance": True,
+                "civic_relevance_status": "in_scope",
+                "civic_relevance_reason": "A public service is affected.",
+                "civic_matched_domain": "Water Supply — Pipeline leakage",
+                "civic_relevance_provider": "gemini",
+            })
+            return current_state
+
         with (
+            patch.object(grievance_routes, "civic_relevance_gate", side_effect=relevance),
             patch.object(grievance_routes, "grievance_pipeline", side_effect=pipeline),
             patch.object(grievance_routes, "historical_retriever", side_effect=retrieve),
             patch.object(grievance_routes, "policy_agent", side_effect=lambda current: dict(state)),
@@ -207,7 +218,17 @@ class GrievanceSubmissionRouteTests(unittest.TestCase):
         data = SimpleNamespace(**vars(self.data))
         data.category_code = "C003"
 
+        def relevance(current_state, db=None):
+            current_state.update({
+                "is_civic_grievance": True,
+                "civic_relevance_status": "in_scope",
+                "civic_relevance_reason": "A public service is affected.",
+                "civic_matched_domain": "Water Supply — Pipeline leakage",
+            })
+            return current_state
+
         with (
+            patch.object(grievance_routes, "civic_relevance_gate", side_effect=relevance),
             patch.object(grievance_routes, "historical_retriever") as retrieval,
             patch.object(grievance_routes, "policy_agent", side_effect=lambda current: dict(state)) as policy,
             patch.object(grievance_routes, "grievance_pipeline") as pipeline,
@@ -225,11 +246,95 @@ class GrievanceSubmissionRouteTests(unittest.TestCase):
         data = SimpleNamespace(**vars(self.data))
         data.category_code = "INVALID"
 
-        with self.assertRaises(HTTPException) as raised:
+        with (
+            patch.object(
+                grievance_routes,
+                "civic_relevance_gate",
+                side_effect=lambda current, db=None: {
+                    **current,
+                    "is_civic_grievance": True,
+                    "civic_relevance_status": "in_scope",
+                    "civic_relevance_reason": "A public service is affected.",
+                    "civic_matched_domain": "Water Supply — Pipeline leakage",
+                },
+            ),
+            self.assertRaises(HTTPException) as raised,
+        ):
             grievance_routes.create_grievance(data, db, self.citizen)
 
         self.assertEqual(raised.exception.status_code, 422)
         self.assertFalse(db.committed)
+
+    def test_out_of_scope_is_rejected_even_with_a_manual_category(self):
+        db = FakeDB(self.category)
+        data = SimpleNamespace(**vars(self.data))
+        data.title = "My mobile is not charging"
+        data.description = "My personal mobile phone is not charging."
+        data.category_code = "C003"
+
+        def out_of_scope(current_state, db=None):
+            current_state.update({
+                "is_civic_grievance": False,
+                "civic_relevance_status": "out_of_scope",
+                "civic_relevance_reason": "This is a personal device problem.",
+                "civic_matched_domain": "none",
+            })
+            return current_state
+
+        with patch.object(grievance_routes, "civic_relevance_gate", side_effect=out_of_scope):
+            with self.assertRaises(HTTPException) as raised:
+                grievance_routes.create_grievance(data, db, self.citizen)
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertIn("not a public-service grievance", raised.exception.detail)
+        self.assertEqual(db.added, [])
+        self.assertFalse(db.committed)
+
+    def test_uncertain_relevance_is_not_saved_to_human_review(self):
+        db = FakeDB(self.category)
+
+        def uncertain(current_state, db=None):
+            current_state.update({
+                "is_civic_grievance": False,
+                "civic_relevance_status": "uncertain",
+                "civic_relevance_reason": "The affected service is not identified.",
+                "civic_matched_domain": "none",
+            })
+            return current_state
+
+        with patch.object(grievance_routes, "civic_relevance_gate", side_effect=uncertain):
+            with self.assertRaises(HTTPException) as raised:
+                grievance_routes.create_grievance(self.data, db, self.citizen)
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertIn("which public service", raised.exception.detail)
+        self.assertEqual(db.added, [])
+
+    def test_natural_draft_stops_before_extraction_for_out_of_scope_issue(self):
+        db = FakeDB(self.category)
+
+        def out_of_scope(current_state, db=None):
+            current_state.update({
+                "is_civic_grievance": False,
+                "civic_relevance_status": "out_of_scope",
+                "civic_relevance_reason": "This is a personal phone problem.",
+                "civic_matched_domain": "none",
+            })
+            return current_state
+
+        data = SimpleNamespace(complaint="My mobile phone is not charging.")
+        with (
+            patch.object(grievance_routes, "civic_relevance_gate", side_effect=out_of_scope),
+            patch.object(grievance_routes, "historical_retriever") as retrieval,
+            patch.object(grievance_routes, "intake_agent") as intake,
+        ):
+            result = grievance_routes.create_natural_intake_draft(data, db, self.citizen)
+
+        self.assertEqual(result["relevance_status"], "out_of_scope")
+        self.assertFalse(result["can_submit"])
+        self.assertIsNone(result["category_code"])
+        retrieval.assert_not_called()
+        intake.assert_not_called()
 
 
 if __name__ == "__main__":

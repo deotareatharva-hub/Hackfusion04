@@ -10,6 +10,7 @@ from rapidfuzz import fuzz
 
 from app.ai.pipeline import grievance_pipeline
 from app.ai.nodes.intake import intake_agent
+from app.ai.nodes.civic_relevance import civic_relevance_gate
 from app.ai.nodes.policy import policy_agent
 from app.ai.nodes.historical_retriever import historical_retriever
 from app.database import get_db
@@ -26,6 +27,34 @@ from app.schemas.grievance import GrievanceCreate, GrievanceResponse
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/grievances", tags=["Grievances"])
+
+
+def _check_civic_relevance(state: dict, db: Session) -> dict:
+    """Run the scope gate before intake, classification, or grievance creation."""
+    try:
+        return civic_relevance_gate(state, db)
+    except Exception as exc:
+        logger.exception("Civic relevance verification failed.")
+        raise HTTPException(
+            status_code=503,
+            detail="We could not verify whether this is a public-service grievance. Please try again.",
+        ) from exc
+
+
+def _civic_relevance_block_message(state: dict) -> str:
+    reason = str(state.get("civic_relevance_reason") or "").strip()
+    status = state.get("civic_relevance_status")
+    if status == "out_of_scope":
+        message = (
+            "This appears to be a personal or private issue, not a public-service grievance. "
+            "GrievSathi accepts complaints about public services and civic infrastructure."
+        )
+    else:
+        message = (
+            "Please clarify which public service or public facility is affected and where. "
+            "GrievSathi can process the complaint once its civic relevance is clear."
+        )
+    return f"{message} {reason}".strip()
 
 
 def get_visible_grievances(db: Session, user: User):
@@ -121,6 +150,15 @@ def create_grievance(
         "audit_actions": [],
     }
 
+    # This check is mandatory even when the citizen manually chooses a category.
+    # Out-of-scope and unclear reports must not be stored or sent for admin review.
+    state = _check_civic_relevance(state, db)
+    if state.get("civic_relevance_status") != "in_scope":
+        raise HTTPException(
+            status_code=422,
+            detail=_civic_relevance_block_message(state),
+        )
+
     # A citizen may choose a category from the official master. Validate the
     # code server-side and still run policy checks before department routing.
     if grievance_data.category_code:
@@ -182,6 +220,9 @@ def create_grievance(
         category_code = None
 
     review_data = {
+        "civic_relevance_status": state.get("civic_relevance_status", ""),
+        "civic_relevance_reason": state.get("civic_relevance_reason", ""),
+        "civic_matched_domain": state.get("civic_matched_domain", ""),
         "confidence": state.get("confidence"),
         "ai_provider": state.get("ai_provider", ""),
         "ai_fallback_reason": state.get("ai_fallback_reason", ""),
@@ -333,6 +374,30 @@ def create_natural_intake_draft(
         "audit_actions": [],
     }
 
+    # Run the relevance gate before retrieval or extraction. Personal/private
+    # issues and unclear reports are not converted into grievance drafts.
+    state = _check_civic_relevance(state, db)
+    if state.get("civic_relevance_status") != "in_scope":
+        return {
+            "relevance_status": state.get("civic_relevance_status", "uncertain"),
+            "relevance_reason": state.get("civic_relevance_reason", ""),
+            "matched_domain": state.get("civic_matched_domain", "none"),
+            "is_civic_grievance": False,
+            "can_submit": False,
+            "title": "",
+            "description": complaint,
+            "original_complaint": complaint,
+            "location": "",
+            "category_code": None,
+            "category": None,
+            "urgency": "medium",
+            "confidence": 0.0,
+            "missing_details": [],
+            "provider": state.get("civic_relevance_provider"),
+            "category_match_status": "not_checked",
+            "requires_human_review": False,
+        }
+
     # Retrieve precedents before intake so the agent can consider them as
     # context, while the prompt explicitly forbids treating them as decisions.
     state = historical_retriever(state, db=db)
@@ -375,6 +440,11 @@ def create_natural_intake_draft(
             missing_details.append("Clear issue summary")
 
     return {
+        "relevance_status": state.get("civic_relevance_status", "in_scope"),
+        "relevance_reason": state.get("civic_relevance_reason", ""),
+        "matched_domain": state.get("civic_matched_domain", ""),
+        "is_civic_grievance": True,
+        "can_submit": True,
         "title": title[:200],
         "description": (extracted.get("description") or complaint).strip()[:10000],
         "original_complaint": complaint,

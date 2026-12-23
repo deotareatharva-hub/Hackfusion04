@@ -57,3 +57,10 @@ class GrievanceState(TypedDict, total=False):
 
     category_match_status: str
     category_match_details: dict
+
+    # Civic relevance gate
+    is_civic_grievance: bool
+    civic_relevance_status: str
+    civic_relevance_reason: str
+    civic_matched_domain: str
+    civic_relevance_provider: str

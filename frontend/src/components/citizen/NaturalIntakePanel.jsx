@@ -14,6 +14,7 @@ const EMPTY_DRAFT = {
     missing_details: [],
     confidence: 0,
     requires_human_review: false,
+    relevance_status: "in_scope",
 };
 
 function NaturalIntakePanel({ categories, onApply }) {
@@ -23,6 +24,7 @@ function NaturalIntakePanel({ categories, onApply }) {
     const [speechMessage, setSpeechMessage] = useState("");
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+    const [relevanceNotice, setRelevanceNotice] = useState(null);
     const [draft, setDraft] = useState(null);
     const recognitionRef = useRef(null);
 
@@ -54,6 +56,7 @@ function NaturalIntakePanel({ categories, onApply }) {
             if (transcript) {
                 setComplaint((current) => current.trim() ? current.trim() + " " + transcript : transcript);
                 setDraft(null);
+                setRelevanceNotice(null);
                 setError("");
             }
         };
@@ -80,8 +83,16 @@ function NaturalIntakePanel({ categories, onApply }) {
         setLoading(true);
         setError("");
         setDraft(null);
+        setRelevanceNotice(null);
         try {
             const response = await api.post("/api/grievances/intake/draft", { complaint: complaint.trim() });
+            if (response.data.relevance_status && response.data.relevance_status !== "in_scope") {
+                setRelevanceNotice({
+                    status: response.data.relevance_status,
+                    reason: response.data.relevance_reason || "",
+                });
+                return;
+            }
             setDraft({ ...EMPTY_DRAFT, ...response.data });
         } catch (err) {
             setError(err.response?.data?.detail || "We could not understand this complaint right now. Please try again or fill in the form manually.");
@@ -134,7 +145,7 @@ function NaturalIntakePanel({ categories, onApply }) {
                 <textarea
                     id="natural-complaint"
                     value={complaint}
-                    onChange={(event) => { setComplaint(event.target.value); setDraft(null); }}
+                    onChange={(event) => { setComplaint(event.target.value); setDraft(null); setRelevanceNotice(null); }}
                     rows={4}
                     maxLength={10000}
                     placeholder="उदाहरण: आमच्या भागात तीन दिवसांपासून पाणी येत नाही… / हमारे इलाके में तीन दिन से पानी नहीं आ रहा है… / There has been no water supply in our area for three days…"
@@ -149,6 +160,14 @@ function NaturalIntakePanel({ categories, onApply }) {
                 </div>
 
                 {error && <Notice tone="error">{error}</Notice>}
+                {relevanceNotice && (
+                    <Notice tone={relevanceNotice.status === "out_of_scope" ? "error" : "info"}>
+                        {relevanceNotice.status === "out_of_scope"
+                            ? "This does not appear to be a public-service grievance. GrievSathi is for civic services and public infrastructure. "
+                            : "We could not confirm that this concerns a public service. Please add details about the affected public service or facility. "}
+                        {relevanceNotice.reason}
+                    </Notice>
+                )}
 
                 {draft && (
                     <div className="space-y-4 rounded-xl border border-sage/30 bg-cream/50 p-4 sm:p-5">
