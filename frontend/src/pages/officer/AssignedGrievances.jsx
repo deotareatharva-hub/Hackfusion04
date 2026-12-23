@@ -1,24 +1,36 @@
+import { useMemo, useState } from "react";
 import PageHeader from "../../components/common/PageHeader";
 import GrievanceListPanel from "../../components/grievance/GrievanceListPanel";
 import QueueScopeNotice from "../../components/grievance/QueueScopeNotice";
 import useOfficerQueue from "../../hooks/useOfficerQueue";
+import IncidentOverview from "../../components/incident/IncidentOverview";
 
 function AssignedGrievances() {
     const { queue, categories, loading, error, reload, ...scope } = useOfficerQueue();
+    const [incidents, setIncidents] = useState([]);
+    const groupedGrievanceIds = useMemo(
+        () => new Set(incidents.flatMap((incident) => (incident.grievances || []).map((item) => item.id))),
+        [incidents]
+    );
+    const standaloneQueue = useMemo(
+        () => queue.filter((grievance) => !groupedGrievanceIds.has(grievance.id)),
+        [queue, groupedGrievanceIds]
+    );
 
     return (
         <>
-            <PageHeader title="Assigned Grievances" subtitle="Review, open and process the grievances in your queue." />
+            <PageHeader title="Assigned Work" subtitle="Review shared incidents once, while keeping each citizen grievance reference available for individual updates." />
+            <IncidentOverview scope="officer" linkBasePath="/officer/grievances" onIncidentsLoaded={setIncidents} />
             <QueueScopeNotice department={scope.department} scoped={scope.scoped} allDepartments={scope.allDepartments} setAllDepartments={scope.setAllDepartments} />
             <GrievanceListPanel
-                grievances={queue}
+                grievances={standaloneQueue}
                 categories={categories}
                 loading={loading}
                 error={error}
                 onRetry={reload}
                 basePath="/officer/grievances"
                 showPriority
-                emptyMessage="No grievances are routed to your queue yet."
+                emptyMessage="No standalone grievances are waiting in your queue. Shared incidents are shown above."
             />
         </>
     );
