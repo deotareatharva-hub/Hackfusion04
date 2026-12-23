@@ -100,7 +100,7 @@ def calculate_incident_impact(
         "geographic_spread": geography_score,
         "service_criticality": service_score,
         "sla_and_duration": sla_score,
-        "evidence_confidence": evidence_score,
+        "evidence_availability": evidence_score,
     }
     score = min(100, sum(components.values()))
 
