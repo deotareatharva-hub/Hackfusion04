@@ -40,10 +40,16 @@ function IncidentOverview({
     scope = "department",
     linkBasePath = "/department-admin/grievances",
     onIncidentsLoaded,
+    officers = [],
+    onAssignmentComplete,
 }) {
     const [incidents, setIncidents] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [selectedOfficer, setSelectedOfficer] = useState({});
+    const [assigningId, setAssigningId] = useState(null);
+    const [assignmentMessage, setAssignmentMessage] = useState("");
+    const [assignmentError, setAssignmentError] = useState("");
 
     const reload = useCallback(async () => {
         setLoading(true);
@@ -71,6 +77,35 @@ function IncidentOverview({
         value ? new Date(value).toLocaleString() : "—"
     );
 
+    const assignIncident = async (incident) => {
+        const officerId = Number(selectedOfficer[incident.id] || officers[0]?.user_id);
+        if (!officerId) {
+            setAssignmentError("Select an available officer first.");
+            return;
+        }
+
+        setAssigningId(incident.id);
+        setAssignmentError("");
+        setAssignmentMessage("");
+        try {
+            const response = await api.post(`/api/incidents/${incident.id}/assign`, {
+                officer_id: officerId,
+            });
+            const result = response.data;
+            setAssignmentMessage(
+                result.already_assigned
+                    ? `${incident.incident_code} is already assigned to ${result.officer_name}.`
+                    : `${incident.incident_code} assigned to ${result.officer_name} across ${result.assigned_grievance_count} individual report(s). ${result.activation_required ? "An officer activation email has been queued." : "The assignment email has been queued."}`
+            );
+            await reload();
+            onAssignmentComplete?.();
+        } catch (err) {
+            setAssignmentError(getErrorMessage(err));
+        } finally {
+            setAssigningId(null);
+        }
+    };
+
     return (
         <section className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
@@ -91,6 +126,8 @@ function IncidentOverview({
                     Incident overview could not be loaded: {error}
                 </Notice>
             )}
+            {assignmentMessage && <Notice tone="success">{assignmentMessage}</Notice>}
+            {assignmentError && <Notice tone="warn">{assignmentError}</Notice>}
 
             {loading && incidents.length === 0 ? (
                 <LoadingState message="Loading shared incidents…" />
@@ -241,6 +278,46 @@ function IncidentOverview({
                                         </span>
                                     ))}
                                 </div>
+                                {scope === "department" && incident.can_assign && (
+                                    <div className="mt-4 flex flex-col gap-3 border-t border-beige pt-4 sm:flex-row sm:items-end">
+                                        <div className="min-w-0 flex-1">
+                                            <label className="mb-2 block text-xs font-semibold text-slate-700">
+                                                Assign this shared incident to one officer
+                                            </label>
+                                            <select
+                                                value={selectedOfficer[incident.id] || ""}
+                                                onChange={(event) => setSelectedOfficer((current) => ({
+                                                    ...current,
+                                                    [incident.id]: event.target.value,
+                                                }))}
+                                                disabled={!officers.length || assigningId === incident.id}
+                                                className="w-full rounded-xl border border-beige bg-white px-3 py-3 text-sm outline-none focus:border-sage disabled:bg-slate-50"
+                                            >
+                                                <option value="">Select an available officer</option>
+                                                {officers.map((officer) => (
+                                                    <option key={officer.user_id} value={officer.user_id}>
+                                                        {officer.full_name} · {officer.account_status === "pending_activation"
+                                                            ? "Pending activation — email on assignment"
+                                                            : `${officer.active_task_count || 0} active report(s)`}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <Button
+                                            icon={Users}
+                                            onClick={() => assignIncident(incident)}
+                                            loading={assigningId === incident.id}
+                                            disabled={!officers.length || assigningId === incident.id}
+                                        >
+                                            {incident.assignment_status === "unassigned" ? "Assign incident" : "Reassign incident"}
+                                        </Button>
+                                    </div>
+                                )}
+                                {scope === "department" && incident.can_assign && !officers.length && (
+                                    <p className="mt-3 text-xs text-amber-700">
+                                        No eligible officers are currently available in this department.
+                                    </p>
+                                )}
                                 <p className="mt-3 text-[11px] leading-5 text-slate-400">
                                     Priority is recalculated from linked reports, distinct citizens, report growth, location spread, service criticality, SLA pressure and evidence. It is a staff triage aid.
                                 </p>
