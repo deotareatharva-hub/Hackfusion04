@@ -331,6 +331,22 @@ def build_department_workload_forecast(
             continue
         history_by_department[department_code].append(row)
 
+    latest_history_submission = max(
+        (
+            row.submission_date
+            for rows in history_by_department.values()
+            for row in rows
+            if row.submission_date
+        ),
+        default=None,
+    )
+    if latest_history_submission is not None:
+        history_age = max(0, (today - latest_history_submission).days)
+        if history_age > STALE_WORKLOAD_HISTORY_DAYS:
+            warnings.add(
+                f"The newest historical workload record is {history_age} days old; demand after that date is not represented in the baseline."
+            )
+
     active_by_department = defaultdict(list)
     for grievance in active_grievances:
         if (
@@ -489,7 +505,13 @@ def build_department_workload_forecast(
             "expected_incoming_7d": round(sum(available_incoming_7d), 1) if available_incoming_7d else None,
             "expected_incoming_30d": round(sum(available_incoming_30d), 1) if available_incoming_30d else None,
             "expected_completions_30d": round(sum(available_completions_30d), 1) if available_completions_30d else None,
-            "projected_active_cases_30d": round(sum(available_projected_active), 1) if available_projected_active else None,
+            "projected_active_cases_30d": (
+                round(sum(available_projected_active), 1)
+                if forecasts and len(available_projected_active) == len(forecasts)
+                else None
+            ),
+            "departments_with_forecast_baseline": len(available_incoming_30d),
+            "departments_with_completion_baseline": len(available_completions_30d),
             "departments_without_active_officers": sum(1 for item in forecasts if item["staffing_gap"]),
             "departments_without_forecast": sum(1 for item in forecasts if item["expected_incoming_30d"] is None),
         },
