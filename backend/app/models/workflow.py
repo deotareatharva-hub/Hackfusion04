@@ -14,6 +14,10 @@ class Resolution(Base):
             "status IN ('assigned', 'in_progress', 'awaiting_department', 'awaiting_citizen', 'resolved')",
             name="ck_resolutions_status",
         ),
+        CheckConstraint(
+            "citizen_rating IS NULL OR citizen_rating BETWEEN 1 AND 5",
+            name="ck_resolutions_citizen_rating",
+        ),
     )
 
     id = Column(Integer, primary_key=True)
@@ -26,6 +30,11 @@ class Resolution(Base):
     status = Column(String(30), nullable=False, default="assigned", server_default="assigned")
     resolution_message = Column(Text, nullable=True)
     citizen_feedback = Column(Text, nullable=True)
+    citizen_rating = Column(Integer, nullable=True)
+    citizen_rework_note = Column(Text, nullable=True)
+    citizen_rework_requested_at = Column(DateTime(timezone=True), nullable=True)
+    citizen_rework_requested_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    citizen_rework_count = Column(Integer, nullable=False, default=0, server_default="0")
     start_at = Column(DateTime(timezone=True), nullable=True)
     completed_at = Column(DateTime(timezone=True), nullable=True)
     completed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)

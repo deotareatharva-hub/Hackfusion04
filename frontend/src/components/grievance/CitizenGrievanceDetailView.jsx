@@ -73,11 +73,17 @@ function getStatusMessage(status, resolution, grievance) {
     if (key === "submitted") {
         return "Your grievance has been received. The responsible department will assign it to an officer.";
     }
+    if (key === "assigned" && resolution?.citizen_rework_requested_at) {
+        return "You asked for additional work on this grievance. The officer has been notified and the task has returned to the department queue.";
+    }
     if (key === "assigned") {
         const officer = resolution?.assigned_officer_name;
         return officer
             ? "Your grievance has been assigned to " + officer + ". The officer has not started work yet."
             : "Your grievance has been assigned to an officer. Work has not been marked as started yet.";
+    }
+    if (key === "in_progress" && resolution?.citizen_rework_requested_at) {
+        return "The officer has started the additional work you requested.";
     }
     if (key === "in_progress") {
         return "The assigned officer has started working on your grievance.";
@@ -110,6 +116,15 @@ function buildTimeline(status, grievance, resolution) {
             title: "Additional review",
             description: "The GrievSathi review team checks the complaint before department routing.",
             at: grievance.reviewed_at || null,
+        });
+    }
+
+    if (resolution?.citizen_rework_requested_at) {
+        steps.push({
+            key: "rework",
+            title: "Additional work requested",
+            description: resolution.citizen_rework_note || "You asked the officer to review and complete more work.",
+            at: resolution.citizen_rework_requested_at,
         });
     }
 

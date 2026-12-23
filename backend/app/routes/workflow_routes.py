@@ -42,7 +42,12 @@ class CompleteResolutionRequest(BaseModel):
 
 
 class ConfirmResolutionRequest(BaseModel):
+    rating: int | None = Field(default=None, ge=1, le=5)
     feedback: str | None = Field(default=None, max_length=2000)
+
+
+class RequestResolutionReworkRequest(BaseModel):
+    reason: str = Field(min_length=5, max_length=2000)
 
 
 def _department_id_for_admin(db: Session, user: User) -> int:
@@ -238,7 +243,7 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
         "assigned_officer_id": resolution.assigned_officer_id,
         "assigned_officer_name": assigned_officer_name,
         "assigned_by_user_id": resolution.assigned_by_user_id,
-        "assigned_at": resolution.created_at,
+        "assigned_at": resolution.citizen_rework_requested_at or resolution.created_at,
         "updated_at": resolution.updated_at,
         "status": resolution.status,
         "department_approved_at": resolution.department_approved_at,
@@ -246,6 +251,11 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
         "department_review_note": resolution.department_review_note,
         "resolution_message": resolution.resolution_message,
         "citizen_feedback": resolution.citizen_feedback,
+        "citizen_rating": resolution.citizen_rating,
+        "citizen_rework_note": resolution.citizen_rework_note,
+        "citizen_rework_requested_at": resolution.citizen_rework_requested_at,
+        "citizen_rework_requested_by_user_id": resolution.citizen_rework_requested_by_user_id,
+        "citizen_rework_count": resolution.citizen_rework_count or 0,
         "start_at": resolution.start_at,
         "completed_at": resolution.completed_at,
         "completed_by_user_id": resolution.completed_by_user_id,
@@ -757,6 +767,8 @@ def confirm_resolution(
     resolution.status = "resolved"
     resolution.citizen_confirmed_at = datetime.now(timezone.utc)
     resolution.citizen_confirmed_by_user_id = current_user.id
+    if data.rating is not None:
+        resolution.citizen_rating = data.rating
     if data.feedback and data.feedback.strip():
         resolution.citizen_feedback = data.feedback.strip()
     grievance.status = "resolved"
@@ -766,6 +778,88 @@ def confirm_resolution(
             f"The citizen confirmed that grievance #{grievance.id} is resolved.")
     _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
                               "Grievance resolved", f"The citizen confirmed resolution of grievance #{grievance.id}.")
+    email_event = queue_grievance_status_email_event(
+        db, grievance, previous_grievance_status, grievance.status
+    )
+    db.commit()
+    if email_event is not None and background_tasks is not None:
+        background_tasks.add_task(dispatch_automation_event, email_event.event_id)
+    db.refresh(resolution)
+    return _resolution_payload(db, resolution)
+
+
+
+
+@router.post("/grievances/{grievance_id}/request-rework")
+def request_resolution_rework(
+    grievance_id: int,
+    data: RequestResolutionReworkRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    background_tasks: BackgroundTasks = None,
+):
+    """Return a department-approved resolution to the officer when it is incomplete."""
+    if current_user.role != "citizen":
+        raise HTTPException(status_code=403, detail="Only a linked citizen can request additional work.")
+
+    grievance = _get_grievance(db, grievance_id)
+    is_original_citizen = grievance.citizen_id == current_user.id
+    is_supporter = db.query(GrievanceSupporter.id).filter(
+        GrievanceSupporter.grievance_id == grievance.id,
+        GrievanceSupporter.citizen_id == current_user.id,
+    ).first() is not None
+    if not is_original_citizen and not is_supporter:
+        raise HTTPException(status_code=404, detail="Grievance not found.")
+
+    resolution = _get_resolution(db, grievance_id)
+    if resolution.status != "awaiting_citizen":
+        raise HTTPException(
+            status_code=409,
+            detail="Additional work can only be requested after the department approves the completion evidence.",
+        )
+
+    reason = data.reason.strip()
+    if len(reason) < 5:
+        raise HTTPException(status_code=422, detail="Please explain what remains incomplete in at least 5 characters.")
+
+    previous_grievance_status = grievance.status
+    resolution.citizen_rework_note = reason
+    resolution.citizen_rework_requested_at = datetime.now(timezone.utc)
+    resolution.citizen_rework_requested_by_user_id = current_user.id
+    resolution.citizen_rework_count = (resolution.citizen_rework_count or 0) + 1
+
+    # Return the existing task to its assigned state and start a fresh work cycle.
+    resolution.status = "assigned"
+    resolution.resolution_message = None
+    resolution.start_at = None
+    resolution.completed_at = None
+    resolution.completed_by_user_id = None
+    resolution.department_approved_at = None
+    resolution.department_approved_by_user_id = None
+    resolution.department_review_note = None
+    resolution.citizen_confirmed_at = None
+    resolution.citizen_confirmed_by_user_id = None
+    # Previous proof belongs to the completed attempt, not the new rework cycle.
+    db.query(ResolutionPhoto).filter(
+        ResolutionPhoto.resolution_id == resolution.id
+    ).delete(synchronize_session=False)
+    grievance.status = "assigned"
+
+    _notify_grievance_citizens(
+        db, grievance, "resolution", "Additional work requested",
+        f"A citizen requested further work on grievance #{grievance.id}. The officer has been notified.",
+    )
+    _notify(
+        db, resolution.assigned_officer_id, grievance.id, "resolution",
+        "Further work requested by citizen",
+        f"The citizen reported that completion of grievance #{grievance.id} is not yet satisfactory. Review the feedback in the grievance.",
+    )
+    _notify_department_admins(
+        db, grievance.department_id, grievance.id, "resolution",
+        "Citizen requested further work",
+        f"A citizen requested additional work on grievance #{grievance.id}.",
+    )
+
     email_event = queue_grievance_status_email_event(
         db, grievance, previous_grievance_status, grievance.status
     )
