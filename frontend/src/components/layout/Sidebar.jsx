@@ -3,10 +3,12 @@ import { LogOut, X } from "lucide-react";
 import { NAVIGATION } from "../../config/navigation";
 import { ROLE_LABEL } from "../../config/constants";
 import { useAuth } from "../../context/AuthContext";
+import { useLocale } from "../../context/LocaleContext";
 
 function Sidebar({ sidebarOpen, setSidebarOpen }) {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
+    const { t } = useLocale();
     const items = NAVIGATION[user.role] || [];
 
     const handleLogout = () => {
@@ -30,7 +32,7 @@ function Sidebar({ sidebarOpen, setSidebarOpen }) {
                 <div className="flex h-20 items-center justify-between border-b border-beige px-6">
                     <div>
                         <h1 className="text-2xl font-bold text-sage">GrievSathi</h1>
-                        <p className="text-xs text-slate-500">Smart Grievance Platform</p>
+                        <p className="text-xs text-slate-500">{t("Smart Grievance Platform")}</p>
                     </div>
 
                     <button
@@ -44,7 +46,7 @@ function Sidebar({ sidebarOpen, setSidebarOpen }) {
 
                 <div className="flex-1 overflow-y-auto px-5 py-7">
                     <p className="mb-4 px-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                        {ROLE_LABEL[user.role]} Menu
+                        {t(ROLE_LABEL[user.role])} {t("Menu")}
                     </p>
 
                     <nav className="space-y-2">
@@ -64,7 +66,7 @@ function Sidebar({ sidebarOpen, setSidebarOpen }) {
                                     }
                                 >
                                     <Icon size={19} />
-                                    {item.name}
+                                    {t(item.name)}
                                 </NavLink>
                             );
                         })}
@@ -77,7 +79,7 @@ function Sidebar({ sidebarOpen, setSidebarOpen }) {
                         className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm text-slate-600 transition hover:bg-cream hover:text-sage"
                     >
                         <LogOut size={19} />
-                        Logout
+                        {t("Logout")}
                     </button>
                 </div>
             </aside>
