@@ -150,6 +150,7 @@ function DepartmentWorkloadForecast({ forecast }) {
                                             </span>
                                             <p className="mt-1 text-[11px] text-slate-400">
                                                 {item.historical_submission_sample_size} {t("records")}
+                                                {item.history_coverage_days ? ` · ${item.history_coverage_days}d span` : ""}
                                                 {item.history_age_days != null ? ` · ${item.history_age_days}d old` : ""}
                                             </p>
                                         </td>
