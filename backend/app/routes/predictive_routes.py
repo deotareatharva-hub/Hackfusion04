@@ -7,9 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models.role_profiles import DepartmentAdmin, SystemAdmin
+from app.models.role_profiles import DepartmentAdmin, Officer, SystemAdmin
 from app.models.user import User
-from app.services.predictive_intelligence import get_predictive_dashboard, run_predictive_analysis
+from app.services.predictive_intelligence import (
+    get_officer_performance_dashboard,
+    get_predictive_dashboard,
+    run_predictive_analysis,
+)
 
 router = APIRouter(tags=["Predictive intelligence"])
 
@@ -32,6 +36,23 @@ def system_predictive_dashboard(db: Session = Depends(get_db), current_user: Use
     if not profile:
         raise HTTPException(status_code=403, detail="System admin profile is missing.")
     return get_predictive_dashboard(db)
+
+
+@router.get("/api/predictive/officer")
+def officer_performance_dashboard(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "officer":
+        raise HTTPException(status_code=403, detail="Officer access is required.")
+    profile = db.query(Officer).filter(Officer.user_id == current_user.id).first()
+    if not profile:
+        raise HTTPException(status_code=403, detail="Officer profile is missing.")
+    return get_officer_performance_dashboard(
+        db,
+        department_id=profile.department_id,
+        officer_id=current_user.id,
+    )
 
 
 @router.post("/api/internal/predictive/run")

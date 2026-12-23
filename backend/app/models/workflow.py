@@ -27,6 +27,8 @@ class Resolution(Base):
     )
     assigned_officer_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     assigned_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    # Tracks the current officer's assignment cycle; reassignment/rework resets this timestamp.
+    assigned_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     status = Column(String(30), nullable=False, default="assigned", server_default="assigned")
     resolution_message = Column(Text, nullable=True)
     citizen_feedback = Column(Text, nullable=True)

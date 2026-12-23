@@ -243,7 +243,7 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
         "assigned_officer_id": resolution.assigned_officer_id,
         "assigned_officer_name": assigned_officer_name,
         "assigned_by_user_id": resolution.assigned_by_user_id,
-        "assigned_at": resolution.citizen_rework_requested_at or resolution.created_at,
+        "assigned_at": resolution.assigned_at or resolution.citizen_rework_requested_at or resolution.created_at,
         "updated_at": resolution.updated_at,
         "status": resolution.status,
         "department_approved_at": resolution.department_approved_at,
@@ -466,12 +466,14 @@ def assign_grievance(
             grievance_id=grievance.id,
             assigned_officer_id=officer.user_id,
             assigned_by_user_id=current_user.id,
+            assigned_at=now,
             status="assigned",
         )
         db.add(resolution)
     else:
         resolution.assigned_officer_id = officer.user_id
         resolution.assigned_by_user_id = current_user.id
+        resolution.assigned_at = now
         resolution.status = "assigned"
 
     grievance.assigned_officer_id = officer.user_id
@@ -824,7 +826,9 @@ def request_resolution_rework(
 
     previous_grievance_status = grievance.status
     resolution.citizen_rework_note = reason
-    resolution.citizen_rework_requested_at = datetime.now(timezone.utc)
+    rework_assigned_at = datetime.now(timezone.utc)
+    resolution.citizen_rework_requested_at = rework_assigned_at
+    resolution.assigned_at = rework_assigned_at
     resolution.citizen_rework_requested_by_user_id = current_user.id
     resolution.citizen_rework_count = (resolution.citizen_rework_count or 0) + 1
 

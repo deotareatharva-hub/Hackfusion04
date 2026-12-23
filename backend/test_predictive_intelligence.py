@@ -10,6 +10,8 @@ from app.services.predictive_intelligence import (
     score_grievance_risk,
     predict_priority_and_escalation,
     build_priority_escalation_dashboard,
+    score_officer_performance,
+    build_officer_performance_dashboard,
 )
 
 
@@ -261,6 +263,155 @@ class PredictiveIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["summary"]["immediate_escalations"], 1)
         self.assertEqual(result["summary"]["system_admin_reviews"], 1)
         self.assertEqual(result["cases"][0]["predicted_priority"], "critical")
+
+    def test_officer_performance_score_uses_sla_efficiency_and_minimum_sample(self):
+        officer = {
+            "user_id": 90,
+            "full_name": "Officer One",
+            "department_id": 2,
+            "designation": "Field Officer",
+        }
+        base = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        rows = []
+        for index in range(5):
+            submitted = base + timedelta(days=index * 2)
+            assigned = submitted + timedelta(days=1)
+            due = submitted + timedelta(days=5)
+            completed = assigned + timedelta(days=1)
+            resolution = SimpleNamespace(
+                assigned_officer_id=90,
+                completed_by_user_id=90,
+                status="resolved",
+                assigned_at=assigned,
+                created_at=assigned,
+                start_at=assigned + timedelta(hours=1),
+                completed_at=completed,
+                citizen_rework_count=0,
+                citizen_rating=None,
+            )
+            grievance = SimpleNamespace(
+                created_at=submitted,
+                sla_due_at=due,
+                is_sensitive=False,
+                identity_hiding=False,
+            )
+            rows.append((resolution, grievance))
+
+        result = score_officer_performance(officer, rows)
+
+        self.assertEqual(result["completed_cases"], 5)
+        self.assertEqual(result["sla_eligible_cases"], 5)
+        self.assertEqual(result["sla_adherence_pct"], 100.0)
+        self.assertEqual(result["avg_resolution_days"], 1.0)
+        self.assertEqual(result["avg_active_work_days"], 0.96)
+        self.assertEqual(result["resolution_efficiency_score"], 87.5)
+        self.assertEqual(result["resolution_quality_score"], 100.0)
+        self.assertEqual(result["overall_score"], 95.6)
+        self.assertEqual(result["score_status"], "scored")
+        self.assertEqual(result["citizen_rating_count"], 0)
+
+    def test_officer_score_excludes_late_assignment_and_protected_cases(self):
+        officer = {"user_id": 91, "full_name": "Officer Two", "department_id": 2}
+        base = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        rows = []
+        for index in range(5):
+            submitted = base + timedelta(days=index * 2)
+            due = submitted + timedelta(days=5)
+            assigned = submitted + (timedelta(days=4, hours=12) if index < 2 else timedelta(days=1))
+            completed = assigned + timedelta(hours=2)
+            resolution = SimpleNamespace(
+                assigned_officer_id=91, completed_by_user_id=91, status="resolved",
+                assigned_at=assigned, created_at=assigned, start_at=assigned,
+                completed_at=completed, citizen_rework_count=0, citizen_rating=None,
+            )
+            grievance = SimpleNamespace(
+                created_at=submitted, sla_due_at=due, is_sensitive=False, identity_hiding=False,
+            )
+            rows.append((resolution, grievance))
+        protected_resolution = SimpleNamespace(
+            assigned_officer_id=91, completed_by_user_id=91, status="resolved",
+            assigned_at=base, created_at=base, start_at=base,
+            completed_at=base + timedelta(hours=1), citizen_rework_count=0,
+        )
+        protected_grievance = SimpleNamespace(
+            created_at=base, sla_due_at=base + timedelta(days=5),
+            is_sensitive=True, identity_hiding=False,
+        )
+        rows.append((protected_resolution, protected_grievance))
+
+        result = score_officer_performance(officer, rows)
+
+        self.assertEqual(result["completed_cases"], 5)
+        self.assertEqual(result["sla_eligible_cases"], 3)
+        self.assertEqual(result["assignment_delay_excluded_cases"], 2)
+        self.assertEqual(result["sla_adherence_pct"], 100.0)
+        self.assertEqual(result["score_status"], "scored")
+
+    def test_officer_quality_score_decreases_after_citizen_rework(self):
+        officer = {"user_id": 92, "full_name": "Officer Three", "department_id": 2}
+        base = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        rows = []
+        for index in range(5):
+            submitted = base + timedelta(days=index)
+            assigned = submitted + timedelta(hours=2)
+            resolution = SimpleNamespace(
+                assigned_officer_id=92, completed_by_user_id=92, status="resolved",
+                assigned_at=assigned, created_at=assigned, start_at=assigned,
+                completed_at=assigned + timedelta(hours=12),
+                citizen_rework_count=2 if index == 0 else 0,
+                citizen_rating=2 if index == 0 else None,
+            )
+            grievance = SimpleNamespace(
+                created_at=submitted, sla_due_at=submitted + timedelta(days=5),
+                is_sensitive=False, identity_hiding=False,
+            )
+            rows.append((resolution, grievance))
+
+        result = score_officer_performance(officer, rows)
+
+        self.assertEqual(result["rework_cases"], 1)
+        self.assertEqual(result["total_rework_events"], 2)
+        self.assertEqual(result["rework_rate_pct"], 20.0)
+        self.assertEqual(result["resolution_quality_score"], 88.0)
+        self.assertEqual(result["citizen_rating_average"], 2.0)
+        self.assertEqual(result["citizen_rating_count"], 1)
+
+    def test_officer_score_is_withheld_until_minimum_sample_is_met(self):
+        officer = {"user_id": 93, "full_name": "Officer Four", "department_id": 2}
+        base = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        rows = []
+        for index in range(4):
+            assigned = base + timedelta(days=index)
+            resolution = SimpleNamespace(
+                assigned_officer_id=93, completed_by_user_id=93, status="resolved",
+                assigned_at=assigned, created_at=assigned, start_at=assigned,
+                completed_at=assigned + timedelta(hours=1), citizen_rework_count=0,
+            )
+            grievance = SimpleNamespace(
+                created_at=assigned - timedelta(hours=1),
+                sla_due_at=assigned + timedelta(days=4),
+                is_sensitive=False, identity_hiding=False,
+            )
+            rows.append((resolution, grievance))
+
+        result = score_officer_performance(officer, rows)
+
+        self.assertEqual(result["completed_cases"], 4)
+        self.assertIsNone(result["overall_score"])
+        self.assertEqual(result["score_status"], "insufficient_data")
+        self.assertIn("1 more completed case", result["status_reason"])
+
+    def test_officer_performance_dashboard_includes_officers_without_completed_cases(self):
+        officers = [
+            {"user_id": 94, "full_name": "Officer Five", "department_id": 2},
+            {"user_id": 95, "full_name": "Officer Six", "department_id": 2},
+        ]
+        result = build_officer_performance_dashboard(officers, [])
+
+        self.assertEqual(result["summary"]["officers_analyzed"], 2)
+        self.assertEqual(result["summary"]["officers_with_reliable_score"], 0)
+        self.assertEqual(len(result["officers"]), 2)
+        self.assertTrue(all(item["overall_score"] is None for item in result["officers"]))
 
     def test_recurring_detector_includes_resolved_cases_across_longer_window(self):
         today = date(2026, 12, 23)

@@ -16,7 +16,7 @@ from app.models.grievance_history import GrievanceHistory
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.sla_risk_alert import SlaRiskAlert
 from app.models.user import User
-from app.models.workflow import Notification
+from app.models.workflow import Notification, Resolution
 
 ACTIVE_STATUSES = ("submitted", "pending_review", "assigned", "in_progress", "awaiting_department", "awaiting_citizen")
 TERMINAL_HISTORY_STATUSES = {"resolved", "closed"}
@@ -746,6 +746,320 @@ def _load_workload_inputs(db, department_id=None):
     return departments, active_grievances, officers
 
 
+
+
+MIN_OFFICER_SCORE_COMPLETED_CASES = 5
+MIN_OFFICER_SCORE_SLA_CASES = 3
+OFFICER_SCORE_WEIGHTS = {
+    "sla_adherence": 0.40,
+    "resolution_efficiency": 0.35,
+    "resolution_quality": 0.25,
+}
+OFFICER_SCORE_COMPLETION_STATUSES = {"awaiting_department", "awaiting_citizen", "resolved"}
+
+
+def score_officer_performance(officer, resolution_rows):
+    """Calculate a fair, explainable score from completed officer-owned work.
+
+    SLA cases are excluded from the SLA denominator when less than 25% of the
+    original SLA window remained at assignment, so inherited department delays
+    are not attributed to the officer. Protected grievances never enter the
+    calculation. Citizen ratings are reported separately and are not weighted
+    into the score.
+    """
+    officer_id = officer["user_id"]
+    completed = []
+    sla_comparable = []
+    active_work_days = []
+    excluded_late_assignment_cases = 0
+    citizen_ratings = []
+
+    for resolution, grievance in resolution_rows:
+        if getattr(resolution, "assigned_officer_id", None) != officer_id:
+            continue
+        if not _privacy_eligible(grievance):
+            continue
+        if getattr(resolution, "completed_at", None) is None:
+            continue
+        status = str(getattr(resolution, "status", "") or "").strip().lower()
+        if status not in OFFICER_SCORE_COMPLETION_STATUSES:
+            continue
+        if getattr(resolution, "completed_by_user_id", None) != officer_id:
+            continue
+
+        assigned_at = _utc(
+            getattr(resolution, "assigned_at", None)
+            or getattr(resolution, "created_at", None)
+        )
+        completed_at = _utc(getattr(resolution, "completed_at", None))
+        if not assigned_at or not completed_at or completed_at < assigned_at:
+            continue
+
+        assignment_seconds = (completed_at - assigned_at).total_seconds()
+        if assignment_seconds < 0:
+            continue
+        completed.append({
+            "resolution": resolution,
+            "grievance": grievance,
+            "assigned_at": assigned_at,
+            "completed_at": completed_at,
+            "assignment_days": assignment_seconds / 86400,
+        })
+
+        started_at = _utc(getattr(resolution, "start_at", None))
+        if started_at and assigned_at <= started_at <= completed_at:
+            active_work_days.append((completed_at - started_at).total_seconds() / 86400)
+
+        due_at = _utc(getattr(grievance, "sla_due_at", None))
+        submitted_at = _utc(getattr(grievance, "created_at", None))
+        if due_at and submitted_at:
+            original_sla_seconds = (due_at - submitted_at).total_seconds()
+            remaining_at_assignment = (due_at - assigned_at).total_seconds()
+            if (
+                original_sla_seconds > 0
+                and remaining_at_assignment > 0
+                and remaining_at_assignment >= original_sla_seconds * 0.25
+            ):
+                sla_comparable.append({
+                    "on_time": completed_at <= due_at,
+                    "assignment_days": assignment_seconds / 86400,
+                    "remaining_sla_days": remaining_at_assignment / 86400,
+                })
+            else:
+                excluded_late_assignment_cases += 1
+
+        rating = getattr(resolution, "citizen_rating", None)
+        if rating is not None and 1 <= int(rating) <= 5:
+            citizen_ratings.append(int(rating))
+
+    completed_count = len(completed)
+    sla_sample = len(sla_comparable)
+    on_time_count = sum(1 for item in sla_comparable if item["on_time"])
+    sla_adherence = (
+        round(100 * on_time_count / sla_sample, 1)
+        if sla_sample else None
+    )
+    avg_resolution_days = (
+        round(sum(item["assignment_days"] for item in completed) / completed_count, 2)
+        if completed_count else None
+    )
+    median_resolution_days = (
+        round(float(median(item["assignment_days"] for item in completed)), 2)
+        if completed_count else None
+    )
+    avg_active_work_days = (
+        round(sum(active_work_days) / len(active_work_days), 2)
+        if active_work_days else None
+    )
+
+    sla_utilization_values = [
+        100 * item["assignment_days"] / item["remaining_sla_days"]
+        for item in sla_comparable
+        if item["remaining_sla_days"] > 0
+    ]
+    avg_sla_utilization = (
+        round(sum(sla_utilization_values) / len(sla_utilization_values), 1)
+        if sla_utilization_values else None
+    )
+    # At 50% of the remaining SLA allowance, efficiency is 75; at 100%, it is 50.
+    speed_score = (
+        round(max(0.0, min(100.0, 100.0 - avg_sla_utilization * 0.5)), 1)
+        if avg_sla_utilization is not None else None
+    )
+
+    rework_counts = [
+        max(0, int(getattr(item["resolution"], "citizen_rework_count", 0) or 0))
+        for item in completed
+    ]
+    rework_cases = sum(1 for count in rework_counts if count > 0)
+    rework_events = sum(rework_counts)
+    rework_rate = round(100 * rework_cases / completed_count, 1) if completed_count else None
+    additional_rework_events = max(0, rework_events - rework_cases)
+    quality_score = (
+        round(max(
+            0.0,
+            100.0
+            - 50.0 * (rework_cases / completed_count)
+            - 10.0 * (additional_rework_events / completed_count),
+        ), 1)
+        if completed_count else None
+    )
+
+    score_ready = (
+        completed_count >= MIN_OFFICER_SCORE_COMPLETED_CASES
+        and sla_sample >= MIN_OFFICER_SCORE_SLA_CASES
+        and sla_adherence is not None
+        and speed_score is not None
+        and quality_score is not None
+    )
+    overall_score = None
+    score_band = "insufficient_data"
+    support_actions = [
+        "Continue the standard workflow and collect more completed cases before tailoring performance guidance."
+    ]
+    if score_ready:
+        overall_score = round(
+            sla_adherence * OFFICER_SCORE_WEIGHTS["sla_adherence"]
+            + speed_score * OFFICER_SCORE_WEIGHTS["resolution_efficiency"]
+            + quality_score * OFFICER_SCORE_WEIGHTS["resolution_quality"],
+            1,
+        )
+        if overall_score >= 85:
+            score_band = "strong"
+        elif overall_score >= 70:
+            score_band = "on_track"
+        elif overall_score >= 55:
+            score_band = "coaching_recommended"
+        else:
+            score_band = "support_recommended"
+
+        support_actions = []
+        if sla_adherence < 85:
+            support_actions.append(
+                "Add a daily review of due dates and flag cases with less than 48 hours remaining."
+            )
+        if speed_score < 70:
+            support_actions.append(
+                "Break each resolution into dated milestones, record blockers early, and request help before the remaining SLA window becomes critical."
+            )
+        if quality_score < 90:
+            support_actions.append(
+                "Use a pre-submission checklist and verify the requested work and proof photos before submitting completion."
+            )
+        if not support_actions:
+            support_actions.append(
+                "Maintain the current resolution cadence and continue recording clear completion evidence."
+            )
+    else:
+        missing = []
+        if completed_count < MIN_OFFICER_SCORE_COMPLETED_CASES:
+            missing.append(
+                f"{MIN_OFFICER_SCORE_COMPLETED_CASES - completed_count} more completed case(s)"
+            )
+        if sla_sample < MIN_OFFICER_SCORE_SLA_CASES:
+            missing.append(
+                f"{MIN_OFFICER_SCORE_SLA_CASES - sla_sample} more SLA-comparable case(s)"
+            )
+        status_reason = "A score will be shown after " + " and ".join(missing) + "."
+    if score_ready:
+        status_reason = "Score is based on eligible completed work and current assignment-cycle timestamps."
+
+    return {
+        "user_id": officer_id,
+        "full_name": officer.get("full_name") or f"Officer #{officer_id}",
+        "designation": officer.get("designation"),
+        "department_id": officer.get("department_id"),
+        "availability_status": officer.get("availability_status"),
+        "account_status": officer.get("account_status"),
+        "overall_score": overall_score,
+        "score_band": score_band,
+        "score_status": "scored" if score_ready else "insufficient_data",
+        "status_reason": status_reason,
+        "completed_cases": completed_count,
+        "sla_eligible_cases": sla_sample,
+        "on_time_cases": on_time_count,
+        "sla_adherence_pct": sla_adherence,
+        "avg_resolution_days": avg_resolution_days,
+        "median_resolution_days": median_resolution_days,
+        "avg_active_work_days": avg_active_work_days,
+        "avg_sla_utilization_pct": avg_sla_utilization,
+        "resolution_efficiency_score": speed_score,
+        "resolution_quality_score": quality_score,
+        "rework_cases": rework_cases,
+        "total_rework_events": rework_events,
+        "rework_rate_pct": rework_rate,
+        "assignment_delay_excluded_cases": excluded_late_assignment_cases,
+        "citizen_rating_average": (
+            round(sum(citizen_ratings) / len(citizen_ratings), 2)
+            if citizen_ratings else None
+        ),
+        "citizen_rating_count": len(citizen_ratings),
+        "support_actions": support_actions,
+    }
+
+
+def build_officer_performance_dashboard(officers, resolution_rows):
+    """Build department-scoped or system-wide officer performance summaries."""
+    results = [
+        score_officer_performance(officer, resolution_rows)
+        for officer in officers
+    ]
+    results.sort(key=lambda item: (
+        item["overall_score"] is None,
+        -(item["overall_score"] or 0),
+        item["full_name"].casefold(),
+    ))
+    scored = [item for item in results if item["overall_score"] is not None]
+    total_completed = sum(item["completed_cases"] for item in results)
+    total_sla_cases = sum(item["sla_eligible_cases"] for item in results)
+    total_on_time = sum(item["on_time_cases"] for item in results)
+    return {
+        "minimum_completed_cases": MIN_OFFICER_SCORE_COMPLETED_CASES,
+        "minimum_sla_cases": MIN_OFFICER_SCORE_SLA_CASES,
+        "method": (
+            "SLA adherence (40%), assignment-to-completion efficiency normalized by SLA time remaining at assignment (35%), "
+            "and rework-based quality (25%). Citizen ratings are displayed separately and are not part of the composite score."
+        ),
+        "summary": {
+            "officers_analyzed": len(results),
+            "officers_with_reliable_score": len(scored),
+            "completed_cases": total_completed,
+            "sla_eligible_cases": total_sla_cases,
+            "sla_adherence_pct": round(100 * total_on_time / total_sla_cases, 1) if total_sla_cases else None,
+        },
+        "officers": results,
+        "warnings": [
+            "Scores are supportive operational indicators, not disciplinary or employment decisions.",
+            "Cases assigned after more than 75% of their original SLA window has elapsed are excluded from the officer's SLA denominator.",
+            "Sensitive and identity-protected grievances are excluded. Citizen ratings are shown separately because response samples may be sparse.",
+        ],
+    }
+
+
+def get_officer_performance_dashboard(db, department_id=None, officer_id=None):
+    """Load role-filtered officer profiles and privacy-eligible completed resolution records."""
+    officer_query = db.query(Officer, User).join(User, User.id == Officer.user_id).filter(
+        User.role == "officer"
+    )
+    records_query = db.query(Resolution, Grievance).join(
+        Grievance, Grievance.id == Resolution.grievance_id
+    ).join(
+        Officer, Officer.user_id == Resolution.assigned_officer_id
+    ).filter(
+        Resolution.completed_at.isnot(None),
+        Resolution.status.in_(tuple(OFFICER_SCORE_COMPLETION_STATUSES)),
+        Resolution.completed_by_user_id == Resolution.assigned_officer_id,
+        Grievance.is_sensitive.isnot(True),
+        Grievance.identity_hiding.isnot(True),
+    )
+    if department_id is not None:
+        officer_query = officer_query.filter(Officer.department_id == department_id)
+        records_query = records_query.filter(Officer.department_id == department_id)
+    if officer_id is not None:
+        officer_query = officer_query.filter(Officer.user_id == officer_id)
+        records_query = records_query.filter(Resolution.assigned_officer_id == officer_id)
+
+    profile_rows = officer_query.order_by(User.full_name.asc()).all()
+    officers = []
+    for profile, user in profile_rows:
+        officers.append({
+            "user_id": profile.user_id,
+            "full_name": user.full_name,
+            "designation": profile.designation,
+            "department_id": profile.department_id,
+            "availability_status": profile.availability_status,
+            "account_status": (
+                "active" if user.is_active
+                else "pending_activation" if profile.activation_pending
+                else "inactive"
+            ),
+        })
+    resolution_rows = records_query.order_by(Resolution.completed_at.desc()).all()
+    dashboard = build_officer_performance_dashboard(officers, resolution_rows)
+    dashboard["generated_at"] = datetime.now(timezone.utc).isoformat()
+    return dashboard
+
+
 def get_predictive_dashboard(db, department_id=None, now=None):
     now = _utc(now or datetime.now(timezone.utc))
     history = _load_history(db)
@@ -789,6 +1103,7 @@ def get_predictive_dashboard(db, department_id=None, now=None):
         },
         "risk_cases": risks[:20],
         "priority_escalation": build_priority_escalation_dashboard(risks),
+        "officer_performance": get_officer_performance_dashboard(db, department_id=department_id),
         "workload_forecast": workload_forecast,
         "bottlenecks": bottlenecks,
         "recurring_patterns": recurring,

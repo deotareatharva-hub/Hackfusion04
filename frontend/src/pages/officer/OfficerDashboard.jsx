@@ -9,6 +9,7 @@ import { EmptyState, ErrorState } from "../../components/common/States";
 import { PriorityBadge, StatusBadge } from "../../components/common/StatusBadge";
 import StatCard from "../../components/dashboard/StatCard";
 import OfficerAvailabilityCard from "../../components/dashboard/OfficerAvailabilityCard";
+import OfficerPerformancePanel from "../../components/dashboard/OfficerPerformancePanel";
 import useOfficerQueue from "../../hooks/useOfficerQueue";
 import { useAuth } from "../../context/AuthContext";
 import { getSlaInfo } from "../../utils/sla";
@@ -49,6 +50,7 @@ function OfficerDashboard() {
             </div>
 
             <OfficerAvailabilityCard />
+            <OfficerPerformancePanel personal />
             <Notice tone="info">{t("Your work is grouped by shared incident below. Individual reports that are not part of a confirmed incident remain in the standalone queue.")}</Notice>
             <IncidentOverview scope="officer" linkBasePath="/officer/grievances" onIncidentsLoaded={setIncidents} />
 
