@@ -118,6 +118,7 @@ def calculate_incident_impact(
         band, reason = "low", "Current combined impact score is in the low range."
 
     reasons = [reason]
+    reasons.append(f"Service criticality baseline: {priority}.")
     if citizens:
         reasons.append(f"{citizens} distinct affected citizen(s).")
     if recent:
@@ -126,6 +127,8 @@ def calculate_incident_impact(
         reasons.append(f"Reports span up to {round(spread)} metres from the incident centre.")
     elif locations > 1:
         reasons.append(f"Reports mention {locations} distinct locations.")
+    if evidence:
+        reasons.append(f"{evidence} linked report(s) include uploaded evidence.")
     if overdue:
         reasons.append(f"{overdue} linked report(s) have breached their SLA.")
     elif due_soon:
