@@ -154,8 +154,8 @@ def _lexical_similarity(
     # intake details do not dominate, while generic shared phrases are limited
     # by the distinct-token overlap check above.
     return round(
-        0.70 * fuzz.ratio(left_text, right_text)
-        + 0.30 * fuzz.token_set_ratio(left_text, right_text),
+        0.65 * fuzz.ratio(left_text, right_text)
+        + 0.35 * fuzz.token_set_ratio(left_text, right_text),
         4,
     )
 
