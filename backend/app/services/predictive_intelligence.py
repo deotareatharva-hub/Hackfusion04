@@ -317,6 +317,8 @@ def build_department_workload_forecast(
         item for item in departments
         if department_id is None or item.id == department_id
     ]
+    selected_codes = {item.department_code for item in selected_departments}
+    warnings = set()
 
     history_by_department = defaultdict(list)
     for row in history_rows:
@@ -325,7 +327,7 @@ def build_department_workload_forecast(
         department_code = getattr(row, "department_code", None)
         submitted = getattr(row, "submission_date", None)
         if (
-            not department_code or not submitted
+            not department_code or department_code not in selected_codes or not submitted
             or submitted < cutoff or submitted > today
         ):
             continue
@@ -364,7 +366,6 @@ def build_department_workload_forecast(
             officers_by_department[officer.department_id].append(officer)
 
     forecasts = []
-    warnings = set()
     for department in selected_departments:
         rows = history_by_department.get(department.department_code, [])
         active_cases = active_by_department.get(department.id, [])
