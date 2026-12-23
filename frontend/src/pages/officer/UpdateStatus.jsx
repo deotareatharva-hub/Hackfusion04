@@ -10,6 +10,7 @@ import { Textarea } from "../../components/common/FormFields";
 import { LoadingState } from "../../components/common/Loading";
 import { EmptyState, ErrorState } from "../../components/common/States";
 import { StatusBadge } from "../../components/common/StatusBadge";
+import AIResolutionAssistant from "../../components/dashboard/AIResolutionAssistant";
 import useGrievance from "../../hooks/useGrievance";
 import { getErrorMessage } from "../../utils/errors";
 import { formatGrievanceId, parseGrievanceId } from "../../utils/format";
@@ -171,6 +172,10 @@ function UpdateStatus() {
 
             {!resolution && (
                 <Notice tone="warn">No resolution task is assigned to your account for this grievance.</Notice>
+            )}
+
+            {resolution && ["assigned", "in_progress"].includes(resolution.status) && (
+                <AIResolutionAssistant grievanceId={id} />
             )}
 
             {resolution?.status === "assigned" && (
