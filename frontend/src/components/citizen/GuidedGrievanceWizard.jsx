@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-    ArrowLeft, ArrowRight, AudioLines, BadgeCheck, CalendarClock,
+    ArrowLeft, ArrowRight, AudioLines, BadgeCheck, CalendarClock, Camera,
     Check, ChevronDown, CircleHelp, FileImage, FilePlus2, ImagePlus,
     Landmark, MapPin, MapPinned, Mic, MicOff, Navigation, ShieldCheck,
     Sparkles, UsersRound,
