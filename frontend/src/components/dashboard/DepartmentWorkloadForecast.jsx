@@ -32,14 +32,20 @@ function DepartmentWorkloadForecast({ forecast }) {
         {
             label: "Expected new · 7 days",
             value: formatForecast(summary.expected_incoming_7d),
-            detail: "Historical demand baseline",
+            detail: `Historical baseline · ${summary.departments_with_forecast_baseline ?? 0}/${summary.departments_analyzed ?? rows.length} departments`,
             icon: TrendingUp,
         },
         {
             label: "Expected new · 30 days",
             value: formatForecast(summary.expected_incoming_30d),
-            detail: "Historical demand baseline",
+            detail: `Historical baseline · ${summary.departments_with_forecast_baseline ?? 0}/${summary.departments_analyzed ?? rows.length} departments`,
             icon: Clock3,
+        },
+        {
+            label: "Projected active · 30 days",
+            value: formatForecast(summary.projected_active_cases_30d),
+            detail: "Shown only when all departments have a usable baseline and active staff",
+            icon: TrendingUp,
         },
         {
             label: "Active officers",
@@ -59,7 +65,7 @@ function DepartmentWorkloadForecast({ forecast }) {
                 </p>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 {summaryCards.map((item) => (
                     <Card key={item.label}>
                         <div className="flex items-start gap-3">
