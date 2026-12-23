@@ -7,6 +7,7 @@ import Notice from "../../components/common/Notice";
 import PasswordInput from "../../components/common/PasswordInput";
 import { useAuth } from "../../context/AuthContext";
 import { ROLE_HOME } from "../../config/constants";
+import { useLocale } from "../../context/LocaleContext";
 
 const CONFIG = {
   citizen: { title: "Citizen Login", subtitle: "Sign in to submit and track your grievances.", description: "Use your verified Google account to continue." },
@@ -22,6 +23,7 @@ function RoleLogin() {
   const expectedRole = ROLE_VALUE[routeRole];
   const isCitizen = routeRole === "citizen";
   const { user, googleLogin, staffLogin } = useAuth();
+  const { t } = useLocale();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
@@ -71,31 +73,31 @@ function RoleLogin() {
       subtitle={config.subtitle}
     >
       <div className="space-y-5">
-        <Link to="/login" className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-sage"><ArrowLeft size={16} /> Change account type</Link>
+        <Link to="/login" className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-sage"><ArrowLeft size={16} /> {t("Change account type")}</Link>
         {error && <Notice tone="error">{error}</Notice>}
 
         {isCitizen ? (
           <div className="space-y-4">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800"><ShieldCheck size={18} className="text-sage" /> Secure citizen access</div>
-              <p className="mt-2 text-sm text-slate-600">{config.description}</p>
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800"><ShieldCheck size={18} className="text-sage" /> {t("Secure citizen access")}</div>
+              <p className="mt-2 text-sm text-slate-600">{t(config.description)}</p>
             </div>
             <div className="flex justify-center">
-              {loading ? <p className="text-sm text-slate-500">Signing you in...</p> : <GoogleLogin onSuccess={handleGoogleSuccess} onError={() => setError("Google sign-in failed. Please try again.")} useOneTap={false} />}
+              {loading ? <p className="text-sm text-slate-500">{t("Signing you in...")}</p> : <GoogleLogin onSuccess={handleGoogleSuccess} onError={() => setError("Google sign-in failed. Please try again.")} useOneTap={false} />}
             </div>
           </div>
         ) : (
           <form onSubmit={handleStaffLogin} className="space-y-4">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <p className="text-sm text-slate-600">{config.description}</p>
+              <p className="text-sm text-slate-600">{t(config.description)}</p>
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700">Official email address</label>
+              <label className="mb-1.5 block text-sm font-medium text-slate-700">{t("Official email address")}</label>
               <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@department.gov" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-sage" />
             </div>
-            <PasswordInput label="Password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Your account password" />
-            <button type="submit" disabled={loading} className="w-full rounded-xl bg-sage px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{loading ? "Signing in..." : "Continue"}</button>
-            <p className="text-xs leading-5 text-slate-500">Staff accounts are created by the System Admin. Use your invitation link to activate your account.</p>
+            <PasswordInput label={t("Password")} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder={t("Your account password")} />
+            <button type="submit" disabled={loading} className="w-full rounded-xl bg-sage px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{loading ? t("Signing in...") : t("Continue")}</button>
+            <p className="text-xs leading-5 text-slate-500">{t("Staff accounts are created by the System Admin. Use your invitation link to activate your account.")}</p>
           </form>
         )}
 
