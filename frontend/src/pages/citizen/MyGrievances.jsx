@@ -69,18 +69,19 @@ function SummaryCard({ icon: Icon, label, value, detail, tone = "sage" }) {
 }
 
 function ProgressPreview({ status }) {
+    const { t } = useLocale();
     const stage = getProgressStage(status);
     const rejected = stage === -1;
-    const labels = ["Received", "Assigned", "Work", "Review", "Resolved"];
+    const labels = ["Received", "Assigned", "Work", "Review", "Resolved"].map(t);
     return (
         <div className="mt-4">
             <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Progress overview</p>
                 <span className={"text-[11px] font-semibold " + (rejected ? "text-rose-600" : "text-sage")}>
-                    {rejected ? "Not accepted" : labels[Math.max(0, stage)]}
+                    {rejected ? t("Not accepted") : labels[Math.max(0, stage)]}
                 </span>
             </div>
-            <div className="grid grid-cols-5 gap-1.5" aria-label={rejected ? "Grievance not accepted" : ("Current stage: " + labels[Math.max(0, stage)])}>
+            <div className="grid grid-cols-5 gap-1.5" aria-label={rejected ? t("Grievance not accepted") : (t("Current stage: ") + labels[Math.max(0, stage)])}>
                 {labels.map((label, index) => (
                     <span
                         key={label}
@@ -94,14 +95,15 @@ function ProgressPreview({ status }) {
 }
 
 function GrievanceCard({ grievance }) {
+    const { t } = useLocale();
     const category = grievance.subcategory
         ? grievance.categoryName + " · " + grievance.subcategory
         : grievance.categoryName === "Uncategorized"
-            ? "Category under review"
+            ? t("Category under review")
             : grievance.categoryName;
     const department = grievance.departmentName && grievance.departmentName !== "Unassigned"
         ? grievance.departmentName
-        : "Department assignment pending";
+        : t("Department assignment pending");
 
     return (
         <article className="group overflow-hidden rounded-2xl border border-beige/80 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-sage/40 hover:shadow-xl hover:shadow-sage/5">
@@ -113,43 +115,43 @@ function GrievanceCard({ grievance }) {
                         </span>
                         <div className="min-w-0">
                             <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-sage">{formatGrievanceId(grievance.id)}</p>
-                            <h3 className="mt-1 line-clamp-2 text-base font-bold leading-6 text-slate-900 sm:text-lg">{grievance.title || "Untitled grievance"}</h3>
+                            <h3 className="mt-1 line-clamp-2 text-base font-bold leading-6 text-slate-900 sm:text-lg">{grievance.title || t("Untitled grievance")}</h3>
                         </div>
                     </div>
                     <StatusBadge status={grievance.status} />
                 </div>
 
                 <p className="mt-4 line-clamp-2 text-sm leading-6 text-slate-500">
-                    {grievance.description || "No additional description is available."}
+                    {grievance.description || t("No additional description is available.")}
                 </p>
 
                 <div className="mt-4 grid gap-3 rounded-xl bg-slate-50/80 p-3 sm:grid-cols-2">
                     <div className="flex min-w-0 items-start gap-2.5">
                         <ClipboardList size={16} className="mt-0.5 shrink-0 text-sage" />
                         <div className="min-w-0">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Service</p>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t("Service")}</p>
                             <p className="mt-0.5 truncate text-xs font-semibold text-slate-700" title={category}>{category}</p>
                         </div>
                     </div>
                     <div className="flex min-w-0 items-start gap-2.5">
                         <MapPin size={16} className="mt-0.5 shrink-0 text-sage" />
                         <div className="min-w-0">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Location</p>
-                            <p className="mt-0.5 truncate text-xs font-semibold text-slate-700" title={grievance.location || "Not provided"}>{grievance.location || "Not provided"}</p>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t("Location")}</p>
+                            <p className="mt-0.5 truncate text-xs font-semibold text-slate-700" title={grievance.location || t("Not provided")}>{grievance.location || t("Not provided")}</p>
                         </div>
                     </div>
                     <div className="flex min-w-0 items-start gap-2.5">
                         <Building2 size={16} className="mt-0.5 shrink-0 text-sage" />
                         <div className="min-w-0">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Responsible department</p>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t("Responsible department")}</p>
                             <p className="mt-0.5 truncate text-xs font-semibold text-slate-700" title={department}>{department}</p>
                         </div>
                     </div>
                     <div className="flex min-w-0 items-start gap-2.5">
                         <CalendarDays size={16} className="mt-0.5 shrink-0 text-sage" />
                         <div className="min-w-0">
-                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Submitted on</p>
-                            <p className="mt-0.5 text-xs font-semibold text-slate-700">{formatDate(grievance.created_at, "Date not available")}</p>
+                            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{t("Submitted on")}</p>
+                            <p className="mt-0.5 text-xs font-semibold text-slate-700">{formatDate(grievance.created_at, t("Date not available"))}</p>
                         </div>
                     </div>
                 </div>
@@ -161,7 +163,7 @@ function GrievanceCard({ grievance }) {
                         <PriorityBadge priority={grievance.priority} />
                         {grievance.is_sensitive && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-semibold text-violet-700">
-                                <ShieldCheck size={12} /> Sensitive
+                                <ShieldCheck size={12} /> {t("Sensitive")}
                             </span>
                         )}
                     </div>
@@ -170,7 +172,7 @@ function GrievanceCard({ grievance }) {
                         aria-label={"View details and progress for grievance " + grievance.id}
                         className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-sage transition hover:bg-sage-light/15 hover:gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage active:scale-95"
                     >
-                        View details & progress <ArrowUpRight size={15} />
+                        {t("View details & progress")} <ArrowUpRight size={15} />
                     </Link>
                 </div>
             </div>
@@ -179,6 +181,7 @@ function GrievanceCard({ grievance }) {
 }
 
 function MyGrievances() {
+    const { t } = useLocale();
     const { grievances, loading, error, reload } = useGrievanceData();
     // The backend list is already scoped to grievances submitted or supported by this citizen.
     const mine = grievances;
@@ -237,11 +240,11 @@ function MyGrievances() {
                 <div className="relative z-10 flex flex-wrap items-center justify-between gap-5">
                     <div className="max-w-2xl">
                         <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/90">
-                            <ClipboardList size={14} /> Citizen grievance centre
+                            <ClipboardList size={14} /> {t("Citizen grievance centre")}
                         </span>
-                        <h1 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-3xl">My submitted grievances</h1>
+                        <h1 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-3xl">{t("My submitted grievances")}</h1>
                         <p className="mt-2 max-w-xl text-sm leading-6 text-white/85">
-                            All the issues you have reported or supported, together in one place. Open any grievance to see its details and current progress.
+                            {t("All the issues you have reported or supported, together in one place. Open any grievance to see its details and current progress.")}
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -252,8 +255,8 @@ function MyGrievances() {
                             type="button"
                             onClick={reload}
                             disabled={loading}
-                            aria-label="Refresh grievances"
-                            title="Refresh grievances"
+                            aria-label={t("Refresh grievances")}
+                            title={t("Refresh grievances")}
                             className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/25 bg-white/10 text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white active:scale-95 disabled:opacity-60"
                         >
                             <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
@@ -262,22 +265,22 @@ function MyGrievances() {
                 </div>
             </section>
 
-            <section aria-label="Grievance summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <SummaryCard icon={FileText} label="Total grievances" value={counts.total} detail="Submitted or supported by you" tone="sage" />
-                <SummaryCard icon={Clock3} label="Waiting" value={counts.waiting} detail="Submitted, under review or assigned" tone="amber" />
-                <SummaryCard icon={Timer} label="In progress" value={counts.inProgress + counts.awaiting} detail="Work or approval is underway" tone="blue" />
-                <SummaryCard icon={CheckCircle2} label="Resolved" value={counts.resolved} detail="Completed grievances" tone="violet" />
+            <section aria-label={t("Grievance summary")} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <SummaryCard icon={FileText} label={t("Total grievances")} value={counts.total} detail={t("Submitted or supported by you")} tone="sage" />
+                <SummaryCard icon={Clock3} label={t("Waiting")} value={counts.waiting} detail={t("Submitted, under review or assigned")} tone="amber" />
+                <SummaryCard icon={Timer} label={t("In progress")} value={counts.inProgress + counts.awaiting} detail={t("Work or approval is underway")} tone="blue" />
+                <SummaryCard icon={CheckCircle2} label={t("Resolved")} value={counts.resolved} detail={t("Completed grievances")} tone="violet" />
             </section>
 
             <section className="overflow-hidden rounded-2xl border border-beige/80 bg-white shadow-sm">
                 <div className="border-b border-beige/70 p-4 sm:p-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                            <h2 className="text-base font-bold text-slate-900">Your grievance activity</h2>
-                            <p className="mt-1 text-xs text-slate-500">Search by grievance ID, issue, category or location.</p>
+                            <h2 className="text-base font-bold text-slate-900">{t("Your grievance activity")}</h2>
+                            <p className="mt-1 text-xs text-slate-500">{t("Search by grievance ID, issue, category or location.")}</p>
                         </div>
                         <span className="rounded-full bg-sage-light/15 px-3 py-1.5 text-xs font-semibold text-sage">
-                            {filtered.length} {filtered.length === 1 ? "result" : "results"}
+                            {filtered.length} {t(filtered.length === 1 ? "result" : "results")}
                         </span>
                     </div>
 
@@ -288,27 +291,27 @@ function MyGrievances() {
                                 type="search"
                                 value={search}
                                 onChange={(event) => { setSearch(event.target.value); setVisible(6); }}
-                                placeholder="Try #24, water supply, Khamgaon…"
-                                aria-label="Search by grievance ID, issue or location"
+                                placeholder={t("Try #24, water supply, Khamgaon…")}
+                                aria-label={t("Search by grievance ID, issue or location")}
                                 className="w-full rounded-xl border border-beige bg-white py-3 pl-11 pr-11 text-sm outline-none transition placeholder:text-slate-400 hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10"
                             />
                             {search && (
-                                <button type="button" onClick={() => { setSearch(""); setVisible(6); }} aria-label="Clear search" className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+                                <button type="button" onClick={() => { setSearch(""); setVisible(6); }} aria-label={t("Clear search")} className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
                                     <X size={15} />
                                 </button>
                             )}
                         </div>
                         <label className="relative flex items-center gap-2 rounded-xl border border-beige bg-white px-3 text-slate-500 transition hover:border-sage/50 focus-within:border-sage focus-within:ring-4 focus-within:ring-sage/10 lg:w-64">
                             <SlidersHorizontal size={16} className="shrink-0 text-sage" />
-                            <span className="sr-only">Filter by category</span>
+                            <span className="sr-only">{t("Filter by category")}</span>
                             <select value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setVisible(6); }} className="min-w-0 flex-1 appearance-none bg-transparent py-3 text-xs font-semibold text-slate-700 outline-none">
-                                <option value="">All service categories</option>
+                                <option value="">{t("All service categories")}</option>
                                 {categoryOptions.map((name) => <option key={name} value={name}>{name}</option>)}
                             </select>
                         </label>
                     </div>
 
-                    <div className="mt-4 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter grievances by status">
+                    <div className="mt-4 flex gap-2 overflow-x-auto pb-1" role="group" aria-label={t("Filter grievances by status")}>
                         {FILTERS.map((filter) => {
                             const active = activeFilter === filter.key;
                             const count = filter.key === "all"
@@ -330,7 +333,7 @@ function MyGrievances() {
                                     aria-pressed={active}
                                     className={"inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 active:scale-95 " + (active ? "border-sage bg-sage text-white shadow-sm" : "border-beige bg-white text-slate-600 hover:border-sage/50 hover:bg-sage-light/10 hover:text-sage")}
                                 >
-                                    {filter.label}
+                                    {t(filter.label)}
                                     <span className={"rounded-full px-1.5 py-0.5 text-[10px] tabular-nums " + (active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500")}>{count}</span>
                                 </button>
                             );
@@ -340,22 +343,22 @@ function MyGrievances() {
 
                 <div className="p-4 sm:p-5">
                     {loading ? (
-                        <LoadingState message="Loading your grievances…" />
+                        <LoadingState message={t("Loading your grievances…")} />
                     ) : error ? (
                         <ErrorState message={error} onRetry={reload} />
                     ) : mine.length === 0 ? (
                         <EmptyState
                             icon={FilePlus2}
-                            title="Your grievance list is empty"
-                            message="When you submit a public-service issue or support an existing grievance, it will appear here. You can start with a guided registration."
-                            action={<Button to="/citizen/submit" icon={FilePlus2}>Register your first grievance</Button>}
+                            title={t("Your grievance list is empty")}
+                            message={t("When you submit a public-service issue or support an existing grievance, it will appear here. You can start with a guided registration.")}
+                            action={<Button to="/citizen/submit" icon={FilePlus2}>{t("Register your first grievance")}</Button>}
                         />
                     ) : filtered.length === 0 ? (
                         <EmptyState
                             icon={Search}
-                            title="No matching grievances"
-                            message="Try a different ID, category or location, or clear the selected filters."
-                            action={hasFilters ? <Button variant="secondary" size="sm" onClick={clearFilters}>Clear all filters</Button> : null}
+                            title={t("No matching grievances")}
+                            message={t("Try a different ID, category or location, or clear the selected filters.")}
+                            action={hasFilters ? <Button variant="secondary" size="sm" onClick={clearFilters}>{t("Clear all filters")}</Button> : null}
                         />
                     ) : (
                         <>
@@ -366,7 +369,7 @@ function MyGrievances() {
                             </div>
                             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                                 <p className="text-xs text-slate-500">
-                                    Showing <span className="font-semibold text-slate-700">{Math.min(visible, filtered.length)}</span> of <span className="font-semibold text-slate-700">{filtered.length}</span> grievances
+                                    {t("Showing ")}<span className="font-semibold text-slate-700">{Math.min(visible, filtered.length)}</span>{t(" of ")}<span className="font-semibold text-slate-700">{filtered.length}</span>{t(" grievances")}
                                 </p>
                                 {filtered.length > visible && (
                                     <Button variant="secondary" size="sm" icon={ArrowRight} onClick={() => setVisible((current) => current + 6)}>
@@ -382,7 +385,7 @@ function MyGrievances() {
             <div className="flex items-start gap-3 rounded-2xl border border-sage/15 bg-sage-light/10 p-4">
                 <ShieldCheck size={18} className="mt-0.5 shrink-0 text-sage" />
                 <p className="text-xs leading-5 text-slate-600">
-                    Your list includes grievances connected to your account. Open a card to see its official status, department information and available progress details.
+                    {t("Your list includes grievances connected to your account. Open a card to see its official status, department information and available progress details.")}
                 </p>
             </div>
         </div>
