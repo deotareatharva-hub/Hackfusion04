@@ -142,7 +142,10 @@ class GrievanceSubmissionRouteTests(unittest.TestCase):
         self.assertEqual(result.department_id, 2)
         self.assertFalse(result.requires_human_review)
         notices = [item for item in db.added if isinstance(item, Notification)]
-        self.assertEqual([item.user_id for item in notices], [200, 201])
+        self.assertEqual([item.user_id for item in notices], [200, 201, 10])
+        self.assertEqual(notices[-1].type, "status")
+        self.assertIn("not provided", notices[-1].message.lower())
+        self.assertEqual(result.incident_clustering["status"], "skipped")
         self.assertTrue(db.committed)
         self.assertIn('incident_clustering', result.ai_review_data)
         self.assertEqual(result.ai_review_data['incident_clustering']['reason'], 'missing_or_invalid_coordinates')
@@ -164,8 +167,10 @@ class GrievanceSubmissionRouteTests(unittest.TestCase):
         self.assertIsNone(result.department_id)
         self.assertTrue(result.requires_human_review)
         notices = [item for item in db.added if isinstance(item, Notification)]
-        self.assertEqual([item.user_id for item in notices], [900])
+        self.assertEqual([item.user_id for item in notices], [900, 10])
         self.assertEqual(notices[0].type, "review")
+        self.assertEqual(notices[1].type, "status")
+        self.assertIn("waiting for system admin review", notices[1].message.lower())
 
     def test_low_confidence_ai_result_goes_to_system_admin(self):
         state = {
@@ -183,7 +188,8 @@ class GrievanceSubmissionRouteTests(unittest.TestCase):
         self.assertEqual(result.status, "pending_review")
         self.assertIsNone(result.department_id)
         notices = [item for item in db.added if isinstance(item, Notification)]
-        self.assertEqual([item.user_id for item in notices], [900])
+        self.assertEqual([item.user_id for item in notices], [900, 10])
+        self.assertEqual(notices[1].type, "status")
 
     def test_historical_retrieval_unavailable_does_not_block_normal_submission(self):
         state = {
