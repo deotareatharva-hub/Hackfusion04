@@ -117,12 +117,12 @@ function SubmitGrievance() {
         const clustering = submitted.incident_clustering || null;
         const hasIncidentGroup = clustering?.status === "created" || clustering?.status === "linked";
         const clusteringNotice = clustering?.status === "error"
-            ? "Your grievance was saved, but automatic incident matching could not complete. Your individual grievance reference remains active."
+            ? t("Your grievance was saved, but automatic incident matching could not complete. Your individual grievance reference remains active.")
             : clustering?.reason === "missing_or_invalid_coordinates"
-                ? "Your grievance was saved. Automatic grouping needs valid GPS coordinates, so this report remains independently trackable."
+                ? t("Your grievance was saved. Automatic grouping needs valid GPS coordinates, so this report remains independently trackable.")
                 : ["embedding_unavailable", "candidate_embedding_unavailable", "candidate_embedding_invalid"].includes(clustering?.reason)
-                    ? "Your grievance was saved. Semantic matching is temporarily unavailable, so this report remains independently trackable."
-                    : "Your grievance was saved and remains independently trackable. Automatic incident grouping was not applied.";
+                    ? t("Your grievance was saved. Semantic matching is temporarily unavailable, so this report remains independently trackable.")
+                    : t("Your grievance was saved and remains independently trackable. Automatic incident grouping was not applied.");
         return (
             <div className="mx-auto max-w-2xl py-6">
                 <div className="overflow-hidden rounded-[1.75rem] border border-sage/20 bg-white text-center shadow-xl shadow-sage/10">
@@ -158,8 +158,8 @@ function SubmitGrievance() {
                         {!needsReview && hasIncidentGroup && (
                             <Notice tone="success">
                                 {clustering.status === "linked"
-                                    ? "This report is also grouped under incident " + (clustering.incident_code || ("#" + clustering.incident_id)) + ". Your grievance #" + submitted.id + " keeps its own reference and status."
-                                    : "A new incident group " + (clustering.incident_code || ("#" + clustering.incident_id)) + " was created for grievance #" + submitted.id + ". You can track both independently."}
+                                    ? t("This report is also grouped under incident") + " " + (clustering.incident_code || ("#" + clustering.incident_id)) + ". " + t("Your grievance keeps its own reference and status.")
+                                    : t("A new incident group") + " " + (clustering.incident_code || ("#" + clustering.incident_id)) + " " + t("was created for grievance") + " #" + submitted.id + ". " + t("You can track both independently.")}
                             </Notice>
                         )}
                         {!needsReview && clustering && !hasIncidentGroup && (
