@@ -8,6 +8,8 @@ from app.services.predictive_intelligence import (
     build_department_workload_forecast,
     detect_recurring_patterns,
     score_grievance_risk,
+    predict_priority_and_escalation,
+    build_priority_escalation_dashboard,
 )
 
 
@@ -177,6 +179,88 @@ class PredictiveIntelligenceTests(unittest.TestCase):
             department_id=2,
         )
         self.assertEqual([row["department_id"] for row in result["departments"]], [2])
+
+    def test_priority_prediction_respects_category_baseline_without_mutating_case(self):
+        grievance = SimpleNamespace(
+            id=70, title="Water supply issue", status="in_progress", priority="low",
+            requires_human_review=False, assigned_officer_id=15, ai_review_data={},
+        )
+        category = SimpleNamespace(default_priority="HIGH")
+        risk = {
+            "risk_level": "medium", "risk_score": 55, "historical_sample_size": 3,
+            "historical_breach_rate": None, "risk_reasons": ["SLA pressure is increasing."],
+        }
+
+        result = predict_priority_and_escalation(grievance, risk, category)
+
+        self.assertEqual(result["current_priority"], "low")
+        self.assertEqual(result["predicted_priority"], "high")
+        self.assertTrue(result["priority_change_recommended"])
+        self.assertEqual(result["escalation_level"], "watch")
+        self.assertEqual(grievance.priority, "low")
+
+    def test_breached_case_recommends_critical_priority_and_immediate_escalation(self):
+        grievance = SimpleNamespace(
+            id=71, title="Road damage", status="in_progress", priority="high",
+            requires_human_review=False, assigned_officer_id=21, ai_review_data={},
+        )
+        risk = {
+            "risk_level": "breached", "risk_score": 100, "historical_sample_size": 12,
+            "historical_breach_rate": 0.6, "risk_reasons": ["SLA deadline passed."],
+        }
+
+        result = predict_priority_and_escalation(grievance, risk)
+
+        self.assertEqual(result["predicted_priority"], "critical")
+        self.assertEqual(result["escalation_level"], "immediate")
+        self.assertIn("assigned Officer", result["escalation_target"])
+        self.assertTrue(any("breached" in reason.lower() for reason in result["priority_reasons"]))
+
+    def test_public_safety_policy_flag_triggers_high_priority_and_same_day_review(self):
+        grievance = SimpleNamespace(
+            id=72, title="Possible public hazard", status="in_progress", priority="medium",
+            requires_human_review=False, assigned_officer_id=None,
+            ai_review_data={"policy_flags": ["PUBLIC_SAFETY_RISK"]},
+        )
+        risk = {"risk_level": "low", "risk_score": 20, "historical_sample_size": 0}
+
+        result = predict_priority_and_escalation(grievance, risk)
+
+        self.assertEqual(result["predicted_priority"], "high")
+        self.assertEqual(result["escalation_level"], "same_day")
+        self.assertEqual(result["escalation_target"], "Department Admin")
+
+    def test_pending_review_is_routed_to_system_admin_not_department_escalation(self):
+        grievance = SimpleNamespace(
+            id=73, title="Needs review", status="pending_review", priority="medium",
+            requires_human_review=True, assigned_officer_id=None, ai_review_data={},
+        )
+        risk = {"risk_level": "low", "risk_score": 10, "historical_sample_size": 0}
+
+        result = predict_priority_and_escalation(grievance, risk)
+
+        self.assertEqual(result["escalation_level"], "system_admin_review")
+        self.assertEqual(result["escalation_target"], "System Admin")
+        self.assertIn("Do not bypass review", result["escalation_action"])
+
+    def test_priority_escalation_dashboard_summarizes_recommendations(self):
+        cases = [
+            {"current_priority": "medium", "predicted_priority": "critical", "priority_change_recommended": True,
+             "escalation_level": "immediate", "risk_score": 100},
+            {"current_priority": "low", "predicted_priority": "high", "priority_change_recommended": True,
+             "escalation_level": "system_admin_review", "risk_score": 30},
+            {"current_priority": "medium", "predicted_priority": "medium", "priority_change_recommended": False,
+             "escalation_level": "watch", "risk_score": 55},
+        ]
+
+        result = build_priority_escalation_dashboard(cases)
+
+        self.assertEqual(result["summary"]["cases_analyzed"], 3)
+        self.assertEqual(result["summary"]["priority_increases_recommended"], 2)
+        self.assertEqual(result["summary"]["high_or_critical_recommended"], 2)
+        self.assertEqual(result["summary"]["immediate_escalations"], 1)
+        self.assertEqual(result["summary"]["system_admin_reviews"], 1)
+        self.assertEqual(result["cases"][0]["predicted_priority"], "critical")
 
     def test_recurring_detector_includes_resolved_cases_across_longer_window(self):
         today = date(2026, 12, 23)
