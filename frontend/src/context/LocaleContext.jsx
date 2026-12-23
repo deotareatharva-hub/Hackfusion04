@@ -349,7 +349,21 @@ const CATALOG = {
         "high": "उच्च",
         "critical": "अत्यंत गंभीर",
         "Grievance ID, e.g. 12": "शिकायत ID, जैसे 12",
-        "Search": "खोजें"
+        "Search": "खोजें",
+        "Citizen grievance centre": "नागरिक शिकायत केंद्र",
+        "All the issues you have reported or supported, together in one place. Open any grievance to see its details and current progress.": "आपके द्वारा दर्ज या समर्थित सभी समस्याएँ एक ही जगह। विवरण और वर्तमान प्रगति देखने के लिए शिकायत खोलें।",
+        "Register new grievance": "नई शिकायत दर्ज करें",
+        "Refresh grievances": "शिकायतें रीफ़्रेश करें",
+        "Grievance summary": "शिकायतों का सारांश",
+        "Your grievance was saved, but automatic incident matching could not complete. Your individual grievance reference remains active.": "आपकी शिकायत सुरक्षित है, लेकिन स्वचालित घटना मिलान पूरा नहीं हो सका। आपकी व्यक्तिगत शिकायत संदर्भ संख्या सक्रिय है।",
+        "Your grievance was saved. Automatic grouping needs valid GPS coordinates, so this report remains independently trackable.": "आपकी शिकायत सुरक्षित है। स्वचालित समूह बनाने के लिए सही GPS निर्देशांक चाहिए, इसलिए इस शिकायत को अलग से ट्रैक किया जा सकता है।",
+        "Your grievance was saved. Semantic matching is temporarily unavailable, so this report remains independently trackable.": "आपकी शिकायत सुरक्षित है। अर्थ-आधारित मिलान अस्थायी रूप से उपलब्ध नहीं है, इसलिए इस शिकायत को अलग से ट्रैक किया जा सकता है।",
+        "Your grievance was saved and remains independently trackable. Automatic incident grouping was not applied.": "आपकी शिकायत सुरक्षित है और अलग से ट्रैक की जा सकती है। स्वचालित घटना समूह लागू नहीं किया गया।",
+        "This report is also grouped under incident": "यह रिपोर्ट इस घटना समूह में भी शामिल है",
+        "Your grievance keeps its own reference and status.": "आपकी शिकायत का अपना अलग संदर्भ और स्थिति बनी रहेगी।",
+        "A new incident group": "एक नया घटना समूह",
+        "was created for grievance": "शिकायत के लिए बनाया गया",
+        "You can track both independently.": "आप दोनों को अलग-अलग ट्रैक कर सकते हैं।"
     },
     "mr": {
         "Language": "भाषा",
@@ -691,7 +705,21 @@ const CATALOG = {
         "high": "उच्च",
         "critical": "अत्यंत गंभीर",
         "Grievance ID, e.g. 12": "तक्रार ID, उदा. 12",
-        "Search": "शोधा"
+        "Search": "शोधा",
+        "Citizen grievance centre": "नागरिक तक्रार केंद्र",
+        "All the issues you have reported or supported, together in one place. Open any grievance to see its details and current progress.": "तुम्ही नोंदवलेल्या किंवा समर्थित केलेल्या सर्व समस्या एकाच ठिकाणी. तपशील आणि सध्याची प्रगती पाहण्यासाठी तक्रार उघडा.",
+        "Register new grievance": "नवीन तक्रार नोंदवा",
+        "Refresh grievances": "तक्रारी रिफ्रेश करा",
+        "Grievance summary": "तक्रारींचा सारांश",
+        "Your grievance was saved, but automatic incident matching could not complete. Your individual grievance reference remains active.": "तुमची तक्रार जतन केली आहे; मात्र स्वयंचलित घटना जुळवणी पूर्ण होऊ शकली नाही. तुमचा स्वतंत्र तक्रार क्रमांक सक्रिय आहे.",
+        "Your grievance was saved. Automatic grouping needs valid GPS coordinates, so this report remains independently trackable.": "तुमची तक्रार जतन केली आहे. स्वयंचलित गट तयार करण्यासाठी योग्य GPS निर्देशांक आवश्यक आहेत, त्यामुळे ही तक्रार स्वतंत्रपणे पाहता येईल.",
+        "Your grievance was saved. Semantic matching is temporarily unavailable, so this report remains independently trackable.": "तुमची तक्रार जतन केली आहे. अर्थाधारित जुळवणी तात्पुरती उपलब्ध नाही, त्यामुळे ही तक्रार स्वतंत्रपणे पाहता येईल.",
+        "Your grievance was saved and remains independently trackable. Automatic incident grouping was not applied.": "तुमची तक्रार जतन केली आहे आणि ती स्वतंत्रपणे पाहता येईल. स्वयंचलित घटना गट तयार केला नाही.",
+        "This report is also grouped under incident": "ही तक्रार या सामायिक घटनेतही गटबद्ध केली आहे",
+        "Your grievance keeps its own reference and status.": "तुमच्या तक्रारीचा स्वतंत्र क्रमांक आणि स्थिती कायम राहील.",
+        "A new incident group": "नवीन घटना गट",
+        "was created for grievance": "या तक्रारीसाठी तयार केला",
+        "You can track both independently.": "तुम्ही दोन्हींचा स्वतंत्रपणे मागोवा घेऊ शकता."
     }
 };
 export function translate(language, key) {
