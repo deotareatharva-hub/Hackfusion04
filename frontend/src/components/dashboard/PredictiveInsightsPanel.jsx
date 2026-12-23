@@ -15,9 +15,9 @@ const LEVEL_STYLES = {
 };
 
 function formatHours(value) {
-    if (value < 0) return \`\${Math.abs(value).toFixed(0)}h overdue\`;
-    if (value < 24) return \`\${value.toFixed(0)}h left\`;
-    return \`\${(value / 24).toFixed(1)}d left\`;
+    if (value < 0) return `${Math.abs(value).toFixed(0)}h overdue`;
+    if (value < 24) return `${value.toFixed(0)}h left`;
+    return `${(value / 24).toFixed(1)}d left`;
 }
 
 function PredictiveInsightsPanel({ scope = "department" }) {
@@ -85,11 +85,11 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                                                     <p className="mt-1 truncate text-sm font-semibold text-slate-800">{item.title}</p>
                                                     <p className="mt-1 text-xs text-slate-500">{item.department_name} · {item.status?.replaceAll("_", " ")}</p>
                                                 </div>
-                                                <span className={\`rounded-full border px-2.5 py-1 text-[11px] font-semibold \${LEVEL_STYLES[item.risk_level] || LEVEL_STYLES.medium}\`}>{item.risk_level} · {item.risk_score}/100</span>
+                                                <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${LEVEL_STYLES[item.risk_level] || LEVEL_STYLES.medium}`}>{item.risk_level} · {item.risk_score}/100</span>
                                             </div>
                                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                                                 <span>{formatHours(item.remaining_hours)}</span>
-                                                <span>{item.evidence_quality === "sufficient_history" ? \`\${item.historical_sample_size} history cases\` : "Limited historical sample"}</span>
+                                                <span>{item.evidence_quality === "sufficient_history" ? `${item.historical_sample_size} history cases` : "Limited historical sample"}</span>
                                             </div>
                                             <p className="mt-2 text-xs text-slate-600">{item.risk_reasons?.join(" ")}</p>
                                         </div>
@@ -103,13 +103,13 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                             ) : (
                                 <div className="space-y-3">
                                     {data.recurring_patterns.slice(0, 8).map((item, index) => (
-                                        <div key={\`\${item.category_code}-\${item.department_code}-\${item.locality}-\${item.taluka}-\${index}\`} className="rounded-xl border border-beige p-3">
+                                        <div key={`${item.category_code}-${item.department_code}-${item.locality}-${item.taluka}-${index}`} className="rounded-xl border border-beige p-3">
                                             <div className="flex items-start justify-between gap-2">
                                                 <div>
                                                     <p className="text-sm font-semibold text-slate-800">{item.category}</p>
                                                     <p className="mt-1 text-xs text-slate-500">{[item.locality, item.taluka].filter(Boolean).join(", ") || "Locality not recorded"}</p>
                                                 </div>
-                                                <span className={\`rounded-full border px-2 py-1 text-[11px] font-semibold \${LEVEL_STYLES[item.risk_level] || LEVEL_STYLES.medium}\`}>{item.risk_level}</span>
+                                                <span className={`rounded-full border px-2 py-1 text-[11px] font-semibold ${LEVEL_STYLES[item.risk_level] || LEVEL_STYLES.medium}`}>{item.risk_level}</span>
                                             </div>
                                             <p className="mt-2 text-xs text-slate-600">{item.reports_30_days} reports in 30 days · {item.reports_90_days} in 90 days</p>
                                         </div>
@@ -129,12 +129,12 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                                     </thead>
                                     <tbody>
                                         {data.bottlenecks.slice(0, 8).map((item) => (
-                                            <tr key={\`\${item.department_code}-\${item.category_code}\`} className="border-t border-beige">
+                                            <tr key={`${item.department_code}-${item.category_code}`} className="border-t border-beige">
                                                 <td className="py-3 pr-4"><p className="font-semibold text-slate-800">{item.department_name}</p><p className="text-xs text-slate-500">{item.category_code}</p></td>
                                                 <td className="py-3 pr-4 text-slate-600">{item.sample_size}</td>
                                                 <td className="py-3 pr-4 text-slate-600">{item.p75_resolution_days}</td>
                                                 <td className="py-3 pr-4 text-slate-600">{item.median_sla_days}</td>
-                                                <td className="py-3">{item.breach_rate === null ? "Limited sample" : \`\${(item.breach_rate * 100).toFixed(1)}%\`}</td>
+                                                <td className="py-3">{item.breach_rate === null ? "Limited sample" : `${(item.breach_rate * 100).toFixed(1)}%`}</td>
                                             </tr>
                                         ))}
                                     </tbody>
