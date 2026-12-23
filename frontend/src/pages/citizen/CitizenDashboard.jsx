@@ -17,11 +17,13 @@ import StatCard from "../../components/dashboard/StatCard";
 import DonutChart from "../../components/charts/DonutChart";
 import useGrievanceData from "../../hooks/useGrievanceData";
 import { useAuth } from "../../context/AuthContext";
+import { useLocale } from "../../context/LocaleContext";
 import { countByGroup, STATUS_GROUP_COLOR, STATUS_GROUP_LABEL } from "../../utils/status";
 import { formatDate, formatGrievanceId } from "../../utils/format";
 
 function CitizenDashboard() {
     const { user } = useAuth();
+    const { t } = useLocale();
     const { grievances, loading, error, reload } = useGrievanceData();
 
     // The backend citizen_id references users.id, which AuthContext exposes as user.id.
@@ -37,17 +39,16 @@ function CitizenDashboard() {
             {/* Welcome banner */}
             <section className="relative overflow-hidden rounded-2xl bg-sage p-7 text-white shadow-sm sm:p-10">
                 <div className="relative z-10 max-w-2xl">
-                    <p className="mb-3 text-sm font-medium text-white/80">CITIZEN DASHBOARD</p>
+                    <p className="mb-3 text-sm font-medium text-white/80">{t("CITIZEN DASHBOARD")}</p>
 
                     <h1 className="text-3xl font-bold leading-tight sm:text-4xl">
-                        Your Voice Matters.
+                        {t("Your Voice Matters.")}
                         <br />
-                        We&apos;re Here to Help.
+                        {t("We're here to help.")}
                     </h1>
 
                     <p className="mt-4 max-w-lg text-sm leading-6 text-white/80">
-                        Report public issues, track your complaints and stay informed throughout the
-                        resolution process.
+                        {t("Report public issues, track your complaints and stay informed throughout the resolution process.")}
                     </p>
 
                     <Link
@@ -68,29 +69,29 @@ function CitizenDashboard() {
                     <ErrorState message={error} onRetry={reload} />
                 </Card>
             ) : loading ? (
-                <LoadingState message="Loading your grievances…" />
+                <LoadingState message="{t("Loading your grievances…")}" />
             ) : (
                 <>
                     {/* Statistics */}
                     <section>
                         <div className="mb-5">
-                            <h2 className="text-xl font-bold">Overview</h2>
-                            <p className="mt-1 text-sm text-slate-500">A quick look at your grievance activity.</p>
+                            <h2 className="text-xl font-bold">{t("Overview")}</h2>
+                            <p className="mt-1 text-sm text-slate-500">{t("A quick look at your grievance activity.")}</p>
                         </div>
 
                         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            <StatCard title="Total Grievances" value={mine.length} detail="All submitted complaints" icon={FileText} />
-                            <StatCard title="Pending" value={counts.pending} detail="Awaiting action" icon={Clock} tone="amber" />
-                            <StatCard title="In Progress" value={counts.in_progress} detail="Being worked on" icon={LoaderCircle} tone="blue" />
-                            <StatCard title="Resolved" value={counts.resolved} detail="Successfully resolved" icon={CheckCircle2} />
+                            <StatCard title={t("Total Grievances")} value={mine.length} detail={t("All submitted complaints")} icon={FileText} />
+                            <StatCard title={t("Pending")} value={counts.pending} detail={t("Awaiting action")} icon={Clock} tone="amber" />
+                            <StatCard title={t("In Progress")} value={counts.in_progress} detail={t("Being worked on")} icon={LoaderCircle} tone="blue" />
+                            <StatCard title={t("Resolved")} value={counts.resolved} detail={t("Successfully resolved")} icon={CheckCircle2} />
                         </div>
                     </section>
 
                     <section className="grid gap-5 lg:grid-cols-5">
                         <Card
                             className="lg:col-span-3"
-                            title="Recent Grievances"
-                            subtitle="Your latest submissions"
+                            title={t("Recent Grievances")}
+                            subtitle={t("Your latest submissions")}
                             action={
                                 mine.length > 0 && (
                                     <Button to="/citizen/grievances" variant="ghost" size="sm">
@@ -102,8 +103,8 @@ function CitizenDashboard() {
                             {mine.length === 0 ? (
                                 <EmptyState
                                     icon={FileText}
-                                    title="No grievances yet"
-                                    message="Submit your first grievance and it will show up here."
+                                    title={t("No grievances yet")}
+                                    message={t("Submit your first grievance and it will show up here.")}
                                     action={<Button to="/citizen/submit">Submit a Grievance</Button>}
                                 />
                             ) : (
@@ -129,10 +130,10 @@ function CitizenDashboard() {
                             )}
                         </Card>
 
-                        <Card className="lg:col-span-2" title="Status Overview" subtitle="Where your grievances stand">
+                        <Card className="lg:col-span-2" title={t("Status Overview")} subtitle={t("Where your grievances stand")}>
                             {mine.length === 0 ? (
                                 <p className="py-6 text-center text-sm text-slate-500">
-                                    The chart appears once you have submitted a grievance.
+                                    {t("The chart appears once you have submitted a grievance.")}
                                 </p>
                             ) : (
                                 <DonutChart
@@ -149,7 +150,7 @@ function CitizenDashboard() {
                 </>
             )}
 
-            <Card title="Your Grievance Rights" subtitle="Transparency and accountability matter.">
+            <Card title={t("Your Grievance Rights")} subtitle={t("Transparency and accountability matter.")}>
                 <div className="grid gap-5 sm:grid-cols-3">
                     {[
                         { icon: ShieldCheck, title: "Secure Complaints", text: "Your complaint information is handled with care." },
@@ -159,8 +160,8 @@ function CitizenDashboard() {
                         <div key={title} className="flex gap-3">
                             <Icon className="shrink-0 text-sage" />
                             <div>
-                                <p className="text-sm font-semibold">{title}</p>
-                                <p className="mt-1 text-xs text-slate-500">{text}</p>
+                                <p className="text-sm font-semibold">{t(title)}</p>
+                                <p className="mt-1 text-xs text-slate-500">{t(text)}</p>
                             </div>
                         </div>
                     ))}
