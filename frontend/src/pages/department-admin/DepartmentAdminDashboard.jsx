@@ -11,10 +11,12 @@ import { getCategories } from "../../services/categoryService";
 import { getErrorMessage } from "../../utils/errors";
 import { formatGrievanceId } from "../../utils/format";
 import PredictiveInsightsPanel from "../../components/dashboard/PredictiveInsightsPanel";
+import IncidentOverview from "../../components/incident/IncidentOverview";
 
 
 function DepartmentAdminDashboard() {
     const [grievances, setGrievances] = useState([]);
+    const [incidents, setIncidents] = useState([]);
     const [officers, setOfficers] = useState([]);
     const [categories, setCategories] = useState([]);
     const [selectedOfficer, setSelectedOfficer] = useState({});
@@ -66,11 +68,16 @@ function DepartmentAdminDashboard() {
         () => Object.fromEntries(officers.map((officer) => [officer.user_id, officer])),
         [officers]
     );
-    const pending = grievances.filter((item) => item.status === "submitted");
-    const assigned = grievances.filter((item) => item.status === "assigned");
-    const active = grievances.filter((item) => item.status === "in_progress");
-    const awaitingDepartment = grievances.filter((item) => item.status === "awaiting_department");
-    const awaitingCitizen = grievances.filter((item) => item.status === "awaiting_citizen");
+    const groupedGrievanceIds = useMemo(
+        () => new Set(incidents.flatMap((incident) => (incident.grievances || []).map((item) => item.id))),
+        [incidents]
+    );
+    const queueGrievances = grievances.filter((item) => !groupedGrievanceIds.has(item.id));
+    const pending = queueGrievances.filter((item) => item.status === "submitted");
+    const assigned = queueGrievances.filter((item) => item.status === "assigned");
+    const active = queueGrievances.filter((item) => item.status === "in_progress");
+    const awaitingDepartment = queueGrievances.filter((item) => item.status === "awaiting_department");
+    const awaitingCitizen = queueGrievances.filter((item) => item.status === "awaiting_citizen");
     const availableOfficers = officers.filter((item) => item.eligible_for_assignment);
 
     const assign = async (grievance) => {
@@ -186,11 +193,13 @@ function DepartmentAdminDashboard() {
             {success && <Notice tone="success">{success}</Notice>}
 
             <PredictiveInsightsPanel scope="department" />
+            <IncidentOverview scope="department" linkBasePath="/department-admin/grievances" onIncidentsLoaded={setIncidents} />
 
             {loading ? <LoadingState message="Loading your department queue…" /> : (
                 <>
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-                        <Card><div className="flex items-center gap-3"><ClipboardList className="text-sage"/><div><p className="text-xs text-slate-500">New submissions</p><p className="text-2xl font-bold">{pending.length}</p></div></div></Card>
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+                        <Card><div className="flex items-center gap-3"><ClipboardList className="text-sage"/><div><p className="text-xs text-slate-500">Standalone submissions</p><p className="text-2xl font-bold">{pending.length}</p></div></div></Card>
+                        <Card><div className="flex items-center gap-3"><AlertCircle className="text-sage"/><div><p className="text-xs text-slate-500">Shared incidents</p><p className="text-2xl font-bold">{incidents.length}</p></div></div></Card>
                         <Card><div className="flex items-center gap-3"><UserCheck className="text-sage"/><div><p className="text-xs text-slate-500">Assigned</p><p className="text-2xl font-bold">{assigned.length}</p></div></div></Card>
                         <Card><div className="flex items-center gap-3"><Clock3 className="text-sage"/><div><p className="text-xs text-slate-500">Work in progress</p><p className="text-2xl font-bold">{active.length}</p></div></div></Card>
                         <Card><div className="flex items-center gap-3"><Users className="text-sage"/><div><p className="text-xs text-slate-500">Available officers</p><p className="text-2xl font-bold">{availableOfficers.length} / {officers.length}</p></div></div></Card>
@@ -229,7 +238,7 @@ function DepartmentAdminDashboard() {
                     <div className="space-y-4">
                         <div>
                             <h2 className="text-lg font-semibold text-slate-800">Incoming department queue</h2>
-                            <p className="text-sm text-slate-500">New grievances appear here as soon as citizens submit them.</p>
+                            <p className="text-sm text-slate-500">Individual reports that are not part of a confirmed shared incident appear here.</p>
                         </div>
                         {pending.length === 0 && assigned.length === 0 ? (
                             <EmptyState icon={AlertCircle} title="No grievances waiting for assignment" message="New grievances selected for your department will appear here." />
