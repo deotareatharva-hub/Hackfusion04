@@ -80,8 +80,8 @@ class PredictiveIntelligenceTests(unittest.TestCase):
         department = SimpleNamespace(id=2, department_code="D002", name="Water Supply Department")
         history = [
             history_row(
-                today - timedelta(days=20 + index),
-                today - timedelta(days=10 + index),
+                today - timedelta(days=20 + index * 18),
+                today - timedelta(days=10 + index * 18),
                 department_code="D002",
             )
             for index in range(16)
@@ -111,9 +111,10 @@ class PredictiveIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["summary"]["current_active_cases"], 6)
         self.assertEqual(result["summary"]["active_officers"], 2)
         self.assertEqual(item["active_cases_per_officer"], 3.0)
-        self.assertEqual(item["expected_incoming_7d"], 0.3)
-        self.assertEqual(item["expected_incoming_30d"], 1.3)
-        self.assertEqual(item["expected_completions_30d"], 1.3)
+        self.assertEqual(item["history_coverage_days"], 271)
+        self.assertEqual(item["expected_incoming_7d"], 0.4)
+        self.assertEqual(item["expected_incoming_30d"], 1.8)
+        self.assertEqual(item["expected_completions_30d"], 1.8)
         self.assertEqual(item["projected_active_cases_30d"], 6.0)
         self.assertEqual(item["data_quality"], "synthetic_demo")
         self.assertIn("synthetic/demo", " ".join(result["warnings"]))
