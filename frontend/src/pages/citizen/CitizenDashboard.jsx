@@ -69,7 +69,7 @@ function CitizenDashboard() {
                     <ErrorState message={error} onRetry={reload} />
                 </Card>
             ) : loading ? (
-                <LoadingState message="{t("Loading your grievances…")}" />
+                <LoadingState message={t("Loading your grievances…")} />
             ) : (
                 <>
                     {/* Statistics */}
