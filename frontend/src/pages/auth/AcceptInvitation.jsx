@@ -6,6 +6,7 @@ import Notice from "../../components/common/Notice";
 import PasswordInput from "../../components/common/PasswordInput";
 import { useAuth } from "../../context/AuthContext";
 import { ROLE_HOME } from "../../config/constants";
+import { useLocale } from "../../context/LocaleContext";
 
 function AcceptInvitation() {
     // Keep the one-time token in the URL fragment so it is not sent in HTTP requests.
@@ -26,6 +27,7 @@ function AcceptInvitation() {
     }, [invitationToken]);
 
     const { activateStaffAccount, logout } = useAuth();
+    const { t } = useLocale();
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -81,32 +83,32 @@ function AcceptInvitation() {
                 {error && <Notice tone="error">{error}</Notice>}
                 <form onSubmit={handleActivation} className="space-y-4">
                     <PasswordInput
-                        label="Create password"
+                        label={t("Create password")}
                         value={password}
                         onChange={(event) => setPassword(event.target.value)}
                         autoComplete="new-password"
-                        placeholder="At least 12 characters"
+                        placeholder={t("At least 12 characters")}
                     />
                     <PasswordInput
-                        label="Confirm password"
+                        label={t("Confirm password")}
                         value={confirmPassword}
                         onChange={(event) => setConfirmPassword(event.target.value)}
                         autoComplete="new-password"
-                        placeholder="Enter the same password again"
+                        placeholder={t("Enter the same password again")}
                     />
                     <p className="text-xs leading-5 text-slate-500">
-                        Use at least 12 characters. Do not reuse a password from another service.
+                        {t("Use at least 12 characters. Do not reuse a password from another service.")}
                     </p>
                     <button
                         type="submit"
                         disabled={loading || password.length < 12 || confirmPassword.length < 12}
                         className="w-full rounded-xl bg-sage px-4 py-3 text-sm font-semibold text-white disabled:opacity-60"
                     >
-                        {loading ? "Activating account..." : "Set password and continue"}
+                        {loading ? t("Activating account...") : t("Set password and continue")}
                     </button>
                 </form>
                 <Link to="/login" className="block text-center text-sm text-slate-500 hover:text-sage">
-                    Return to login
+                    {t("Return to login")}
                 </Link>
             </div>
         </AuthLayout>
