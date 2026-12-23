@@ -392,11 +392,11 @@ def create_grievance(
                     f"Grievance #{new_grievance.id} has been recorded and is waiting for System Admin review. "
                     "Incident grouping can be assessed after review."
                 )
-            elif reason == "missing_or_invalid_coordinates":
+            elif reason in {"missing_or_invalid_coordinates", "missing_or_insufficient_address"}:
                 citizen_message = (
                     f"Grievance #{new_grievance.id} has been recorded. Automatic incident grouping "
-                    "could not run because valid GPS coordinates were not provided. Your grievance "
-                    "remains individually trackable."
+                    "needs either valid GPS coordinates or a specific locality/address such as an "
+                    "area and nearby street or landmark. Your grievance remains individually trackable."
                 )
             elif reason in {"embedding_unavailable", "candidate_embedding_unavailable", "candidate_embedding_invalid"}:
                 citizen_message = (

@@ -10,8 +10,12 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
+import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
+
+from rapidfuzz import fuzz
 
 from app.ai.embeddings import EMBEDDING_MODEL, embed_text, embed_texts
 from app.models.grievance import Grievance
@@ -24,8 +28,18 @@ ACTIVE_INCIDENT_STATUSES = ("open", "investigating", "in_progress")
 TIME_WINDOW_HOURS = 72
 MAX_DISTANCE_METERS = 1_000.0
 MIN_SEMANTIC_SIMILARITY = 0.78
+MIN_ADDRESS_SIMILARITY = 90.0
 MAX_CANDIDATES = 50
 VECTOR_DIMENSIONS = 768
+
+# These words add little location specificity on their own. Locality names such
+# as "Nagar" are deliberately retained because they often identify the area.
+_ADDRESS_STOP_WORDS = {
+    "near", "opposite", "beside", "behind", "in", "at", "the", "area",
+    "locality", "main", "road", "rd", "street", "st", "lane", "india",
+    "maharashtra", "state", "district", "taluka", "tehsil", "city",
+    "municipal", "municipality", "corporation", "ward",
+}
 
 
 def _safe_coordinates(latitude: float | None, longitude: float | None) -> bool:
@@ -34,6 +48,35 @@ def _safe_coordinates(latitude: float | None, longitude: float | None) -> bool:
         and math.isfinite(latitude) and math.isfinite(longitude)
         and -90 <= latitude <= 90 and -180 <= longitude <= 180
     )
+
+
+def _normalize_address(value: str | None) -> str:
+    """Normalize a citizen-entered address without discarding locality names."""
+    if not value:
+        return ""
+    normalized = unicodedata.normalize("NFKC", str(value)).casefold()
+    normalized = re.sub(r"[^\w\s]", " ", normalized, flags=re.UNICODE)
+    tokens = []
+    seen = set()
+    for token in normalized.split():
+        if token in _ADDRESS_STOP_WORDS or token in seen:
+            continue
+        seen.add(token)
+        tokens.append(token)
+    return " ".join(tokens)
+
+
+def _address_similarity(left: str | None, right: str | None) -> float:
+    """Return a conservative address score; city-only matches are not enough."""
+    left_tokens = _normalize_address(left).split()
+    right_tokens = _normalize_address(right).split()
+    if len(left_tokens) < 2 or len(right_tokens) < 2:
+        return 0.0
+    # Require at least two shared, distinct address tokens so a common city name
+    # or a generic road label cannot merge unrelated locations.
+    if len(set(left_tokens) & set(right_tokens)) < 2:
+        return 0.0
+    return float(fuzz.token_set_ratio(" ".join(left_tokens), " ".join(right_tokens)))
 
 
 def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -82,9 +125,11 @@ def _skip(reason: str, *, retryable: bool = False) -> dict:
 def cluster_grievance(db: Session, grievance: Grievance) -> dict:
     """Create a root incident or link this individual grievance to one.
 
-    Requires the same official category, a valid GPS position, an active
-    incident within 1 km and 72 hours, and semantic cosine similarity >= 0.78.
-    Existing legacy incidents are lazily embedded before they are compared.
+    Requires the same official category, an active incident within 72 hours,
+    and semantic cosine similarity >= 0.78. When both records have valid GPS,
+    they must be within 1 km. If either record lacks GPS, a specific matching
+    written address is required instead. Existing legacy incidents are lazily
+    embedded before they are compared.
     The caller owns the transaction and should isolate this function with a
     savepoint so a clustering error never rolls back grievance submission.
     """
@@ -94,8 +139,10 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
     ):
         return _skip("protected_or_missing_category")
 
-    if not _safe_coordinates(grievance.latitude, grievance.longitude):
-        return _skip("missing_or_invalid_coordinates")
+    has_gps = _safe_coordinates(grievance.latitude, grievance.longitude)
+    normalized_address = _normalize_address(grievance.location)
+    if not has_gps and len(normalized_address.split()) < 2:
+        return _skip("missing_or_insufficient_address")
 
     text = _grievance_text(grievance.title, grievance.description)
     if len(text) < 10:
@@ -119,8 +166,6 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             Incident.category_code == grievance.category_code,
             Incident.status.in_(ACTIVE_INCIDENT_STATUSES),
             Incident.last_reported_at >= cutoff,
-            Incident.latitude.isnot(None),
-            Incident.longitude.isnot(None),
         )
         .order_by(Incident.last_reported_at.desc())
         .limit(200)
@@ -129,26 +174,44 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
 
     nearby = []
     for incident in candidates:
-        if not _safe_coordinates(incident.latitude, incident.longitude):
-            continue
-        distance = _haversine_meters(
-            grievance.latitude, grievance.longitude,
-            incident.latitude, incident.longitude,
-        )
-        if distance > MAX_DISTANCE_METERS:
-            continue
         last_reported = _aware_utc(incident.last_reported_at)
         delta_seconds = max(0, int((now - last_reported).total_seconds()))
         if delta_seconds > TIME_WINDOW_HOURS * 3600:
             continue
-        nearby.append((incident, distance, delta_seconds))
+
+        incident_has_gps = _safe_coordinates(incident.latitude, incident.longitude)
+        if has_gps and incident_has_gps:
+            # When both records contain GPS, coordinates remain authoritative.
+            # A far-away GPS match must never be overridden by similar address text.
+            distance = _haversine_meters(
+                grievance.latitude, grievance.longitude,
+                incident.latitude, incident.longitude,
+            )
+            if distance > MAX_DISTANCE_METERS:
+                continue
+            address_similarity = None
+            match_method = "semantic_geo_time"
+        else:
+            # Address matching is the fallback only when at least one side has
+            # no usable GPS coordinates. It needs a strong, specific locality match.
+            address_similarity = _address_similarity(
+                grievance.location, incident.location_label
+            )
+            if address_similarity < MIN_ADDRESS_SIMILARITY:
+                continue
+            distance = None
+            match_method = "semantic_address_time"
+
+        nearby.append((
+            incident, distance, address_similarity, delta_seconds, match_method
+        ))
 
     # Keep the most recently active nearby candidates to cap embedding API
     # usage and latency. A failed legacy backfill is visible, never a false
     # "no duplicate found" result.
     nearby = nearby[:MAX_CANDIDATES]
     missing_embeddings = [
-        incident for incident, _, _ in nearby
+        incident for incident, _, _, _, _ in nearby
         if _valid_vector(incident.embedding) is None
         or incident.embedding_model != EMBEDDING_MODEL
     ]
@@ -173,7 +236,7 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             return _skip("candidate_embedding_unavailable", retryable=True)
 
     best = None
-    for incident, distance, delta_seconds in nearby:
+    for incident, distance, address_similarity, delta_seconds, match_method in nearby:
         incident_vector = _valid_vector(incident.embedding)
         if incident_vector is None:
             # Do not compare vectors from an invalid or unknown representation.
@@ -182,15 +245,21 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
         if semantic_score < MIN_SEMANTIC_SIMILARITY:
             continue
 
-        geo_score = max(0.0, 1.0 - distance / MAX_DISTANCE_METERS)
+        location_score = (
+            max(0.0, 1.0 - distance / MAX_DISTANCE_METERS)
+            if distance is not None
+            else max(0.0, min(1.0, (address_similarity or 0.0) / 100.0))
+        )
         time_score = max(0.0, 1.0 - delta_seconds / (TIME_WINDOW_HOURS * 3600))
-        combined_score = 0.80 * semantic_score + 0.12 * geo_score + 0.08 * time_score
+        combined_score = 0.80 * semantic_score + 0.12 * location_score + 0.08 * time_score
         if best is None or combined_score > best["score"]:
             best = {
                 "incident": incident,
                 "semantic_score": semantic_score,
                 "distance": distance,
+                "address_similarity": address_similarity,
                 "delta_seconds": delta_seconds,
+                "match_method": match_method,
                 "score": combined_score,
             }
 
@@ -203,10 +272,12 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             incident_id=incident.id,
             grievance_id=grievance.id,
             semantic_score=round(best["semantic_score"], 6),
-            distance_meters=round(best["distance"], 2),
+            distance_meters=(
+                round(best["distance"], 2) if best["distance"] is not None else None
+            ),
             time_delta_seconds=best["delta_seconds"],
             match_score=round(best["score"], 6),
-            match_method="semantic_geo_time",
+            match_method=best["match_method"],
             link_status="confirmed",
         ))
         incident.last_reported_at = now
@@ -221,9 +292,13 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             metadata_json=json.dumps({
                 "grievance_id": grievance.id,
                 "semantic_score": round(best["semantic_score"], 6),
-                "distance_meters": round(best["distance"], 2),
+                "distance_meters": (
+                    round(best["distance"], 2) if best["distance"] is not None else None
+                ),
+                "address_similarity": best["address_similarity"],
                 "time_delta_seconds": best["delta_seconds"],
                 "match_score": round(best["score"], 6),
+                "match_method": best["match_method"],
             }),
         ))
         return {
@@ -231,10 +306,13 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             "incident_id": incident.id,
             "incident_code": incident.incident_code,
             "semantic_score": round(best["semantic_score"], 6),
-            "distance_meters": round(best["distance"], 2),
+            "distance_meters": (
+                round(best["distance"], 2) if best["distance"] is not None else None
+            ),
+            "address_similarity": best["address_similarity"],
             "time_delta_seconds": best["delta_seconds"],
             "match_score": round(best["score"], 6),
-            "match_method": "semantic_geo_time",
+            "match_method": best["match_method"],
         }
 
     incident = Incident(
@@ -244,8 +322,8 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
         category_code=grievance.category_code,
         department_id=grievance.department_id,
         status="open",
-        latitude=grievance.latitude,
-        longitude=grievance.longitude,
+        latitude=grievance.latitude if has_gps else None,
+        longitude=grievance.longitude if has_gps else None,
         location_label=grievance.location,
         embedding=grievance_vector,
         embedding_model=EMBEDDING_MODEL,

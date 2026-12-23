@@ -8,8 +8,10 @@ from app.services.incident_clustering import (
     MAX_DISTANCE_METERS,
     MIN_SEMANTIC_SIMILARITY,
     TIME_WINDOW_HOURS,
+    _address_similarity,
     _cosine_similarity,
     _haversine_meters,
+    _normalize_address,
     _safe_coordinates,
     cluster_grievance,
 )
@@ -85,14 +87,74 @@ class IncidentClusteringUnitTests(unittest.TestCase):
         self.assertEqual(result["status"], "skipped")
         db.query.assert_not_called()
 
-    def test_missing_gps_is_skipped_before_embedding(self):
+    def test_address_normalization_handles_case_punctuation_and_repeated_city(self):
+        left = _normalize_address("Shivaji Nagar, Nanded, Nanded, Nanded")
+        right = _normalize_address("  shivaji nagar nanded ")
+        self.assertEqual(left, right)
+        self.assertEqual(
+            _address_similarity("Shivaji Nagar, Nanded", "Shivaji Nagar, Nanded, Maharashtra"),
+            100.0,
+        )
+
+    def test_city_only_address_is_not_specific_enough_to_group(self):
         db = MagicMock()
-        grievance = make_grievance(latitude=None, longitude=None)
+        grievance = make_grievance(latitude=None, longitude=None, location="Nanded")
         with patch("app.services.incident_clustering.embed_text") as embed:
             result = cluster_grievance(db, grievance)
         embed.assert_not_called()
-        self.assertEqual(result["reason"], "missing_or_invalid_coordinates")
+        self.assertEqual(result["reason"], "missing_or_insufficient_address")
         db.query.assert_not_called()
+
+    def test_address_without_gps_creates_incident_with_null_coordinates(self):
+        db = db_with_candidates([])
+        grievance = make_grievance(
+            latitude=None,
+            longitude=None,
+            location="Shivaji Nagar, Nanded",
+        )
+
+        def assign_id():
+            for call in db.add.call_args_list:
+                value = call.args[0]
+                if isinstance(value, Incident):
+                    value.id = 702
+
+        db.flush.side_effect = assign_id
+        with patch("app.services.incident_clustering.embed_text", return_value=VECTOR):
+            result = cluster_grievance(db, grievance)
+
+        self.assertEqual(result["status"], "created")
+        added = [call.args[0] for call in db.add.call_args_list]
+        root = next(item for item in added if isinstance(item, Incident))
+        link = next(item for item in added if isinstance(item, IncidentGrievance))
+        self.assertIsNone(root.latitude)
+        self.assertIsNone(root.longitude)
+        self.assertEqual(root.location_label, "Shivaji Nagar, Nanded")
+        self.assertEqual(link.match_method, "new_incident")
+
+    def test_address_only_matching_links_a_semantic_recent_incident(self):
+        incident = make_incident(
+            latitude=None,
+            longitude=None,
+            location_label="Shivaji Nagar, Nanded, Maharashtra",
+        )
+        db = db_with_candidates([incident])
+        grievance = make_grievance(
+            latitude=None,
+            longitude=None,
+            location="Shivaji Nagar, Nanded",
+        )
+        with patch("app.services.incident_clustering.embed_text", return_value=VECTOR):
+            result = cluster_grievance(db, grievance)
+
+        self.assertEqual(result["status"], "linked")
+        self.assertEqual(result["match_method"], "semantic_address_time")
+        self.assertEqual(result["distance_meters"], None)
+        self.assertEqual(result["address_similarity"], 100.0)
+        added = [call.args[0] for call in db.add.call_args_list]
+        link = next(item for item in added if isinstance(item, IncidentGrievance))
+        self.assertEqual(link.match_method, "semantic_address_time")
+        self.assertIsNone(link.distance_meters)
 
     def test_embedding_provider_failure_is_reported_without_dropping_grievance(self):
         db = MagicMock()
