@@ -29,6 +29,7 @@ TIME_WINDOW_HOURS = 72
 MAX_DISTANCE_METERS = 1_000.0
 MIN_SEMANTIC_SIMILARITY = 0.78
 MIN_ADDRESS_SIMILARITY = 90.0
+MIN_ADDRESS_TOKENS = 3
 MAX_CANDIDATES = 50
 VECTOR_DIMENSIONS = 768
 
@@ -70,11 +71,11 @@ def _address_similarity(left: str | None, right: str | None) -> float:
     """Return a conservative address score; city-only matches are not enough."""
     left_tokens = _normalize_address(left).split()
     right_tokens = _normalize_address(right).split()
-    if len(left_tokens) < 2 or len(right_tokens) < 2:
+    if len(left_tokens) < MIN_ADDRESS_TOKENS or len(right_tokens) < MIN_ADDRESS_TOKENS:
         return 0.0
-    # Require at least two shared, distinct address tokens so a common city name
-    # or a generic road label cannot merge unrelated locations.
-    if len(set(left_tokens) & set(right_tokens)) < 2:
+    # Require at least three shared, distinct address tokens so a locality-only,
+    # common city name, or generic road label cannot merge unrelated locations.
+    if len(set(left_tokens) & set(right_tokens)) < MIN_ADDRESS_TOKENS:
         return 0.0
     return float(fuzz.token_set_ratio(" ".join(left_tokens), " ".join(right_tokens)))
 
@@ -141,7 +142,7 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
 
     has_gps = _safe_coordinates(grievance.latitude, grievance.longitude)
     normalized_address = _normalize_address(grievance.location)
-    if not has_gps and len(normalized_address.split()) < 2:
+    if not has_gps and len(normalized_address.split()) < MIN_ADDRESS_TOKENS:
         return _skip("missing_or_insufficient_address")
 
     text = _grievance_text(grievance.title, grievance.description)

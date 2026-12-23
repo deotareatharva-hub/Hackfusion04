@@ -96,14 +96,18 @@ class IncidentClusteringUnitTests(unittest.TestCase):
             100.0,
         )
 
-    def test_city_only_address_is_not_specific_enough_to_group(self):
-        db = MagicMock()
-        grievance = make_grievance(latitude=None, longitude=None, location="Nanded")
-        with patch("app.services.incident_clustering.embed_text") as embed:
-            result = cluster_grievance(db, grievance)
-        embed.assert_not_called()
-        self.assertEqual(result["reason"], "missing_or_insufficient_address")
-        db.query.assert_not_called()
+    def test_city_or_locality_only_address_is_not_specific_enough_to_group(self):
+        for address in ("Nanded", "Shivaji Nagar"):
+            with self.subTest(address=address):
+                db = MagicMock()
+                grievance = make_grievance(
+                    latitude=None, longitude=None, location=address
+                )
+                with patch("app.services.incident_clustering.embed_text") as embed:
+                    result = cluster_grievance(db, grievance)
+                embed.assert_not_called()
+                self.assertEqual(result["reason"], "missing_or_insufficient_address")
+                db.query.assert_not_called()
 
     def test_address_without_gps_creates_incident_with_null_coordinates(self):
         db = db_with_candidates([])
