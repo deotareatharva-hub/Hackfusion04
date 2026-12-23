@@ -386,18 +386,6 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
     if len(text) < 10:
         return _skip("missing_grievance_text")
 
-    # The unique grievance link makes a retry safe, but check it before doing
-    # embedding work or creating another root incident.
-    existing_link = db.query(IncidentGrievance).filter(
-        IncidentGrievance.grievance_id == grievance.id
-    ).first()
-    if existing_link:
-        return {
-            "status": "already_linked",
-            "incident_id": existing_link.incident_id,
-            "link_status": existing_link.link_status,
-        }
-
     # Serialize submissions for one department/category on PostgreSQL. Without
     # this transaction-scoped lock, two near-simultaneous reports could both
     # observe no candidate root and create duplicate incidents.
@@ -415,6 +403,18 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
         # Lightweight mock sessions and non-PostgreSQL test adapters have no
         # PostgreSQL transaction lock. Production PostgreSQL sessions do.
         pass
+
+    # Recheck after acquiring the category lock so concurrent retries cannot
+    # pass the first check and then attempt a duplicate unique grievance link.
+    existing_link = db.query(IncidentGrievance).filter(
+        IncidentGrievance.grievance_id == grievance.id
+    ).first()
+    if existing_link:
+        return {
+            "status": "already_linked",
+            "incident_id": existing_link.incident_id,
+            "link_status": existing_link.link_status,
+        }
 
     # Embeddings remain the preferred comparison. A provider outage must not
     # disable grouping entirely: tightly bounded lexical matching is used only
