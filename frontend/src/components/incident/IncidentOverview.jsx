@@ -204,13 +204,16 @@ function IncidentOverview({
                                 )}
 
                                 {incident.impact_reason && (
-                                    <p className="mt-3 text-xs leading-5 text-slate-600">{incident.impact_reason}</p>
+                                    <p className="mt-3 text-xs leading-5 text-slate-600">
+                                        {incident.impact_reason} {incident.priority_reasons?.slice(1).join(" ")}
+                                    </p>
                                 )}
 
                                 <details className="mt-4 border-t border-beige pt-3">
                                     <summary className="cursor-pointer text-sm font-semibold text-sage">
-                                        View {reportCount} citizen reference(s)
-                                        {isOfficerView && ownReportCount !== reportCount ? ` · ${ownReportCount} assigned to you` : ""}
+                                        {isOfficerView && ownReportCount !== reportCount
+                                            ? `View ${ownReportCount} of ${reportCount} references assigned to you`
+                                            : `View ${reportCount} citizen reference(s)`}
                                     </summary>
                                     <div className="mt-3 space-y-2">
                                         {(incident.grievances || []).map((grievance) => (
