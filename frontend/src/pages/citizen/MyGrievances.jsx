@@ -12,6 +12,7 @@ import { PriorityBadge, StatusBadge } from "../../components/common/StatusBadge"
 import useGrievanceData from "../../hooks/useGrievanceData";
 import { formatDate, formatGrievanceId } from "../../utils/format";
 import { getStatusMeta, normalizeStatus } from "../../utils/status";
+import { useLocale } from "../../context/LocaleContext";
 
 const FILTERS = [
     { key: "all", label: "All grievances" },
@@ -249,7 +250,7 @@ function MyGrievances() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <Button to="/citizen/submit" icon={FilePlus2} variant="secondary" className="border-white/25 shadow-sm hover:bg-cream">
-                            Register new grievance
+                            {t("Register new grievance")}
                         </Button>
                         <button
                             type="button"
@@ -373,7 +374,7 @@ function MyGrievances() {
                                 </p>
                                 {filtered.length > visible && (
                                     <Button variant="secondary" size="sm" icon={ArrowRight} onClick={() => setVisible((current) => current + 6)}>
-                                        Show more
+                                        {t("Show more")}
                                     </Button>
                                 )}
                             </div>
