@@ -15,6 +15,7 @@ from app.routes.admin_routes import router as admin_router
 from app.routes.department_routes import router as department_router
 from app.routes.workflow_routes import router as workflow_router
 from app.routes.workflow_routes import notifications_router
+from app.routes.predictive_routes import router as predictive_router
 
 
 app = FastAPI(
@@ -49,6 +50,7 @@ app.include_router(workflow_router)
 app.include_router(notifications_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(predictive_router)
 
 
 @app.on_event("startup")

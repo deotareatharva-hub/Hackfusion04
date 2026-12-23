@@ -10,6 +10,7 @@ import { PriorityBadge, StatusBadge } from "../../components/common/StatusBadge"
 import { getCategories } from "../../services/categoryService";
 import { getErrorMessage } from "../../utils/errors";
 import { formatGrievanceId } from "../../utils/format";
+import PredictiveInsightsPanel from "../../components/dashboard/PredictiveInsightsPanel";
 
 
 function DepartmentAdminDashboard() {
@@ -183,6 +184,8 @@ function DepartmentAdminDashboard() {
 
             {error && <ErrorState message={error} onRetry={reload} />}
             {success && <Notice tone="success">{success}</Notice>}
+
+            <PredictiveInsightsPanel scope="department" />
 
             {loading ? <LoadingState message="Loading your department queue…" /> : (
                 <>

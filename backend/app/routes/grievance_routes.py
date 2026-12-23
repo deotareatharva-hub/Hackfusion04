@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -201,6 +202,8 @@ def create_grievance(
         "errors": state.get("errors", []),
         "audit_actions": state.get("audit_actions", []),
     }
+    submitted_at = datetime.now(timezone.utc)
+    sla_days_snapshot = int(category.sla_days) if category else None
     new_grievance = Grievance(
         citizen_id=current_user.id,
         title=grievance_data.title.strip(),
@@ -210,6 +213,9 @@ def create_grievance(
         latitude=grievance_data.latitude,
         longitude=grievance_data.longitude,
         priority=grievance_data.urgency or (category.default_priority if category else "medium"),
+        created_at=submitted_at,
+        sla_days_snapshot=sla_days_snapshot,
+        sla_due_at=(submitted_at + timedelta(days=sla_days_snapshot)) if sla_days_snapshot else None,
         department_id=category.responsible_department_id if category and not requires_review else None,
         is_sensitive=bool(state.get("is_sensitive", False)),
         requires_human_review=requires_review,

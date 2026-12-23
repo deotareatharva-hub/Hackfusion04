@@ -467,6 +467,10 @@ def review_grievance(
 
             grievance.category_code = category.category_code
             grievance.department_id = category.responsible_department_id
+            # Use the approved category SLA from the original submission timestamp.
+            sla_start = grievance.created_at or datetime.now(timezone.utc)
+            grievance.sla_days_snapshot = int(category.sla_days)
+            grievance.sla_due_at = sla_start + timedelta(days=int(category.sla_days))
             grievance.priority = payload.priority or category.default_priority
             if grievance.priority not in {"low", "medium", "high", "urgent"}:
                 raise HTTPException(status_code=422, detail="Priority must be low, medium, high, or urgent.")

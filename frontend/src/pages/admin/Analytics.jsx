@@ -12,6 +12,7 @@ import useGrievanceData from "../../hooks/useGrievanceData";
 import { groupCount, grievancesToCsv } from "../../utils/grievance";
 import { computeSlaSummary } from "../../utils/sla";
 import { STATUS_GROUP_COLOR, STATUS_GROUP_LABEL, countByGroup, normalizePriority } from "../../utils/status";
+import PredictiveInsightsPanel from "../../components/dashboard/PredictiveInsightsPanel";
 
 function Analytics() {
     const { grievances, loading, error, reload } = useGrievanceData();
@@ -46,6 +47,10 @@ function Analytics() {
                 subtitle="Computed live from the grievances returned by the backend."
                 actions={<Button icon={Download} variant="secondary" onClick={exportCsv} disabled={!grievances.length}>Export CSV</Button>}
             />
+
+            <div className="mb-6">
+                <PredictiveInsightsPanel scope="admin" />
+            </div>
 
             {grievances.length === 0 ? (
                 <Notice tone="info">No grievances have been submitted yet, so there is nothing to chart.</Notice>

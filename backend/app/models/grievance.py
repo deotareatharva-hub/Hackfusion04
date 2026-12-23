@@ -20,6 +20,9 @@ class Grievance(Base):
     # Active-case vector is separate from historical grievance embeddings.
     incident_embedding = Column(Vector(768), nullable=True)
     incident_embedding_model = Column(String(100), nullable=True)
+    # Snapshot the official category SLA at submission; later category edits do not move this deadline.
+    sla_days_snapshot = Column(Integer, nullable=True)
+    sla_due_at = Column(DateTime(timezone=True), nullable=True, index=True)
     status = Column(String(30), default="submitted")
     priority = Column(String(20), default="medium")
     is_sensitive = Column(Boolean, default=False)
