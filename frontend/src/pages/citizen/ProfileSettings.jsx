@@ -9,6 +9,7 @@ import Notice from "../../components/common/Notice";
 import { Input } from "../../components/common/FormFields";
 import { useAuth } from "../../context/AuthContext";
 import { getErrorMessage } from "../../utils/errors";
+import { useLocale } from "../../context/LocaleContext";
 
 const LANGUAGES = [
     { value: "en", name: "English", native: "English", helper: "Guided questions will use English." },
@@ -18,6 +19,7 @@ const LANGUAGES = [
 
 function ProfileSettings() {
     const { user, updateAccount } = useAuth();
+    const { setLanguage } = useLocale();
     const [fullName, setFullName] = useState(user?.fullName || "");
     const [phone, setPhone] = useState(user?.phone || "");
     const [preferredLanguage, setPreferredLanguage] = useState(user?.preferredLanguage || "en");
@@ -52,6 +54,7 @@ function ProfileSettings() {
                 voice_guidance_enabled: voiceGuidanceEnabled,
             });
             updateAccount(response.data);
+            setLanguage(preferredLanguage);
             setSuccess(true);
         } catch (saveError) {
             setError(getErrorMessage(saveError));
