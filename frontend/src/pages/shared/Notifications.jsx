@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, CheckCheck, ClipboardCheck, RefreshCw, Timer, UserCheck } from "lucide-react";
+import { Bell, CheckCheck, ClipboardCheck, RefreshCw, ShieldCheck, Timer, UserCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import PageHeader from "../../components/common/PageHeader";
 import Card from "../../components/common/Card";
@@ -9,11 +9,13 @@ import { EmptyState } from "../../components/common/States";
 import { useNotifications } from "../../context/NotificationContext";
 import { useAuth } from "../../context/AuthContext";
 import { timeAgo } from "../../utils/format";
+import CitizenNotificationsCentre from "../../components/citizen/CitizenNotificationsCentre";
 
 const TYPES = {
     status: { label: "Status updates", icon: RefreshCw },
     assignment: { label: "Assignments", icon: UserCheck },
     resolution: { label: "Resolutions", icon: ClipboardCheck },
+    review: { label: "Review updates", icon: ShieldCheck },
     sla: { label: "SLA alerts", icon: Timer },
 };
 
@@ -25,6 +27,8 @@ function Notifications() {
         user.role === "officer" ? "/officer/grievances" :
         user.role === "department_admin" ? "/department-admin" : "/admin/grievances";
     const shown = filter === "all" ? notifications : notifications.filter((item) => item.type === filter);
+
+    if (user.role === "citizen") return <CitizenNotificationsCentre />;
 
     return (
         <>
