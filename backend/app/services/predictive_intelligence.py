@@ -777,7 +777,11 @@ def score_officer_performance(officer, resolution_rows):
     for resolution, grievance in resolution_rows:
         if getattr(resolution, "assigned_officer_id", None) != officer_id:
             continue
-        if not _privacy_eligible(grievance):
+        if (
+            getattr(grievance, "is_sensitive", False)
+            or getattr(grievance, "identity_hiding", False)
+            or not _privacy_eligible(grievance)
+        ):
             continue
         if getattr(resolution, "completed_at", None) is None:
             continue
