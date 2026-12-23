@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from app.models.grievance import Grievance
 from app.models.incident import Incident, IncidentGrievance
 from app.services.incident_clustering import (
     MAX_DISTANCE_METERS,
@@ -58,10 +59,45 @@ def make_incident(**overrides):
     return SimpleNamespace(**values)
 
 
-def db_with_candidates(candidates):
+def db_with_candidates(candidates, standalone=None):
     db = MagicMock()
-    db.query.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = candidates
+
+    def query_for(model):
+        query = MagicMock()
+        if model is Incident:
+            query.filter.return_value.order_by.return_value.limit.return_value.all.return_value = candidates
+        elif model is Grievance:
+            query.outerjoin.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = standalone or []
+        return query
+
+    db.query.side_effect = query_for
     return db
+
+
+def make_standalone_grievance(**overrides):
+    values = {
+        "id": 29,
+        "created_at": datetime.now(timezone.utc),
+        "category_code": "C003",
+        "department_id": 2,
+        "title": "water pipeline leakage",
+        "description": (
+            "there is water pipeline leakage in the residential area in vishnupuri nanded. "
+            "Who is affected: My whole area (25 families); Where: vishnupuri, nanded, "
+            "khamgaon, nanded; Since when: since 2 days; Impact: lot of the water shortage in area."
+        ),
+        "location": "vishnupuri, nanded, khamgaon, nanded",
+        "latitude": 19.11263279036449,
+        "longitude": 77.2957849338241,
+        "status": "submitted",
+        "is_sensitive": False,
+        "requires_human_review": False,
+        "identity_hiding": False,
+        "incident_embedding": None,
+        "incident_embedding_model": None,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
 
 
 class IncidentClusteringUnitTests(unittest.TestCase):
@@ -246,6 +282,166 @@ class IncidentClusteringUnitTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "created")
         self.assertNotEqual(result.get("incident_id"), incident.id)
+
+
+    def test_standalone_similar_reports_are_promoted_into_one_shared_incident(self):
+        standalone = make_standalone_grievance()
+        second = make_standalone_grievance(
+            id=30,
+            title="Water pipeline leakage",
+            description=(
+                "water pipeline leakage and water wastage. Who is affected: My whole area "
+                "(25 families); Where: vishnupuri nanded, nanded, nanded; Since when: since "
+                "2 days; Impact: water shortage in area."
+            ),
+            location="vishnupuri nanded, nanded, nanded",
+            latitude=19.112712703155843,
+            longitude=77.295861665907,
+        )
+        grievance = make_grievance(
+            id=31,
+            category_code="C003",
+            department_id=2,
+            title="water pipeline leakage",
+            description=(
+                "water pipeline leakage in the residential area. Who is affected: My whole "
+                "area (25 families); Where: vishnupuri, nanded, nanded; Since when: since "
+                "2 days; Impact: there is water shortage in area."
+            ),
+            location="vishnupuri, nanded, nanded",
+            latitude=19.112657213455684,
+            longitude=77.29585697733482,
+            created_at=datetime.now(timezone.utc),
+        )
+        db = db_with_candidates([], [standalone, second])
+
+        def assign_id():
+            for call in db.add.call_args_list:
+                value = call.args[0]
+                if isinstance(value, Incident):
+                    value.id = 901
+
+        db.flush.side_effect = assign_id
+        with patch(
+            "app.services.incident_clustering.embed_text",
+            side_effect=RuntimeError("embedding provider offline"),
+        ):
+            result = cluster_grievance(db, grievance)
+
+        self.assertEqual(result["status"], "linked")
+        self.assertEqual(result["incident_id"], 901)
+        self.assertEqual(result["promoted_standalone_count"], 2)
+        added = [call.args[0] for call in db.add.call_args_list]
+        root = next(item for item in added if isinstance(item, Incident))
+        links = [item for item in added if isinstance(item, IncidentGrievance)]
+        self.assertEqual(root.title, standalone.title)
+        self.assertEqual(root.first_reported_at, standalone.created_at)
+        self.assertEqual(
+            {item.grievance_id for item in links},
+            {29, 30, 31},
+        )
+        self.assertEqual(
+            sum(1 for item in links if item.match_method == "standalone_promoted"),
+            1,
+        )
+
+    def test_matching_incident_root_absorbs_eligible_standalone_reports(self):
+        root = make_incident(
+            id=303,
+            category_code="C003",
+            title="water pipeline leakage",
+            summary=(
+                "water pipeline leakage in the residential area. Who is affected: My whole "
+                "area (25 families); Where: vishnupuri, nanded, nanded; Since when: since "
+                "2 days; Impact: there is water shortage in area."
+            ),
+            latitude=19.112657213455684,
+            longitude=77.29585697733482,
+        )
+        first = make_standalone_grievance()
+        second = make_standalone_grievance(
+            id=30,
+            title="Water pipeline leakage",
+            description=(
+                "water pipeline leakage and water wastage. Who is affected: My whole area "
+                "(25 families); Where: vishnupuri nanded, nanded, nanded; Since when: since "
+                "2 days; Impact: water shortage in area."
+            ),
+            location="vishnupuri nanded, nanded, nanded",
+            latitude=19.112712703155843,
+            longitude=77.295861665907,
+        )
+        grievance = make_grievance(
+            id=32,
+            category_code="C003",
+            department_id=2,
+            title="water pipeline leakage",
+            description=(
+                "water pipeline leakage in the residential area. Who is affected: My whole "
+                "area (25 families); Where: vishnupuri, nanded, nanded; Since when: since "
+                "2 days; Impact: there is water shortage in area."
+            ),
+            location="vishnupuri, nanded, nanded",
+            latitude=19.112657213455684,
+            longitude=77.29585697733482,
+            created_at=datetime.now(timezone.utc),
+        )
+        db = db_with_candidates([root], [first, second])
+
+        with patch(
+            "app.services.incident_clustering.embed_text",
+            side_effect=RuntimeError("embedding provider offline"),
+        ):
+            result = cluster_grievance(db, grievance)
+
+        self.assertEqual(result["status"], "linked")
+        self.assertEqual(result["incident_id"], 303)
+        links = [
+            call.args[0] for call in db.add.call_args_list
+            if isinstance(call.args[0], IncidentGrievance)
+        ]
+        self.assertEqual(
+            {item.grievance_id for item in links},
+            {29, 30, 32},
+        )
+        self.assertTrue(all(item.incident_id == 303 for item in links))
+
+    def test_unrelated_standalone_report_does_not_match(self):
+        standalone = make_standalone_grievance(
+            title="Streetlight not working",
+            description="The streetlight is broken and the road is dark at night.",
+        )
+        db = db_with_candidates([], [standalone])
+        grievance = make_grievance(
+            id=33,
+            category_code="C003",
+            department_id=2,
+            title="water pipeline leakage",
+            description="A water pipe has broken and clean water is leaking continuously.",
+            latitude=standalone.latitude,
+            longitude=standalone.longitude,
+            created_at=datetime.now(timezone.utc),
+        )
+
+        def assign_id():
+            for call in db.add.call_args_list:
+                value = call.args[0]
+                if isinstance(value, Incident):
+                    value.id = 903
+
+        db.flush.side_effect = assign_id
+        with patch(
+            "app.services.incident_clustering.embed_text",
+            side_effect=RuntimeError("embedding provider offline"),
+        ):
+            result = cluster_grievance(db, grievance)
+
+        self.assertEqual(result["status"], "created")
+        links = [
+            call.args[0] for call in db.add.call_args_list
+            if isinstance(call.args[0], IncidentGrievance)
+        ]
+        self.assertEqual([item.grievance_id for item in links], [33])
 
     def test_creates_root_incident_with_semantic_embedding(self):
         db = db_with_candidates([])
