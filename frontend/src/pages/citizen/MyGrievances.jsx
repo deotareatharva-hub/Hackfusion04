@@ -245,7 +245,7 @@ function MyGrievances() {
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        <Button to="/citizen/submit" icon={FilePlus2} className="border border-white/20 bg-white text-sage shadow-sm hover:bg-cream">
+                        <Button to="/citizen/submit" icon={FilePlus2} variant="secondary" className="border-white/25 shadow-sm hover:bg-cream">
                             Register new grievance
                         </Button>
                         <button
