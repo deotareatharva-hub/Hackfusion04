@@ -160,18 +160,92 @@ class IncidentClusteringUnitTests(unittest.TestCase):
         self.assertEqual(link.match_method, "semantic_address_time")
         self.assertIsNone(link.distance_meters)
 
-    def test_embedding_provider_failure_is_reported_without_dropping_grievance(self):
-        db = MagicMock()
+    def test_embedding_provider_failure_creates_root_without_vector(self):
+        db = db_with_candidates([])
         grievance = make_grievance()
         with patch(
             "app.services.incident_clustering.embed_text",
             side_effect=RuntimeError("embedding provider offline"),
         ):
             result = cluster_grievance(db, grievance)
-        self.assertEqual(result["status"], "skipped")
-        self.assertEqual(result["reason"], "embedding_unavailable")
-        self.assertTrue(result["retryable"])
-        db.query.assert_not_called()
+
+        self.assertEqual(result["status"], "created")
+        self.assertIsNone(grievance.incident_embedding)
+        self.assertFalse(result["embedding_available"])
+        added = [call.args[0] for call in db.add.call_args_list]
+        root = next(item for item in added if isinstance(item, Incident))
+        link = next(item for item in added if isinstance(item, IncidentGrievance))
+        self.assertIsNone(root.embedding)
+        self.assertIsNone(root.embedding_model)
+        self.assertIsNone(link.semantic_score)
+
+    def test_embedding_outage_lexically_links_the_water_reports_29_and_30(self):
+        incident = make_incident(
+            id=29,
+            category_code="C003",
+            title="water pipeline leakage",
+            summary=(
+                "there is water pipeline leakage in the residential area in vishnupuri nanded. "
+                "Who is affected: My whole area (25 families); Where: vishnupuri, nanded, "
+                "khamgaon, nanded; Since when: since 2 days; Impact: lot of the water shortage in area."
+            ),
+            latitude=19.11263279036449,
+            longitude=77.2957849338241,
+        )
+        db = db_with_candidates([incident])
+        grievance = make_grievance(
+            id=30,
+            category_code="C003",
+            title="Water pipeline leakage",
+            description=(
+                "water pipeline leakage and water wastage. Who is affected: My whole area "
+                "(25 families); Where: vishnupuri nanded, nanded, nanded; Since when: since "
+                "2 days; Impact: water shortage in area."
+            ),
+            location="vishnupuri nanded, nanded, nanded",
+            latitude=19.112712703155843,
+            longitude=77.295861665907,
+        )
+
+        with patch(
+            "app.services.incident_clustering.embed_text",
+            side_effect=RuntimeError("embedding provider offline"),
+        ):
+            result = cluster_grievance(db, grievance)
+
+        self.assertEqual(result["status"], "linked")
+        self.assertEqual(result["incident_id"], 29)
+        self.assertEqual(result["match_method"], "lexical_geo_time")
+        self.assertIsNone(result["semantic_score"])
+        self.assertGreaterEqual(result["lexical_score"], 86.0)
+        link = next(
+            call.args[0] for call in db.add.call_args_list
+            if isinstance(call.args[0], IncidentGrievance)
+        )
+        self.assertIsNone(link.semantic_score)
+        self.assertEqual(link.match_method, "lexical_geo_time")
+
+    def test_embedding_outage_does_not_lexically_merge_unrelated_reports(self):
+        incident = make_incident(
+            category_code="C003",
+            title="Water tanker delivery delay",
+            summary="The public water tanker has not arrived for the scheduled supply.",
+        )
+        db = db_with_candidates([incident])
+        grievance = make_grievance(
+            category_code="C003",
+            title="Water pipeline leakage",
+            description="A damaged pipe is leaking continuously and flooding the apartment lane.",
+        )
+
+        with patch(
+            "app.services.incident_clustering.embed_text",
+            side_effect=RuntimeError("embedding provider offline"),
+        ):
+            result = cluster_grievance(db, grievance)
+
+        self.assertEqual(result["status"], "created")
+        self.assertNotEqual(result.get("incident_id"), incident.id)
 
     def test_creates_root_incident_with_semantic_embedding(self):
         db = db_with_candidates([])
@@ -229,7 +303,7 @@ class IncidentClusteringUnitTests(unittest.TestCase):
         self.assertEqual(incident.embedding_model, EMBEDDING_MODEL)
         self.assertEqual(result["status"], "linked")
 
-    def test_legacy_embedding_backfill_failure_is_visible_and_does_not_create_root(self):
+    def test_legacy_embedding_backfill_failure_uses_lexical_fallback(self):
         incident = make_incident(embedding=None, embedding_model=None)
         db = db_with_candidates([incident])
         with (
@@ -237,10 +311,11 @@ class IncidentClusteringUnitTests(unittest.TestCase):
             patch("app.services.incident_clustering.embed_texts", side_effect=RuntimeError("offline")),
         ):
             result = cluster_grievance(db, make_grievance())
-        self.assertEqual(result["status"], "skipped")
-        self.assertEqual(result["reason"], "candidate_embedding_unavailable")
-        self.assertTrue(result["retryable"])
-        self.assertFalse(any(isinstance(call.args[0], Incident) for call in db.add.call_args_list))
+
+        self.assertEqual(result["status"], "linked")
+        self.assertEqual(result["match_method"], "lexical_geo_time")
+        self.assertIsNone(result["semantic_score"])
+        self.assertGreaterEqual(result["lexical_score"], 86.0)
 
     def test_different_semantics_do_not_merge_even_when_location_and_time_match(self):
         incident = make_incident(embedding=[0.0, 1.0] + [0.0] * 766)

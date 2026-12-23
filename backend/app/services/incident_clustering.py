@@ -30,8 +30,21 @@ MAX_DISTANCE_METERS = 1_000.0
 MIN_SEMANTIC_SIMILARITY = 0.78
 MIN_ADDRESS_SIMILARITY = 90.0
 MIN_ADDRESS_TOKENS = 3
+MIN_LEXICAL_SIMILARITY = 86.0
+MIN_SHARED_CONTENT_TOKENS = 4
+MIN_SHARED_TOKEN_RATIO = 0.60
 MAX_CANDIDATES = 50
 VECTOR_DIMENSIONS = 768
+
+_ISSUE_TEXT_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "been", "being", "by",
+    "day", "days", "families", "family", "for", "from", "had", "has",
+    "have", "in", "impact", "is", "it", "kindly", "lot", "me", "my",
+    "near", "of", "on", "or", "our", "please", "problem", "reported",
+    "since", "that", "the", "there", "this", "to", "was", "were",
+    "when", "where", "who", "whole", "with", "you", "your", "affected",
+    "area",
+}
 
 # These words add little location specificity on their own. Locality names such
 # as "Nagar" are deliberately retained because they often identify the area.
@@ -103,6 +116,50 @@ def _grievance_text(title: str | None, description: str | None) -> str:
     return "\n".join(part.strip() for part in (title or "", description or "") if part and part.strip())
 
 
+def _normalize_issue_text(value: str | None) -> str:
+    """Normalize issue text while removing common filler and form labels."""
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    tokens = re.findall(r"[\w]+", normalized, flags=re.UNICODE)
+    return " ".join(
+        token for token in tokens
+        if len(token) >= 3
+        and not token.isdigit()
+        and token not in _ISSUE_TEXT_STOP_WORDS
+    )
+
+
+def _lexical_similarity(
+    left_title: str | None,
+    left_description: str | None,
+    right_title: str | None,
+    right_description: str | None,
+) -> float:
+    """Conservative text fallback used only when an embedding is unavailable."""
+    left_text = _normalize_issue_text(_grievance_text(left_title, left_description))
+    right_text = _normalize_issue_text(_grievance_text(right_title, right_description))
+    if not left_text or not right_text:
+        return 0.0
+
+    left_tokens = set(left_text.split())
+    right_tokens = set(right_text.split())
+    shared_tokens = left_tokens & right_tokens
+    if len(shared_tokens) < MIN_SHARED_CONTENT_TOKENS:
+        return 0.0
+
+    overlap_ratio = len(shared_tokens) / max(len(left_tokens), len(right_tokens))
+    if overlap_ratio < MIN_SHARED_TOKEN_RATIO:
+        return 0.0
+
+    # Blend character-level and token-set similarity so extra structured
+    # intake details do not dominate, while generic shared phrases are limited
+    # by the distinct-token overlap check above.
+    return round(
+        0.70 * fuzz.ratio(left_text, right_text)
+        + 0.30 * fuzz.token_set_ratio(left_text, right_text),
+        4,
+    )
+
+
 def _aware_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
@@ -149,15 +206,24 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
     if len(text) < 10:
         return _skip("missing_grievance_text")
 
-    # Embedding availability is deliberately not a prerequisite for accepting
-    # a grievance. It is a prerequisite only for semantic grouping.
+    # Embeddings remain the preferred comparison. A provider outage must not
+    # disable grouping entirely: tightly bounded lexical matching is used only
+    # when the incoming or candidate embedding is unavailable.
     try:
         grievance_vector = embed_text(text, task_type="RETRIEVAL_DOCUMENT")
         if len(grievance_vector) != VECTOR_DIMENSIONS:
             raise ValueError("Unexpected incident embedding dimensions.")
-    except Exception:
-        logger.exception("Incident embedding unavailable for grievance_id=%s", grievance.id)
-        return _skip("embedding_unavailable", retryable=True)
+    except Exception as exc:
+        logger.exception(
+            "Incident embedding unavailable for grievance_id=%s error_type=%s",
+            grievance.id,
+            type(exc).__name__,
+        )
+        grievance_vector = None
+        logger.warning(
+            "Using conservative lexical incident matching for grievance_id=%s",
+            grievance.id,
+        )
 
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(hours=TIME_WINDOW_HOURS)
@@ -216,7 +282,7 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
         if _valid_vector(incident.embedding) is None
         or incident.embedding_model != EMBEDDING_MODEL
     ]
-    if missing_embeddings:
+    if missing_embeddings and grievance_vector is not None:
         try:
             vectors = embed_texts(
                 [_grievance_text(item.title, item.summary) for item in missing_embeddings],
@@ -229,22 +295,41 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
                     raise ValueError("Unexpected legacy incident embedding dimensions.")
                 incident.embedding = vector
                 incident.embedding_model = EMBEDDING_MODEL
-        except Exception:
+        except Exception as exc:
             logger.exception(
-                "Legacy incident embedding backfill failed for grievance_id=%s",
+                "Legacy incident embedding backfill failed for grievance_id=%s error_type=%s",
                 grievance.id,
+                type(exc).__name__,
             )
-            return _skip("candidate_embedding_unavailable", retryable=True)
+            # Continue with the conservative lexical fallback for candidates
+            # whose vectors could not be generated.
 
     best = None
     for incident, distance, address_similarity, delta_seconds, match_method in nearby:
-        incident_vector = _valid_vector(incident.embedding)
-        if incident_vector is None:
-            # Do not compare vectors from an invalid or unknown representation.
-            return _skip("candidate_embedding_invalid", retryable=True)
-        semantic_score = _cosine_similarity(grievance_vector, incident_vector)
-        if semantic_score < MIN_SEMANTIC_SIMILARITY:
-            continue
+        incident_vector = (
+            _valid_vector(incident.embedding)
+            if incident.embedding_model == EMBEDDING_MODEL else None
+        )
+        semantic_score = None
+        lexical_score = None
+        selected_match_method = match_method
+
+        if grievance_vector is not None and incident_vector is not None:
+            semantic_score = _cosine_similarity(grievance_vector, incident_vector)
+            if semantic_score < MIN_SEMANTIC_SIMILARITY:
+                continue
+            similarity_component = semantic_score
+        else:
+            lexical_score = _lexical_similarity(
+                grievance.title,
+                grievance.description,
+                incident.title,
+                incident.summary,
+            )
+            if lexical_score < MIN_LEXICAL_SIMILARITY:
+                continue
+            selected_match_method = "lexical_" + match_method.replace("semantic_", "", 1)
+            similarity_component = lexical_score / 100.0
 
         location_score = (
             max(0.0, 1.0 - distance / MAX_DISTANCE_METERS)
@@ -252,27 +337,31 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             else max(0.0, min(1.0, (address_similarity or 0.0) / 100.0))
         )
         time_score = max(0.0, 1.0 - delta_seconds / (TIME_WINDOW_HOURS * 3600))
-        combined_score = 0.80 * semantic_score + 0.12 * location_score + 0.08 * time_score
+        combined_score = 0.80 * similarity_component + 0.12 * location_score + 0.08 * time_score
         if best is None or combined_score > best["score"]:
             best = {
                 "incident": incident,
                 "semantic_score": semantic_score,
+                "lexical_score": lexical_score,
                 "distance": distance,
                 "address_similarity": address_similarity,
                 "delta_seconds": delta_seconds,
-                "match_method": match_method,
+                "match_method": selected_match_method,
                 "score": combined_score,
             }
 
     grievance.incident_embedding = grievance_vector
-    grievance.incident_embedding_model = EMBEDDING_MODEL
+    grievance.incident_embedding_model = EMBEDDING_MODEL if grievance_vector is not None else None
 
     if best:
         incident = best["incident"]
         db.add(IncidentGrievance(
             incident_id=incident.id,
             grievance_id=grievance.id,
-            semantic_score=round(best["semantic_score"], 6),
+            semantic_score=(
+                round(best["semantic_score"], 6)
+                if best["semantic_score"] is not None else None
+            ),
             distance_meters=(
                 round(best["distance"], 2) if best["distance"] is not None else None
             ),
@@ -292,7 +381,11 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             ),
             metadata_json=json.dumps({
                 "grievance_id": grievance.id,
-                "semantic_score": round(best["semantic_score"], 6),
+                "semantic_score": (
+                    round(best["semantic_score"], 6)
+                    if best["semantic_score"] is not None else None
+                ),
+                "lexical_score": best["lexical_score"],
                 "distance_meters": (
                     round(best["distance"], 2) if best["distance"] is not None else None
                 ),
@@ -306,7 +399,11 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             "status": "linked",
             "incident_id": incident.id,
             "incident_code": incident.incident_code,
-            "semantic_score": round(best["semantic_score"], 6),
+            "semantic_score": (
+                round(best["semantic_score"], 6)
+                if best["semantic_score"] is not None else None
+            ),
+            "lexical_score": best["lexical_score"],
             "distance_meters": (
                 round(best["distance"], 2) if best["distance"] is not None else None
             ),
@@ -327,7 +424,7 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
         longitude=grievance.longitude if has_gps else None,
         location_label=grievance.location,
         embedding=grievance_vector,
-        embedding_model=EMBEDDING_MODEL,
+        embedding_model=EMBEDDING_MODEL if grievance_vector is not None else None,
         first_reported_at=now,
         last_reported_at=now,
     )
@@ -336,7 +433,7 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
     db.add(IncidentGrievance(
         incident_id=incident.id,
         grievance_id=grievance.id,
-        semantic_score=1.0,
+        semantic_score=1.0 if grievance_vector is not None else None,
         distance_meters=0.0,
         time_delta_seconds=0,
         match_score=1.0,
@@ -348,13 +445,18 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
         event_type="incident_created",
         title="Incident created",
         message=f"Incident {incident.incident_code} was created from grievance #{grievance.id}.",
-        metadata_json=json.dumps({"grievance_id": grievance.id}),
+        metadata_json=json.dumps({
+            "grievance_id": grievance.id,
+            "embedding_available": grievance_vector is not None,
+        }),
     ))
     return {
         "status": "created",
         "incident_id": incident.id,
         "incident_code": incident.incident_code,
-        "semantic_score": 1.0,
+        "semantic_score": 1.0 if grievance_vector is not None else None,
+        "lexical_score": None,
+        "embedding_available": grievance_vector is not None,
         "match_score": 1.0,
         "match_method": "new_incident",
     }
