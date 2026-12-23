@@ -1,39 +1,25 @@
-import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, FileText, MapPin, Send, Mic, MicOff } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+    ArrowLeft, ArrowRight, BadgeCheck, ClipboardList, FilePlus2,
+    MapPin, ShieldCheck, Sparkles, CheckCircle2, Clock3, UsersRound, AudioLines, MapPinned
+} from "lucide-react";
 import api from "../../services/api";
 import Button from "../../components/common/Button";
 import Notice from "../../components/common/Notice";
-import { Input, Textarea } from "../../components/common/FormFields";
 import { getErrorMessage } from "../../utils/errors";
 import { getCategories } from "../../services/categoryService";
-import NaturalIntakePanel from "../../components/citizen/NaturalIntakePanel";
-
-
-const EMPTY_FORM = { title: "", description: "", location: "", category_code: "" };
+import GuidedGrievanceWizard from "../../components/citizen/GuidedGrievanceWizard";
 
 function SubmitGrievance() {
-    const [form, setForm] = useState(EMPTY_FORM);
-    const [urgency, setUrgency] = useState(null);
-    const [evidencePhotos, setEvidencePhotos] = useState([]);
-    const [gpsLocation, setGpsLocation] = useState(null);
-    const [gpsMessage, setGpsMessage] = useState("");
-    const [submitting, setSubmitting] = useState(false);
+    const [view, setView] = useState("home");
     const [categories, setCategories] = useState([]);
     const [categoriesLoading, setCategoriesLoading] = useState(true);
     const [categoryError, setCategoryError] = useState("");
-    const [error, setError] = useState("");
+    const [submitting, setSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState("");
     const [submitted, setSubmitted] = useState(null);
-    const [matches, setMatches] = useState([]);
-    const [checkingMatches, setCheckingMatches] = useState(false);
     const [supported, setSupported] = useState(null);
-    const [speechLanguage, setSpeechLanguage] = useState("mr-IN");
-    const [isListening, setIsListening] = useState(false);
-    const [speechMessage, setSpeechMessage] = useState("");
-    const recognitionRef = useRef(null);
-
-    useEffect(() => () => {
-        recognitionRef.current?.stop();
-    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -41,8 +27,8 @@ function SubmitGrievance() {
             .then((items) => {
                 if (!cancelled) setCategories(Array.isArray(items) ? items : []);
             })
-            .catch((err) => {
-                if (!cancelled) setCategoryError(getErrorMessage(err));
+            .catch((error) => {
+                if (!cancelled) setCategoryError(getErrorMessage(error));
             })
             .finally(() => {
                 if (!cancelled) setCategoriesLoading(false);
@@ -50,385 +36,234 @@ function SubmitGrievance() {
         return () => { cancelled = true; };
     }, []);
 
-    const toggleSpeechInput = () => {
-        if (isListening) {
-            recognitionRef.current?.stop();
-            setIsListening(false);
-            return;
-        }
-        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SpeechRecognition) {
-            setSpeechMessage("Speech recognition is not supported in this browser. Please use the text field or try Chrome or Edge.");
-            return;
-        }
-        const recognition = new SpeechRecognition();
-        recognition.lang = speechLanguage;
-        recognition.continuous = false;
-        recognition.interimResults = false;
-        recognition.maxAlternatives = 1;
-        recognition.onstart = () => {
-            setIsListening(true);
-            setSpeechMessage("Listening… speak clearly, then pause to add your words.");
-        };
-        recognition.onresult = (event) => {
-            const transcript = event.results?.[0]?.[0]?.transcript?.trim();
-            if (transcript) {
-                setForm((current) => ({ ...current, description: current.description.trim() ? current.description.trim() + " " + transcript : transcript }));
-                setMatches([]);
-                setError("");
-                setSpeechMessage("Speech added to your complaint. You can edit the text before submitting.");
-            }
-        };
-        recognition.onerror = (event) => {
-            const messages = {
-                "not-allowed": "Microphone access is blocked. Allow microphone access in your browser settings and try again.",
-                "no-speech": "No speech was detected. Please try again.",
-                "audio-capture": "No microphone was found. Check your microphone and try again.",
-                network: "Speech recognition could not connect. Please try again or type your complaint.",
-            };
-            setSpeechMessage(messages[event.error] || "Speech recognition stopped. Please try again or type your complaint.");
-            setIsListening(false);
-        };
-        recognition.onend = () => setIsListening(false);
-        recognitionRef.current = recognition;
-        setSpeechMessage("");
-        try { recognition.start(); } catch {
-            setIsListening(false);
-            setSpeechMessage("Could not start the microphone. Please try again.");
-        }
-    };
-
-    const handleChange = (event) => {
-        const { name, value } = event.target;
-        setForm((current) => ({ ...current, [name]: value }));
-        setMatches([]);
-        setError("");
-    };
-
-    const searchSimilar = async () => {
-        setCheckingMatches(true);
-        setError("");
-        setMatches([]);
-        try {
-            const response = await api.post("/api/grievances/similar", { title: form.title.trim(), description: form.description.trim(), location: form.location.trim() });
-            setMatches(response.data.matches || []);
-            if (!response.data.matches?.length) setError("No similar open grievances were found. You can submit your complaint normally.");
-        } catch (err) { setError(getErrorMessage(err)); }
-        finally { setCheckingMatches(false); }
-    };
-
-    const supportExisting = async (match) => {
-        setCheckingMatches(true); setError("");
-        try {
-            const response = await api.post("/api/grievances/" + match.id + "/support", { title: form.title.trim(), description: form.description.trim(), location: form.location.trim() });
-            setSupported({ ...match, ...response.data });
-        } catch (err) { setError(getErrorMessage(err)); }
-        finally { setCheckingMatches(false); }
-    };
-    const captureGps = () => {
-        if (!navigator.geolocation) { setGpsMessage("Location is not supported by this browser."); return; }
-        setGpsMessage("Requesting your permission…");
-        navigator.geolocation.getCurrentPosition(
-            ({ coords }) => { setGpsLocation({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }); setGpsMessage("GPS location added. You can remove it before submitting."); },
-            (err) => { setGpsMessage(err.code === 1 ? "Location permission was denied. You can still submit without GPS." : "Could not get your location. You can still submit without GPS."); },
-            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-        );
-    };
-
-    const handleSubmit = async (event) => {
-        event.preventDefault();
+    const handleSubmit = async (payload) => {
         setSubmitting(true);
-        setError("");
+        setSubmitError("");
         try {
             const response = await api.post("/api/grievances/", {
-                title: form.title.trim(),
-                description: form.description.trim(),
-                location: form.location.trim(),
-                latitude: gpsLocation?.latitude ?? null,
-                longitude: gpsLocation?.longitude ?? null,
-                category_code: form.category_code,
-                urgency: urgency || undefined,
+                title: payload.title.trim(),
+                description: payload.description.trim(),
+                location: payload.location.trim(),
+                latitude: payload.gpsLocation?.latitude ?? null,
+                longitude: payload.gpsLocation?.longitude ?? null,
+                category_code: payload.category_code || null,
+                urgency: payload.urgency || "medium",
             });
             const grievance = response.data;
             let uploadedCount = 0;
             let uploadWarning = "";
-            for (const photo of evidencePhotos) {
+            for (const photo of payload.photos || []) {
                 const body = new FormData();
                 body.append("file", photo);
-                if (gpsLocation) {
-                    body.append("latitude", String(gpsLocation.latitude));
-                    body.append("longitude", String(gpsLocation.longitude));
-                    body.append("location_accuracy_m", String(gpsLocation.accuracy));
+                if (payload.gpsLocation) {
+                    body.append("latitude", String(payload.gpsLocation.latitude));
+                    body.append("longitude", String(payload.gpsLocation.longitude));
+                    body.append("location_accuracy_m", String(payload.gpsLocation.accuracy));
                 }
                 try {
-                    await api.post(`/api/workflow/grievances/${grievance.id}/attachments`, body);
+                    await api.post("/api/workflow/grievances/" + grievance.id + "/attachments", body);
                     uploadedCount += 1;
                 } catch (uploadError) {
-                    uploadWarning = `Grievance #${grievance.id} was created, but only ${uploadedCount} of ${evidencePhotos.length} photos uploaded. You can open the grievance and retry adding evidence. ${getErrorMessage(uploadError)}`;
+                    uploadWarning = "Grievance #" + grievance.id + " was created, but only " + uploadedCount + " of " + payload.photos.length + " photos uploaded. You can retry adding evidence from the grievance page. " + getErrorMessage(uploadError);
                     break;
                 }
             }
-            setSubmitted({ ...grievance, attachment_count: uploadedCount, attachment_warning: uploadWarning });
-            setForm(EMPTY_FORM);
-            setUrgency(null);
-            setEvidencePhotos([]);
-            setGpsLocation(null);
-            setGpsMessage("");
-        } catch (err) {
-            setError(getErrorMessage(err));
+            setSubmitted({
+                ...grievance,
+                attachment_count: uploadedCount,
+                attachment_warning: uploadWarning
+            });
+            setView("success");
+        } catch (error) {
+            setSubmitError(getErrorMessage(error));
         } finally {
             setSubmitting(false);
         }
     };
 
-    if (supported) {
-        const id = supported.grievance_id || supported.id;
+    const handleSupported = (result) => {
+        setSupported(result);
+        setView("supported");
+    };
+
+    if (view === "wizard") {
         return (
-            <div className="mx-auto max-w-2xl rounded-2xl border border-beige bg-white p-8 text-center shadow-sm">
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-50 text-green-600"><CheckCircle2 size={34} /></div>
-                <h1 className="mt-5 text-2xl font-bold text-slate-800">You supported an existing grievance</h1>
-                <p className="mt-2 text-sm text-slate-600">Your complaint has been linked to grievance <strong>#{id}</strong>. You will receive updates along with the other supporting citizens.</p>
-                <p className="mt-3 text-sm text-slate-500">Total citizens reporting this issue: {supported.supporter_count}</p>
-                <div className="mt-6 flex justify-center gap-3"><Button to={"/citizen/grievances/" + id}>View grievance</Button><Button to="/citizen/grievances" variant="secondary">My grievances</Button></div>
+            <div className="mx-auto max-w-5xl space-y-4">
+                <button type="button" onClick={() => { setSubmitError(""); setView("home"); }} className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-slate-600 transition hover:-translate-x-1 hover:text-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+                    <ArrowLeft size={17} /> Back to Citizen Portal
+                </button>
+                <GuidedGrievanceWizard
+                    categories={categories}
+                    categoriesLoading={categoriesLoading}
+                    categoryError={categoryError}
+                    submitting={submitting}
+                    submitError={submitError}
+                    onSubmit={handleSubmit}
+                    onCancel={() => setView("home")}
+                    onSupported={handleSupported}
+                    onClearError={() => setSubmitError("")}
+                />
             </div>
         );
     }
 
-    if (submitted) {
+    if (view === "success" && submitted) {
         const needsReview = submitted.status === "pending_review";
         return (
-            <div className="mx-auto max-w-2xl">
-                <div className="rounded-2xl border border-beige bg-white p-8 text-center shadow-sm">
-                    <div className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full ${needsReview ? "bg-amber-50 text-amber-600" : "bg-green-50 text-green-600"}`}>
-                        <CheckCircle2 size={34} />
-                    </div>
-                    <h1 className="mt-5 text-2xl font-bold text-slate-800">Grievance submitted</h1>
-                    <p className="mt-2 text-sm text-slate-500">
-                        Your Grievance ID is <strong className="text-sage">#{submitted.id}</strong>.
-                    </p>
-                    <div className="mt-6 space-y-3 rounded-xl bg-cream p-5 text-left">
-                        <div>
-                            <p className="text-xs text-slate-500">Complaint</p>
-                            <p className="text-sm font-semibold">{submitted.title}</p>
+            <div className="mx-auto max-w-2xl py-6">
+                <div className="overflow-hidden rounded-[1.75rem] border border-sage/20 bg-white text-center shadow-xl shadow-sage/10">
+                    <div className="bg-gradient-to-br from-sage-light/20 to-white px-7 pb-7 pt-10">
+                        <div className="citizen-portal-success mx-auto flex h-20 w-20 items-center justify-center rounded-[1.75rem] bg-sage text-white shadow-lg shadow-sage/20">
+                            <CheckCircle2 size={38} />
                         </div>
-                        <div>
-                            <p className="text-xs text-slate-500">Location</p>
-                            <p className="text-sm font-medium">{submitted.location}</p>
-                        </div>
-                        <div>
-                            <p className="text-xs text-slate-500">Status</p>
-                            <p className="text-sm font-medium">{needsReview ? "Waiting for System Admin review" : "Forwarded to the responsible department"}</p>
-                        </div>
+                        <p className="mt-6 text-xs font-bold uppercase tracking-[0.18em] text-sage">GrievSathi · Thank you</p>
+                        <h1 className="mt-2 text-3xl font-bold text-slate-900">Grievance submitted!</h1>
+                        <p className="mt-2 text-sm text-slate-600">Your voice has been recorded. Keep this ID to track your complaint.</p>
                     </div>
-                    {submitted.attachment_warning && <Notice tone="warning" className="mt-5 text-left">{submitted.attachment_warning}</Notice>}
-                    {submitted.attachment_count > 0 && <p className="mt-3 text-xs text-slate-500">{submitted.attachment_count} photo(s) attached successfully.</p>}
-                    {needsReview ? (
-                        <Notice tone="info" className="mt-5 text-left">
-                            Our AI system has sent your grievance for additional verification. A System Admin will review it before it is forwarded to the responsible department. You can track its status from My Grievances.
-                        </Notice>
-                    ) : (
-                        <Notice tone="success" className="mt-5 text-left">
-                            Our AI system identified the responsible category and department. Your grievance has been forwarded to that department.
-                        </Notice>
-                    )}
-                    <div className="mt-7 flex flex-wrap justify-center gap-3">
-                        <Button to={`/citizen/grievances/${submitted.id}`}>View grievance</Button>
-                        <Button to="/citizen/grievances" variant="secondary">My grievances</Button>
-                        <Button variant="ghost" onClick={() => setSubmitted(null)}>Submit another</Button>
+                    <div className="mx-6 rounded-2xl border border-sage/20 bg-sage-light/10 p-5">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Your grievance ID</p>
+                        <p className="mt-1 text-4xl font-extrabold tracking-tight text-sage">#{submitted.id}</p>
+                        <p className="mt-2 text-xs text-slate-500">{submitted.title}</p>
                     </div>
+                    <div className="space-y-3 px-6 py-6 text-left">
+                        <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+                            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-sage"><MapPinIcon /></span>
+                            <div><p className="text-[11px] text-slate-500">Reported location</p><p className="text-sm font-semibold text-slate-800">{submitted.location}</p></div>
+                        </div>
+                        <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+                            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-sage"><Clock3 size={18} /></span>
+                            <div><p className="text-[11px] text-slate-500">Current status</p><p className="text-sm font-semibold text-slate-800">{needsReview ? "Waiting for System Admin review" : "Forwarded to the responsible department"}</p></div>
+                        </div>
+                        {submitted.attachment_count > 0 && <p className="text-xs text-slate-500">{submitted.attachment_count} photo(s) uploaded successfully.</p>}
+                        {submitted.attachment_warning && <Notice tone="warn">{submitted.attachment_warning}</Notice>}
+                        {needsReview ? (
+                            <Notice tone="info">Your grievance needs additional verification. A System Admin will review it before department routing.</Notice>
+                        ) : (
+                            <Notice tone="success">Your grievance has been forwarded to the responsible department.</Notice>
+                        )}
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-5">
+                        <Button to={"/citizen/grievances/" + submitted.id} icon={ArrowRight}>Track this grievance</Button>
+                        <Button to="/citizen/grievances" variant="secondary" icon={ClipboardList}>My grievances</Button>
+                        <Button variant="ghost" onClick={() => { setSubmitted(null); setSubmitError(""); setView("home"); }}>Submit another</Button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    if (view === "supported" && supported) {
+        const id = supported.grievance_id || supported.id;
+        return (
+            <div className="mx-auto max-w-2xl rounded-[1.75rem] border border-sage/20 bg-white p-8 text-center shadow-lg shadow-sage/10">
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-sage-light/20 text-sage"><BadgeCheck size={32} /></div>
+                <h1 className="mt-5 text-2xl font-bold text-slate-900">You supported an existing grievance</h1>
+                <p className="mt-2 text-sm text-slate-600">Your support has been added to grievance <strong>#{id}</strong>.</p>
+                <p className="mt-2 text-xs text-slate-500">Total citizens reporting this issue: {supported.supporter_count}</p>
+                <div className="mt-6 flex flex-wrap justify-center gap-3">
+                    <Button to={"/citizen/grievances/" + id}>View grievance</Button>
+                    <Button to="/citizen/grievances" variant="secondary">My grievances</Button>
+                    <Button variant="ghost" onClick={() => { setSupported(null); setView("home"); }}>Back to portal</Button>
                 </div>
             </div>
         );
     }
 
     return (
-        <div className="mx-auto max-w-4xl space-y-6">
+        <div className="citizen-portal-enter mx-auto max-w-5xl space-y-7">
+            <section className="relative overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-[#637c68] via-[#718b75] to-[#849d83] px-6 py-8 text-white shadow-xl shadow-sage/15 sm:px-9 sm:py-10">
+                <div className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full border border-white/10 bg-white/5" />
+                <div className="pointer-events-none absolute -bottom-32 right-28 h-64 w-64 rounded-full bg-white/5" />
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-6">
+                    <div className="max-w-2xl">
+                        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 backdrop-blur">
+                            <Sparkles size={14} /> Citizen support centre
+                        </div>
+                        <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">Your voice matters.<br />We are here to help.</h1>
+                        <p className="mt-3 max-w-xl text-sm leading-6 text-white/85">Report a public-service issue, follow your submissions and stay informed as your grievance moves towards resolution.</p>
+                        <div className="mt-5 flex flex-wrap items-center gap-4 text-xs text-white/80">
+                            <span className="inline-flex items-center gap-1.5"><ShieldCheck size={15} /> Secure submissions</span>
+                            <span className="inline-flex items-center gap-1.5"><UsersRound size={15} /> Community support</span>
+                            <span className="inline-flex items-center gap-1.5"><AudioLines size={15} /> Marathi · Hindi · English</span>
+                        </div>
+                    </div>
+                    <div className="relative hidden h-36 w-36 items-center justify-center rounded-[2rem] border border-white/20 bg-white/10 shadow-inner backdrop-blur sm:flex">
+                        <div className="absolute inset-3 rounded-[1.5rem] border border-dashed border-white/30" />
+                        <ShieldCheck size={64} strokeWidth={1.35} className="citizen-hero-mark text-white drop-shadow-md" />
+                        <span className="absolute -right-2 -top-2 flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-sage shadow-lg"><BadgeCheck size={20} /></span>
+                    </div>
+                </div>
+            </section>
+
             <div>
-                <h1 className="text-2xl font-bold text-slate-800">Submit a Grievance</h1>
-                <p className="mt-2 text-sm text-slate-500">
-                    Describe the issue, select its official category, and tell us where it happened. GrievSathi will apply the category's policy before routing it.
-                </p>
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <h2 className="text-xl font-bold text-slate-900">How can we help you today?</h2>
+                        <p className="mt-1 text-sm text-slate-500">Choose what you would like to do.</p>
+                    </div>
+                    <span className="rounded-full bg-sage-light/15 px-3 py-1.5 text-xs font-semibold text-sage">Citizen services</span>
+                </div>
+                <div className="grid gap-5 md:grid-cols-2">
+                    <button
+                        type="button"
+                        onClick={() => { setSubmitError(""); setView("wizard"); }}
+                        className="citizen-portal-card group relative overflow-hidden rounded-[1.5rem] border border-sage/25 bg-white p-6 text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-sage/55 hover:shadow-xl hover:shadow-sage/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sage/20 active:scale-[0.99] sm:p-7"
+                    >
+                        <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-sage-light/10 transition duration-500 group-hover:scale-150 group-hover:bg-sage-light/20" />
+                        <div className="relative z-10 flex items-start justify-between gap-4">
+                            <span className="citizen-portal-icon flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-sage to-[#94ad8c] text-white shadow-lg shadow-sage/20">
+                                <FilePlus2 size={31} />
+                            </span>
+                            <span className="rounded-full bg-sage-light/15 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-sage">Start here</span>
+                        </div>
+                        <div className="relative z-10 mt-6">
+                            <h3 className="text-xl font-bold text-slate-900">Register a new grievance</h3>
+                            <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">Answer a few simple questions, speak in Marathi, Hindi or English, and add photos if you have them.</p>
+                            <span className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-sage transition group-hover:gap-3">Start registration <ArrowRight size={17} /></span>
+                        </div>
+                    </button>
+
+                    <Link
+                        to="/citizen/grievances"
+                        className="citizen-portal-card group relative overflow-hidden rounded-[1.5rem] border border-violet-200 bg-gradient-to-br from-white to-violet-50/60 p-6 text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-violet-300 hover:shadow-xl hover:shadow-violet-900/5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-200 active:scale-[0.99] sm:p-7"
+                    >
+                        <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-violet-100/50 transition duration-500 group-hover:scale-150 group-hover:bg-violet-100" />
+                        <div className="relative z-10 flex items-start justify-between gap-4">
+                            <span className="citizen-portal-icon flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-500 text-white shadow-lg shadow-violet-500/20">
+                                <ClipboardList size={30} />
+                            </span>
+                            <span className="rounded-full bg-violet-100 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-700">Track progress</span>
+                        </div>
+                        <div className="relative z-10 mt-6">
+                            <h3 className="text-xl font-bold text-slate-900">My submitted grievances</h3>
+                            <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">View grievance IDs, check department updates, follow resolution progress and support similar public issues.</p>
+                            <span className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-violet-700 transition group-hover:gap-3">View my grievances <ArrowRight size={17} /></span>
+                        </div>
+                    </Link>
+                </div>
             </div>
 
-            <NaturalIntakePanel
-                categories={categories}
-                onApply={(draft) => {
-                    setForm({
-                        title: draft.title,
-                        description: draft.description,
-                        location: draft.location,
-                        category_code: draft.category_code,
-                    });
-                    setUrgency(draft.urgency || "medium");
-                    setMatches([]);
-                    setError("");
-                }}
-            />
-
-            <form onSubmit={handleSubmit} className="space-y-6 rounded-2xl border border-beige bg-white p-6 shadow-sm sm:p-8">
-                <div className="flex items-center gap-3 border-b border-beige pb-5">
-                    <div className="rounded-xl bg-sage-light/30 p-3 text-sage"><FileText size={22} /></div>
-                    <div>
-                        <h2 className="font-semibold">Complaint Information</h2>
-                        <p className="text-xs text-slate-500">Our AI agents will classify and route your complaint.</p>
-                    </div>
-                </div>
-
-                <div>
-                    <label htmlFor="grievance-category" className="mb-1.5 block text-sm font-medium text-slate-700">
-                        Grievance category <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                        id="grievance-category"
-                        name="category_code"
-                        value={form.category_code}
-                        onChange={handleChange}
-                        required
-                        disabled={categoriesLoading || categories.length === 0}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-sage disabled:bg-slate-50"
-                    >
-                        <option value="">{categoriesLoading ? "Loading categories..." : "Select the category related to your issue"}</option>
-                        {categories.map((category) => (
-                            <option key={category.category_code} value={category.category_code}>
-                                {category.category} — {category.subcategory}
-                            </option>
-                        ))}
-                    </select>
-                    {categoryError && <p role="alert" className="mt-2 text-xs text-red-600">Unable to load categories: {categoryError}</p>}
-                    {!categoriesLoading && !categoryError && categories.length === 0 && <p className="mt-2 text-xs text-red-600">No categories are available. Please contact the administrator.</p>}
-                </div>
-
-                <Input
-                    label="Complaint title"
-                    name="title"
-                    value={form.title}
-                    onChange={handleChange}
-                    placeholder="e.g. Water pipeline leaking near my home"
-                    maxLength={200}
-                    minLength={3}
-                    required
-                />
-
-                <div>
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-                        <label htmlFor="grievance-description" className="block text-sm font-medium text-slate-700">
-                            Complaint description <span className="text-red-500">*</span>
-                        </label>
-                        <div className="flex items-center gap-2">
-                            <label htmlFor="speech-language" className="sr-only">Speech language</label>
-                            <select id="speech-language" value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)} disabled={isListening} className="rounded-lg border border-beige bg-white px-2 py-2 text-xs text-slate-700" aria-label="Speech language">
-                                <option value="mr-IN">मराठी</option>
-                                <option value="hi-IN">हिन्दी</option>
-                                <option value="en-IN">English (India)</option>
-                            </select>
-                            <Button type="button" size="sm" variant="secondary" onClick={toggleSpeechInput}>
-                                {isListening ? <MicOff size={16} /> : <Mic size={16} />}
-                                {isListening ? "Stop" : "Speak"}
-                            </Button>
+            <div className="grid gap-3 sm:grid-cols-3">
+                {[
+                    { icon: AudioLines, title: "Speak your language", text: "Guided questions in Marathi, Hindi and English." },
+                    { icon: MapPinned, title: "Share the location", text: "Tell us where it happened or optionally use GPS." },
+                    { icon: BadgeCheck, title: "Track every update", text: "Keep your grievance ID and follow progress." }
+                ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                        <div key={item.title} className="flex items-center gap-3 rounded-2xl border border-slate-200/70 bg-white/75 p-4 transition hover:-translate-y-0.5 hover:border-sage/30 hover:shadow-md">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sage-light/15 text-sage"><Icon size={19} /></span>
+                            <div><p className="text-xs font-bold text-slate-800">{item.title}</p><p className="mt-1 text-[11px] leading-4 text-slate-500">{item.text}</p></div>
                         </div>
-                    </div>
-                    <Textarea name="description" id="grievance-description" value={form.description} onChange={handleChange} placeholder="Type your complaint here, or use Speak to dictate it in Marathi, Hindi or English." rows={5} minLength={10} maxLength={10000} required />
-                    <p className="mt-1.5 text-xs text-slate-500">You can type and edit the text at any time. Speech is added to the existing description.</p>
-                    {speechMessage && <p role="status" aria-live="polite" className={"mt-2 text-xs " + (isListening ? "text-sage" : "text-slate-500")}>{speechMessage}</p>}
-                </div>
-
-                <Input
-                    label="Issue location"
-                    name="location"
-                    value={form.location}
-                    onChange={handleChange}
-                    placeholder="Enter area, street, landmark, taluka or city"
-                    icon={MapPin}
-                    maxLength={255}
-                    minLength={2}
-                    required
-                />
-
-                <section className="rounded-xl border border-beige p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                            <p className="text-sm font-semibold text-slate-800">Incident coordinates (optional)</p>
-                            <p className="mt-1 max-w-xl text-xs text-slate-500">Share your device's GPS location so GrievSathi can identify nearby reports about the same incident. Your typed issue location remains required.</p>
-                        </div>
-                        <Button type="button" size="sm" variant="secondary" onClick={captureGps} loading={false}>
-                            <MapPin size={15} /> {gpsLocation ? "Refresh GPS location" : "Use my current location"}
-                        </Button>
-                    </div>
-                    {gpsLocation ? (
-                        <div className="mt-3 rounded-lg bg-sage-light/20 p-3">
-                            <p className="text-xs font-semibold text-sage">GPS location captured</p>
-                            <p className="mt-1 break-all font-mono text-xs text-slate-700">Latitude: {gpsLocation.latitude.toFixed(6)} · Longitude: {gpsLocation.longitude.toFixed(6)}</p>
-                            <p className="mt-1 text-xs text-slate-500">Accuracy: approximately {Math.round(gpsLocation.accuracy)} m. Coordinates will be sent with this grievance.</p>
-                            <button type="button" className="mt-2 text-xs font-semibold text-red-600" onClick={() => { setGpsLocation(null); setGpsMessage("GPS location removed. You can still submit without it."); }}>Remove coordinates</button>
-                        </div>
-                    ) : (
-                        <p className="mt-3 text-xs text-slate-500">No GPS coordinates attached. You can still submit your grievance without sharing device location.</p>
-                    )}
-                    {gpsMessage && <p role="status" aria-live="polite" className="mt-2 text-xs text-slate-600">{gpsMessage}</p>}
-                </section>
-
-                <section className="rounded-xl border border-beige p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div><p className="text-sm font-semibold text-slate-800">Photo evidence (optional)</p><p className="mt-1 text-xs text-slate-500">Add up to 3 JPG, PNG or WEBP photos, maximum 5 MB each.</p></div>
-                        <label className="cursor-pointer rounded-lg border border-sage px-3 py-2 text-xs font-semibold text-sage hover:bg-sage-light/20">
-                            Add photos
-                            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => {
-                                const chosen = Array.from(event.target.files || []);
-                                const valid = chosen.filter((file) => ["image/jpeg", "image/png", "image/webp"].includes(file.type) && file.size <= 5 * 1024 * 1024);
-                                setEvidencePhotos((current) => [...current, ...valid].slice(0, 3));
-                                if (valid.length !== chosen.length) setGpsMessage("Only JPG, PNG or WEBP photos up to 5 MB are accepted. Maximum 3 photos.");
-                                event.target.value = "";
-                            }} />
-                        </label>
-                    </div>
-                    {evidencePhotos.length > 0 && <ul className="mt-3 space-y-2">{evidencePhotos.map((photo, index) => <li key={photo.name + photo.lastModified + index} className="flex items-center justify-between rounded-lg bg-cream px-3 py-2 text-xs"><span className="truncate">{photo.name} · {(photo.size / 1024 / 1024).toFixed(2)} MB</span><button type="button" className="ml-3 font-semibold text-red-600" onClick={() => setEvidencePhotos((current) => current.filter((_, i) => i !== index))}>Remove</button></li>)}</ul>}
-                </section>
-
-                <div>
-                    <label htmlFor="grievance-urgency" className="mb-1.5 block text-sm font-medium text-slate-700">Urgency</label>
-                    <select
-                        id="grievance-urgency"
-                        value={urgency || "medium"}
-                        onChange={(event) => setUrgency(event.target.value)}
-                        className="w-full rounded-xl border border-beige bg-white px-3 py-3 text-sm outline-none focus:border-sage"
-                    >
-                        <option value="low">Low — can be addressed routinely</option>
-                        <option value="medium">Medium — needs attention</option>
-                        <option value="high">High — needs prompt attention</option>
-                        <option value="critical">Critical — immediate safety concern</option>
-                    </select>
-                    <p className="mt-1.5 text-xs text-slate-500">Confirm or change the suggested urgency. Safety and policy rules may still require human review.</p>
-                </div>
-
-                <div className="border-t border-beige pt-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div><p className="text-sm font-semibold text-slate-800">Check for an existing complaint</p><p className="mt-1 text-xs text-slate-500">Find open reports about the same issue and add your support instead of creating a duplicate.</p></div>
-                        <Button type="button" variant="secondary" onClick={searchSimilar} loading={checkingMatches} disabled={form.title.trim().length < 3 || form.description.trim().length < 10 || form.location.trim().length < 2}>Find similar grievances</Button>
-                    </div>
-                    {matches.length > 0 && <div className="mt-4 space-y-3">
-                        <Notice tone="info">We found potentially related open grievances. Review the details before deciding whether to support one.</Notice>
-                        {matches.map((match) => <article key={match.id} className="rounded-xl border border-beige p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-slate-800">Grievance #{match.id}: {match.title}</p><span className="rounded-full bg-sage-light/30 px-2 py-1 text-xs font-semibold text-sage">{match.similarity_score}% match</span></div>
-                            <p className="mt-2 text-xs text-slate-600">{match.description}</p>
-                            <p className="mt-2 text-xs text-slate-500">Location: {match.location || "Not provided"} · {match.supporter_count} citizen(s) reporting</p>
-                            <Button type="button" size="sm" className="mt-3" onClick={() => supportExisting(match)} loading={checkingMatches}>Support this grievance</Button>
-                        </article>)}
-                    </div>}
-                </div>
-                <Notice tone="info">
-                    Your selected category is checked against the official category master. Sensitive cases are still sent to the System Admin for review before department routing.
-                </Notice>
-
-                {error && <Notice tone="error">{error}</Notice>}
-
-                <div className="flex justify-end border-t border-beige pt-5">
-                    <Button type="submit" icon={Send} loading={submitting} disabled={categoriesLoading || categories.length === 0 || !form.category_code}>
-                        Submit grievance
-                    </Button>
-                </div>
-            </form>
+                    );
+                })}
+            </div>
         </div>
     );
+}
+
+function MapPinIcon() {
+    return <MapPin size={18} />;
 }
 
 export default SubmitGrievance;
