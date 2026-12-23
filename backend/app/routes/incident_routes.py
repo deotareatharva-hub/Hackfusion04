@@ -1,11 +1,14 @@
 """Incident feeds and shared incident updates with per-grievance citizen fan-out."""
 
+import hashlib
 import json
 import math
+import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -18,9 +21,13 @@ from app.models.grievance_category import GrievanceCategory
 from app.models.incident import Incident, IncidentEvent, IncidentGrievance
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.user import User
-from app.models.workflow import GrievanceSupporter
+from app.models.user_security import StaffInvitation
+from app.models.workflow import GrievanceSupporter, Notification, Resolution
+from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
+from app.services.grievance_email_events import queue_grievance_status_email_event
 from app.services.incident_impact import calculate_incident_impact, detect_safety_signal
 from app.services.incident_notifications import notify_incident_citizens
+from app.services.staff_invitations import build_staff_invitation_url
 
 router = APIRouter(prefix="/api/incidents", tags=["Incidents"])
 
@@ -32,6 +39,10 @@ class IncidentUpdateRequest(BaseModel):
     title: str = Field(min_length=3, max_length=160)
     message: str = Field(min_length=5, max_length=1000)
     status: IncidentStatus | None = None
+
+
+class IncidentAssignRequest(BaseModel):
+    officer_id: int
 
 
 def _as_utc(value: datetime | None) -> datetime | None:
@@ -272,6 +283,19 @@ def list_incidents(
             }
             for g in visible_grievances
         ]
+        resolution_rows = db.query(Resolution).filter(
+            Resolution.grievance_id.in_(grievance_ids)
+        ).all()
+        resolution_by_grievance = {row.grievance_id: row for row in resolution_rows}
+        can_assign = (
+            (incident.status or "").lower() not in {"resolved", "closed"}
+            and all(not g.requires_human_review and (g.status or "").lower() in {"submitted", "assigned"} for g in all_grievances)
+            and all(
+                resolution_by_grievance[g.id].status == "assigned"
+                for g in all_grievances
+                if g.id in resolution_by_grievance
+            )
+        )
         open_priority = (
             impact["priority"]
             if (incident.status or "").lower() not in {"resolved", "closed"}
@@ -309,6 +333,7 @@ def list_incidents(
                 else "single_officer" if len(assigned_officer_ids) == 1
                 else "multiple_officers"
             ),
+            "can_assign": can_assign,
             "assigned_grievance_count": assigned_grievance_count,
             "assigned_officers": assigned_officer_names,
             "impact_score": impact["score"],
@@ -329,6 +354,309 @@ def list_incidents(
     ))
     return result
 
+
+
+@router.post("/{incident_id}/assign")
+def assign_incident(
+    incident_id: int,
+    data: IncidentAssignRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Assign one shared incident to one officer, retaining child case workflows.
+
+    Existing Resolution rows stay one-per-grievance so citizens can continue
+    tracking, reviewing, and confirming their own reference independently.
+    The officer receives one incident assignment notification and one
+    assignment email event for the shared task.
+    """
+    if current_user.role != "department_admin":
+        raise HTTPException(status_code=403, detail="Only department admins can assign shared incidents.")
+
+    profile = db.query(DepartmentAdmin).filter(
+        DepartmentAdmin.user_id == current_user.id
+    ).first()
+    if not profile:
+        raise HTTPException(status_code=403, detail="Department admin profile is missing.")
+
+    incident = _get_incident(db, incident_id)
+    if incident.department_id != profile.department_id:
+        raise HTTPException(status_code=404, detail="Incident not found in your department.")
+
+    linked_rows = (
+        db.query(IncidentGrievance, Grievance)
+        .join(Grievance, Grievance.id == IncidentGrievance.grievance_id)
+        .filter(
+            IncidentGrievance.incident_id == incident.id,
+            IncidentGrievance.link_status == "confirmed",
+        )
+        .with_for_update()
+        .all()
+    )
+    grievances = [grievance for _, grievance in linked_rows]
+    if not grievances:
+        raise HTTPException(status_code=409, detail="This incident has no confirmed grievance reports.")
+
+    if incident.status in {"resolved", "closed"}:
+        raise HTTPException(status_code=409, detail="A resolved or closed incident cannot be assigned.")
+
+    blocked = [
+        grievance.id for grievance in grievances
+        if grievance.requires_human_review or grievance.status == "pending_review"
+    ]
+    if blocked:
+        raise HTTPException(
+            status_code=409,
+            detail="This incident contains reports requiring System Admin review. Review those cases before assignment.",
+        )
+
+    invalid_statuses = [
+        grievance.id for grievance in grievances
+        if (grievance.status or "").lower() not in {"submitted", "assigned"}
+    ]
+    if invalid_statuses:
+        raise HTTPException(
+            status_code=409,
+            detail="Work has already started on one or more linked reports. This incident cannot be reassigned as a group.",
+        )
+
+    resolutions = db.query(Resolution).filter(
+        Resolution.grievance_id.in_([g.id for g in grievances])
+    ).all()
+    resolution_by_grievance = {row.grievance_id: row for row in resolutions}
+    advanced_resolutions = [
+        row.grievance_id for row in resolutions if row.status != "assigned"
+    ]
+    if advanced_resolutions:
+        raise HTTPException(
+            status_code=409,
+            detail="One or more linked reports have progressed beyond assignment and cannot be reassigned as a group.",
+        )
+
+    officer = db.query(Officer).filter(
+        Officer.user_id == data.officer_id,
+        Officer.department_id == profile.department_id,
+        Officer.availability_status == "available",
+    ).first()
+    officer_user = db.query(User).filter(
+        User.id == data.officer_id,
+        User.role == "officer",
+    ).first()
+    if not officer or not officer_user:
+        raise HTTPException(status_code=409, detail="This officer is not available in your department.")
+
+    is_pending_activation = not officer_user.is_active and officer.activation_pending
+    if not officer_user.is_active and not is_pending_activation:
+        raise HTTPException(status_code=409, detail="This officer account is inactive and cannot be assigned.")
+    if officer_user.is_active and officer.availability_status != "available":
+        raise HTTPException(status_code=409, detail="This officer is not currently available for assignment.")
+
+    if all(
+        grievance.status == "assigned"
+        and grievance.assigned_officer_id == officer.user_id
+        and grievance.id in resolution_by_grievance
+        and resolution_by_grievance[grievance.id].assigned_officer_id == officer.user_id
+        for grievance in grievances
+    ):
+        return {
+            "success": True,
+            "already_assigned": True,
+            "incident_id": incident.id,
+            "incident_code": incident.incident_code,
+            "officer_id": officer_user.id,
+            "officer_name": officer_user.full_name,
+            "assigned_grievance_count": len(grievances),
+            "activation_required": is_pending_activation,
+            "notification_status": "already_assigned",
+        }
+
+    now = datetime.now(timezone.utc)
+    previous_officer_ids = {
+        grievance.assigned_officer_id
+        for grievance in grievances
+        if grievance.assigned_officer_id and grievance.assigned_officer_id != officer.user_id
+    }
+    previous_officer_ids.update(
+        row.assigned_officer_id
+        for row in resolutions
+        if row.assigned_officer_id and row.assigned_officer_id != officer.user_id
+    )
+    previous_status_by_id = {grievance.id: grievance.status for grievance in grievances}
+
+    if is_pending_activation:
+        raw_token = secrets.token_urlsafe(32)
+        invitation_expires_at = now + timedelta(hours=24)
+        try:
+            activation_url = build_staff_invitation_url(raw_token)
+        except RuntimeError as exc:
+            db.rollback()
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        db.query(StaffInvitation).filter(
+            StaffInvitation.user_id == officer_user.id,
+            StaffInvitation.accepted_at.is_(None),
+            StaffInvitation.revoked_at.is_(None),
+        ).update({"revoked_at": now}, synchronize_session=False)
+        db.add(StaffInvitation(
+            user_id=officer_user.id,
+            email=officer_user.email,
+            full_name=officer_user.full_name,
+            role="officer",
+            department_id=profile.department_id,
+            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+            expires_at=invitation_expires_at,
+            created_by_user_id=current_user.id,
+        ))
+        officer.availability_status = "busy"
+    else:
+        activation_url = None
+        invitation_expires_at = None
+
+    for grievance in grievances:
+        resolution = resolution_by_grievance.get(grievance.id)
+        if resolution is None:
+            resolution = Resolution(
+                grievance_id=grievance.id,
+                assigned_officer_id=officer.user_id,
+                assigned_by_user_id=current_user.id,
+                status="assigned",
+            )
+            db.add(resolution)
+        else:
+            resolution.assigned_officer_id = officer.user_id
+            resolution.assigned_by_user_id = current_user.id
+            resolution.status = "assigned"
+
+        grievance.assigned_officer_id = officer.user_id
+        grievance.status = "assigned"
+
+    first_grievance = grievances[0]
+    citizen_status_events = []
+    for grievance in grievances:
+        event = queue_grievance_status_email_event(
+            db,
+            grievance,
+            previous_status_by_id[grievance.id],
+            grievance.status,
+        )
+        if event is not None:
+            citizen_status_events.append(event)
+
+    for previous_officer_id in previous_officer_ids:
+        db.add(Notification(
+            user_id=previous_officer_id,
+            grievance_id=first_grievance.id,
+            type="status",
+            title="Shared incident reassigned",
+            message=f"Incident {incident.incident_code} has been reassigned to another officer.",
+        ))
+
+    db.add(Notification(
+        user_id=officer_user.id,
+        grievance_id=first_grievance.id,
+        type="assignment",
+        title="New shared incident assigned",
+        message=(
+            f"Incident {incident.incident_code} — {incident.title} — has been assigned to you. "
+            f"It contains {len(grievances)} individually tracked citizen report(s)."
+        )[:1000],
+    ))
+
+    citizen_fanout = notify_incident_citizens(
+        db=db,
+        incident_id=incident.id,
+        notification_type="assignment",
+        title="Officer assigned to shared incident",
+        message=(
+            f"An officer has been assigned to incident {incident.incident_code}. "
+            "Your individual grievance reference and status remain available."
+        ),
+    )
+
+    department = db.query(Department).filter(
+        Department.id == profile.department_id
+    ).first()
+    frontend_origin = next(
+        (
+            origin.strip().rstrip("/")
+            for origin in os.getenv("FRONTEND_ORIGINS", "").split(",")
+            if origin.strip()
+        ),
+        "",
+    )
+    is_sensitive = any(
+        grievance.is_sensitive or grievance.identity_hiding for grievance in grievances
+    )
+    automation_data = {
+        "recipient": {"name": officer_user.full_name, "email": officer_user.email},
+        "assignment": {
+            "assigned_by": current_user.full_name,
+            "department_name": department.name if department else "",
+        },
+        "grievance": {
+            "id": first_grievance.id,
+            "reference": f"GRV-{first_grievance.id:06d}",
+            "title": "Confidential shared incident" if is_sensitive else incident.title,
+            "incident_code": incident.incident_code,
+            "linked_report_count": len(grievances),
+            "grievance_references": (
+                [] if is_sensitive else [f"GRV-{g.id:06d}" for g in grievances]
+            ),
+            "department_name": department.name if department else "",
+            "category_code": None if is_sensitive else incident.category_code,
+            "location": None if is_sensitive else incident.location_label,
+            "priority": max(
+                (g.priority or "medium" for g in grievances),
+                key=lambda value: {"critical": 4, "high": 3, "medium": 2, "low": 1}.get(value.lower(), 0),
+            ),
+            "sensitive": is_sensitive,
+        },
+        "activation": {
+            "required": is_pending_activation,
+            "url": activation_url,
+            "expires_at": invitation_expires_at.isoformat() if invitation_expires_at else None,
+        },
+        "dashboard_url": frontend_origin,
+    }
+
+    try:
+        assignment_event = queue_automation_event(
+            db,
+            event_type="grievance.officer_assigned",
+            data=automation_data,
+        )
+        db.commit()
+    except RuntimeError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=503,
+            detail="The assignment email cannot be queued securely. Configure AUTOMATION_EVENT_ENCRYPTION_KEY or MFA_ENCRYPTION_KEY in Render.",
+        ) from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to save the shared incident assignment and notification event.",
+        ) from exc
+
+    background_tasks.add_task(dispatch_automation_event, assignment_event.event_id)
+    for event in citizen_status_events:
+        background_tasks.add_task(dispatch_automation_event, event.event_id)
+
+    return {
+        "success": True,
+        "already_assigned": False,
+        "incident_id": incident.id,
+        "incident_code": incident.incident_code,
+        "officer_id": officer_user.id,
+        "officer_name": officer_user.full_name,
+        "assigned_grievance_count": len(grievances),
+        "affected_citizen_notification_count": citizen_fanout["notification_count"],
+        "activation_required": is_pending_activation,
+        "assignment_email_status": "queued",
+        "individual_grievance_statuses_updated": True,
+    }
 
 @router.post("/{incident_id}/updates", status_code=201)
 def publish_incident_update(
