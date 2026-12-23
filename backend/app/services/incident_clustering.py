@@ -180,6 +180,185 @@ def _skip(reason: str, *, retryable: bool = False) -> dict:
     return {"status": "skipped", "reason": reason, "retryable": retryable}
 
 
+
+
+def _find_standalone_matches(
+    db: Session,
+    grievance: Grievance,
+    grievance_vector: list[float] | None,
+    now: datetime,
+) -> list[dict]:
+    """Find eligible recent grievances that do not yet belong to an incident.
+
+    These records are important during provider outages and for older reports
+    that were submitted before incident clustering became reliable. A matched
+    standalone record is promoted into a shared incident by the caller.
+    """
+    cutoff = now - timedelta(hours=TIME_WINDOW_HOURS)
+    reference_time = _aware_utc(getattr(grievance, "created_at", None) or now)
+    candidates = (
+        db.query(Grievance)
+        .outerjoin(
+            IncidentGrievance,
+            IncidentGrievance.grievance_id == Grievance.id,
+        )
+        .filter(
+            IncidentGrievance.id.is_(None),
+            Grievance.id != grievance.id,
+            Grievance.category_code == grievance.category_code,
+            Grievance.department_id == grievance.department_id,
+            Grievance.created_at >= cutoff,
+            Grievance.created_at <= now,
+            Grievance.status.notin_(
+                ["pending_review", "resolved", "closed", "awaiting_citizen"]
+            ),
+            Grievance.is_sensitive.is_not(True),
+            Grievance.requires_human_review.is_(False),
+            Grievance.identity_hiding.is_(False),
+        )
+        .order_by(Grievance.created_at.desc())
+        .limit(200)
+        .all()
+    )
+
+    has_gps = _safe_coordinates(grievance.latitude, grievance.longitude)
+    matches = []
+    for candidate in candidates:
+        candidate_time = _aware_utc(candidate.created_at) if candidate.created_at else now
+        delta_seconds = abs(int((reference_time - candidate_time).total_seconds()))
+        if delta_seconds > TIME_WINDOW_HOURS * 3600:
+            continue
+
+        candidate_has_gps = _safe_coordinates(candidate.latitude, candidate.longitude)
+        if has_gps and candidate_has_gps:
+            distance = _haversine_meters(
+                grievance.latitude,
+                grievance.longitude,
+                candidate.latitude,
+                candidate.longitude,
+            )
+            if distance > MAX_DISTANCE_METERS:
+                continue
+            address_similarity = None
+            base_method = "geo_time"
+        else:
+            address_similarity = _address_similarity(
+                grievance.location, candidate.location
+            )
+            if address_similarity < MIN_ADDRESS_SIMILARITY:
+                continue
+            distance = None
+            base_method = "address_time"
+
+        candidate_vector = (
+            _valid_vector(candidate.incident_embedding)
+            if candidate.incident_embedding_model == EMBEDDING_MODEL else None
+        )
+        semantic_score = None
+        lexical_score = None
+        if grievance_vector is not None and candidate_vector is not None:
+            semantic_score = _cosine_similarity(grievance_vector, candidate_vector)
+            if semantic_score < MIN_SEMANTIC_SIMILARITY:
+                continue
+            similarity_component = semantic_score
+            match_method = "semantic_" + base_method
+        else:
+            lexical_score = _lexical_similarity(
+                grievance.title,
+                grievance.description,
+                candidate.title,
+                candidate.description,
+            )
+            if lexical_score < MIN_LEXICAL_SIMILARITY:
+                continue
+            similarity_component = lexical_score / 100.0
+            match_method = "lexical_" + base_method
+
+        location_score = (
+            max(0.0, 1.0 - distance / MAX_DISTANCE_METERS)
+            if distance is not None
+            else max(0.0, min(1.0, (address_similarity or 0.0) / 100.0))
+        )
+        time_score = max(
+            0.0, 1.0 - delta_seconds / (TIME_WINDOW_HOURS * 3600)
+        )
+        combined_score = (
+            0.80 * similarity_component
+            + 0.12 * location_score
+            + 0.08 * time_score
+        )
+        matches.append({
+            "grievance": candidate,
+            "semantic_score": semantic_score,
+            "lexical_score": lexical_score,
+            "distance": distance,
+            "address_similarity": address_similarity,
+            "delta_seconds": delta_seconds,
+            "match_method": match_method,
+            "score": combined_score,
+        })
+
+    matches.sort(key=lambda item: item["score"], reverse=True)
+    return matches[:MAX_CANDIDATES]
+
+
+def _persist_standalone_link(
+    db: Session,
+    incident: Incident,
+    match: dict,
+    *,
+    promoted: bool = False,
+) -> None:
+    """Attach a previously standalone report to an incident with an audit event."""
+    candidate = match["grievance"]
+    semantic_score = None if promoted else match["semantic_score"]
+    distance = 0.0 if promoted else match["distance"]
+    delta_seconds = 0 if promoted else match["delta_seconds"]
+    match_score = 1.0 if promoted else match["score"]
+    match_method = "standalone_promoted" if promoted else match["match_method"]
+
+    db.add(IncidentGrievance(
+        incident_id=incident.id,
+        grievance_id=candidate.id,
+        semantic_score=(
+            round(semantic_score, 6) if semantic_score is not None else None
+        ),
+        distance_meters=round(distance, 2) if distance is not None else None,
+        time_delta_seconds=delta_seconds,
+        match_score=round(match_score, 6),
+        match_method=match_method,
+        link_status="confirmed",
+    ))
+    db.add(IncidentEvent(
+        incident_id=incident.id,
+        event_type="incident_created" if promoted else "grievance_linked",
+        title=(
+            "Incident created from an existing report"
+            if promoted else "Existing standalone report grouped"
+        ),
+        message=(
+            f"Incident {incident.incident_code} was created from grievance "
+            f"#{candidate.id}; its individual reference and status remain independent."
+            if promoted else
+            f"Previously standalone grievance #{candidate.id} was linked to this "
+            "shared incident. Its individual reference and status remain independent."
+        ),
+        metadata_json=json.dumps({
+            "grievance_id": candidate.id,
+            "semantic_score": (
+                round(semantic_score, 6) if semantic_score is not None else None
+            ),
+            "lexical_score": None if promoted else match["lexical_score"],
+            "distance_meters": round(distance, 2) if distance is not None else None,
+            "address_similarity": None if promoted else match["address_similarity"],
+            "time_delta_seconds": delta_seconds,
+            "match_score": round(match_score, 6),
+            "match_method": match_method,
+            "standalone_promotion": promoted,
+        }),
+    ))
+
+
 def cluster_grievance(db: Session, grievance: Grievance) -> dict:
     """Create a root incident or link this individual grievance to one.
 
@@ -350,11 +529,22 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
                 "score": combined_score,
             }
 
+    # Search standalone reports as well as incident roots. This repairs older
+    # ungrouped records and prevents a valid duplicate from becoming a new root.
+    standalone_matches = _find_standalone_matches(
+        db, grievance, grievance_vector, now
+    )
+
     grievance.incident_embedding = grievance_vector
     grievance.incident_embedding_model = EMBEDDING_MODEL if grievance_vector is not None else None
 
     if best:
         incident = best["incident"]
+        # Fold every individually-qualified standalone report into the selected
+        # active root. The candidates have no existing incident link, so this
+        # cannot move a grievance away from an assigned or managed incident.
+        for standalone_match in standalone_matches:
+            _persist_standalone_link(db, incident, standalone_match)
         db.add(IncidentGrievance(
             incident_id=incident.id,
             grievance_id=grievance.id,
@@ -411,6 +601,104 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             "time_delta_seconds": best["delta_seconds"],
             "match_score": round(best["score"], 6),
             "match_method": best["match_method"],
+        }
+
+    if standalone_matches:
+        # No existing incident root matched, but one or more ungrouped reports
+        # did. Promote the strongest existing report to the root instead of
+        # opening a second incident and leaving the earlier reports invisible.
+        seed_match = standalone_matches[0]
+        seed = seed_match["grievance"]
+        seed_created_at = (
+            _aware_utc(seed.created_at) if seed.created_at else now
+        )
+        seed_has_gps = _safe_coordinates(seed.latitude, seed.longitude)
+        seed_vector = (
+            _valid_vector(seed.incident_embedding)
+            if seed.incident_embedding_model == EMBEDDING_MODEL else None
+        )
+        incident = Incident(
+            incident_code=f"INC-{uuid.uuid4().hex[:10].upper()}",
+            title=(seed.title or "").strip()[:200],
+            summary=(seed.description or "").strip()[:1000],
+            category_code=seed.category_code,
+            department_id=seed.department_id,
+            status="open",
+            latitude=seed.latitude if seed_has_gps else None,
+            longitude=seed.longitude if seed_has_gps else None,
+            location_label=seed.location,
+            embedding=seed_vector,
+            embedding_model=EMBEDDING_MODEL if seed_vector is not None else None,
+            first_reported_at=seed_created_at,
+            last_reported_at=now,
+        )
+        db.add(incident)
+        db.flush()
+
+        _persist_standalone_link(db, incident, seed_match, promoted=True)
+        for standalone_match in standalone_matches[1:]:
+            _persist_standalone_link(db, incident, standalone_match)
+
+        db.add(IncidentGrievance(
+            incident_id=incident.id,
+            grievance_id=grievance.id,
+            semantic_score=(
+                round(seed_match["semantic_score"], 6)
+                if seed_match["semantic_score"] is not None else None
+            ),
+            distance_meters=(
+                round(seed_match["distance"], 2)
+                if seed_match["distance"] is not None else None
+            ),
+            time_delta_seconds=seed_match["delta_seconds"],
+            match_score=round(seed_match["score"], 6),
+            match_method=seed_match["match_method"],
+            link_status="confirmed",
+        ))
+        db.add(IncidentEvent(
+            incident_id=incident.id,
+            event_type="grievance_linked",
+            title="New related grievance reported",
+            message=(
+                f"Grievance #{grievance.id} was linked to this incident. "
+                "Its individual reference and status remain independent."
+            ),
+            metadata_json=json.dumps({
+                "grievance_id": grievance.id,
+                "semantic_score": (
+                    round(seed_match["semantic_score"], 6)
+                    if seed_match["semantic_score"] is not None else None
+                ),
+                "lexical_score": seed_match["lexical_score"],
+                "distance_meters": (
+                    round(seed_match["distance"], 2)
+                    if seed_match["distance"] is not None else None
+                ),
+                "address_similarity": seed_match["address_similarity"],
+                "time_delta_seconds": seed_match["delta_seconds"],
+                "match_score": round(seed_match["score"], 6),
+                "match_method": seed_match["match_method"],
+                "matched_standalone_grievance_id": seed.id,
+            }),
+        ))
+        return {
+            "status": "linked",
+            "incident_id": incident.id,
+            "incident_code": incident.incident_code,
+            "semantic_score": (
+                round(seed_match["semantic_score"], 6)
+                if seed_match["semantic_score"] is not None else None
+            ),
+            "lexical_score": seed_match["lexical_score"],
+            "distance_meters": (
+                round(seed_match["distance"], 2)
+                if seed_match["distance"] is not None else None
+            ),
+            "address_similarity": seed_match["address_similarity"],
+            "time_delta_seconds": seed_match["delta_seconds"],
+            "match_score": round(seed_match["score"], 6),
+            "match_method": seed_match["match_method"],
+            "promoted_standalone_count": len(standalone_matches),
         }
 
     incident = Incident(
