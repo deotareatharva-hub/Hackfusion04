@@ -33,7 +33,7 @@ function AuthLayout({ title, subtitle, children }) {
                                 <span className="rounded-lg bg-white/15 p-2">
                                     <Icon size={18} />
                                 </span>
-                                {text}
+                                {t(text)}
                             </li>
                         ))}
                     </ul>
