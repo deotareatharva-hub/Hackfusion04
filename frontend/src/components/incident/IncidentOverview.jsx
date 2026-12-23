@@ -285,7 +285,7 @@ function IncidentOverview({
                                                 Assign this shared incident to one officer
                                             </label>
                                             <select
-                                                value={selectedOfficer[incident.id] || ""}
+                                                value={selectedOfficer[incident.id] || (officers[0]?.user_id ? String(officers[0].user_id) : "")}
                                                 onChange={(event) => setSelectedOfficer((current) => ({
                                                     ...current,
                                                     [incident.id]: event.target.value,
