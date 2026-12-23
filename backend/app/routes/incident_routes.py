@@ -247,6 +247,9 @@ def list_incidents(
         assigned_officer_ids = sorted({
             g.assigned_officer_id for g in all_grievances if g.assigned_officer_id is not None
         })
+        assigned_grievance_count = sum(
+            1 for g in all_grievances if g.assigned_officer_id is not None
+        )
         assigned_officers = db.query(User.id, User.full_name).filter(
             User.id.in_(assigned_officer_ids)
         ).all() if assigned_officer_ids else []
@@ -302,9 +305,11 @@ def list_incidents(
             "oldest_open_hours": round(oldest_open_hours, 1),
             "assignment_status": (
                 "unassigned" if not assigned_officer_ids
+                else "partially_assigned" if assigned_grievance_count < len(all_grievances)
                 else "single_officer" if len(assigned_officer_ids) == 1
                 else "multiple_officers"
             ),
+            "assigned_grievance_count": assigned_grievance_count,
             "assigned_officers": assigned_officer_names,
             "impact_score": impact["score"],
             "priority": open_priority,
