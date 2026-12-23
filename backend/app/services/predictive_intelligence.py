@@ -13,7 +13,7 @@ from app.models.department import Department
 from app.models.grievance import Grievance
 from app.models.grievance_category import GrievanceCategory
 from app.models.grievance_history import GrievanceHistory
-from app.models.role_profiles import DepartmentAdmin
+from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.sla_risk_alert import SlaRiskAlert
 from app.models.user import User
 from app.models.workflow import Notification
@@ -287,11 +287,249 @@ def _collect_live_predictions(db, benchmarks, now, department_id=None, persist_s
     return results
 
 
+
+WORKLOAD_FORECAST_LOOKBACK_DAYS = 365
+MIN_WORKLOAD_FORECAST_SAMPLE = 8
+STALE_WORKLOAD_HISTORY_DAYS = 45
+
+
+def build_department_workload_forecast(
+    departments,
+    history_rows,
+    active_grievances,
+    officers,
+    now=None,
+    department_id=None,
+):
+    """Build an explainable 7/30-day workload baseline for each department.
+
+    Incoming demand uses the department's trailing-365-day submission rate.
+    Historical completions use the trailing-365-day resolution-date rate.
+    Live active cases and current officer registrations are measured separately.
+    This is a planning baseline, not a calibrated ML probability or a capacity
+    guarantee; synthetic/stale history is explicitly labelled in the response.
+    """
+    now = _utc(now or datetime.now(timezone.utc))
+    today = now.date()
+    cutoff = today - timedelta(days=WORKLOAD_FORECAST_LOOKBACK_DAYS)
+
+    selected_departments = [
+        item for item in departments
+        if department_id is None or item.id == department_id
+    ]
+
+    history_by_department = defaultdict(list)
+    for row in history_rows:
+        if not _privacy_eligible(row):
+            continue
+        department_code = getattr(row, "department_code", None)
+        submitted = getattr(row, "submission_date", None)
+        if (
+            not department_code or not submitted
+            or submitted < cutoff or submitted > today
+        ):
+            continue
+        history_by_department[department_code].append(row)
+
+    active_by_department = defaultdict(list)
+    for grievance in active_grievances:
+        if (
+            getattr(grievance, "is_sensitive", False)
+            or getattr(grievance, "identity_hiding", False)
+            or (getattr(grievance, "status", "") or "").lower() not in ACTIVE_STATUSES
+        ):
+            continue
+        if getattr(grievance, "department_id", None) is not None:
+            active_by_department[grievance.department_id].append(grievance)
+
+    officers_by_department = defaultdict(list)
+    for officer in officers:
+        if getattr(officer, "department_id", None) is not None:
+            officers_by_department[officer.department_id].append(officer)
+
+    forecasts = []
+    warnings = set()
+    for department in selected_departments:
+        rows = history_by_department.get(department.department_code, [])
+        active_cases = active_by_department.get(department.id, [])
+        registered_officers = officers_by_department.get(department.id, [])
+        active_officer_count = sum(
+            1 for officer in registered_officers
+            if getattr(officer, "availability_status", "available") in {"available", "busy"}
+            and not bool(getattr(officer, "activation_pending", False))
+        )
+
+        sample_size = len(rows)
+        origins = {
+            (getattr(row, "data_origin", None) or "").strip().lower()
+            for row in rows
+            if getattr(row, "data_origin", None)
+        }
+        synthetic_only = bool(origins) and all(
+            "synthetic" in origin or "demo" in origin for origin in origins
+        )
+        latest_submission = max(
+            (row.submission_date for row in rows if row.submission_date),
+            default=None,
+        )
+        history_age_days = (
+            max(0, (today - latest_submission).days)
+            if latest_submission else None
+        )
+
+        completed_rows = [
+            row for row in rows
+            if (getattr(row, "status", "") or "").strip().lower() in TERMINAL_HISTORY_STATUSES
+            and getattr(row, "resolution_date", None) is not None
+            and cutoff <= row.resolution_date <= today
+        ]
+        completion_sample_size = len(completed_rows)
+
+        if sample_size >= MIN_WORKLOAD_FORECAST_SAMPLE:
+            incoming_7d = round(sample_size * 7 / WORKLOAD_FORECAST_LOOKBACK_DAYS, 1)
+            incoming_30d = round(sample_size * 30 / WORKLOAD_FORECAST_LOOKBACK_DAYS, 1)
+        else:
+            incoming_7d = None
+            incoming_30d = None
+
+        if completion_sample_size >= MIN_WORKLOAD_FORECAST_SAMPLE:
+            expected_completions_30d = round(
+                completion_sample_size * 30 / WORKLOAD_FORECAST_LOOKBACK_DAYS, 1
+            )
+        else:
+            expected_completions_30d = None
+
+        current_active = len(active_cases)
+        projected_active_30d = (
+            round(max(0.0, current_active + incoming_30d - expected_completions_30d), 1)
+            if incoming_30d is not None
+            and expected_completions_30d is not None
+            and active_officer_count > 0
+            else None
+        )
+        active_per_officer = (
+            round(current_active / active_officer_count, 1)
+            if active_officer_count else None
+        )
+
+        if not sample_size:
+            data_quality = "insufficient_history"
+            warnings.add(
+                f"{department.name}: no eligible historical submissions in the last 365 days; demand forecast is unavailable."
+            )
+        elif synthetic_only:
+            data_quality = "synthetic_demo"
+            warnings.add(
+                "Historical workload records are synthetic/demo data. Forecasts are illustrative and must not drive real staffing decisions."
+            )
+        elif history_age_days is not None and history_age_days > STALE_WORKLOAD_HISTORY_DAYS:
+            data_quality = "stale_history"
+            warnings.add(
+                f"{department.name}: latest historical submission is {history_age_days} days old; refresh the history before operational use."
+            )
+        elif sample_size < MIN_WORKLOAD_FORECAST_SAMPLE:
+            data_quality = "limited_sample"
+        else:
+            data_quality = "historical_baseline"
+
+        staffing_gap = active_officer_count == 0 and (
+            current_active > 0 or (incoming_30d is not None and incoming_30d > 0)
+        )
+        if staffing_gap:
+            warnings.add(
+                f"{department.name}: no active officers are registered; projected net backlog is withheld."
+            )
+
+        forecasts.append({
+            "department_id": department.id,
+            "department_code": department.department_code,
+            "department_name": department.name,
+            "current_active_cases": current_active,
+            "registered_officers": len(registered_officers),
+            "active_officers": active_officer_count,
+            "active_cases_per_officer": active_per_officer,
+            "expected_incoming_7d": incoming_7d,
+            "expected_incoming_30d": incoming_30d,
+            "historical_completions_365d": completion_sample_size,
+            "expected_completions_30d": expected_completions_30d,
+            "projected_active_cases_30d": projected_active_30d,
+            "staffing_gap": staffing_gap,
+            "historical_submission_sample_size": sample_size,
+            "latest_history_submission": latest_submission.isoformat() if latest_submission else None,
+            "history_age_days": history_age_days,
+            "data_quality": data_quality,
+            "forecast_basis": "trailing_365_day_department_average",
+        })
+
+    available_incoming_7d = [
+        item["expected_incoming_7d"] for item in forecasts
+        if item["expected_incoming_7d"] is not None
+    ]
+    available_incoming_30d = [
+        item["expected_incoming_30d"] for item in forecasts
+        if item["expected_incoming_30d"] is not None
+    ]
+    available_completions_30d = [
+        item["expected_completions_30d"] for item in forecasts
+        if item["expected_completions_30d"] is not None
+    ]
+    available_projected_active = [
+        item["projected_active_cases_30d"] for item in forecasts
+        if item["projected_active_cases_30d"] is not None
+    ]
+
+    return {
+        "generated_at": now.isoformat(),
+        "lookback_days": WORKLOAD_FORECAST_LOOKBACK_DAYS,
+        "method": "Trailing 365-day department submission and resolution run rates, alongside live workload and active officer counts.",
+        "summary": {
+            "departments_analyzed": len(forecasts),
+            "current_active_cases": sum(item["current_active_cases"] for item in forecasts),
+            "active_officers": sum(item["active_officers"] for item in forecasts),
+            "expected_incoming_7d": round(sum(available_incoming_7d), 1) if available_incoming_7d else None,
+            "expected_incoming_30d": round(sum(available_incoming_30d), 1) if available_incoming_30d else None,
+            "expected_completions_30d": round(sum(available_completions_30d), 1) if available_completions_30d else None,
+            "projected_active_cases_30d": round(sum(available_projected_active), 1) if available_projected_active else None,
+            "departments_without_active_officers": sum(1 for item in forecasts if item["staffing_gap"]),
+            "departments_without_forecast": sum(1 for item in forecasts if item["expected_incoming_30d"] is None),
+        },
+        "departments": forecasts,
+        "warnings": sorted(warnings),
+    }
+
+
+def _load_workload_inputs(db, department_id=None):
+    departments_query = db.query(Department)
+    if department_id is not None:
+        departments_query = departments_query.filter(Department.id == department_id)
+    departments = departments_query.order_by(Department.name.asc()).all()
+
+    active_query = db.query(Grievance).filter(Grievance.status.in_(ACTIVE_STATUSES))
+    if department_id is not None:
+        active_query = active_query.filter(Grievance.department_id == department_id)
+    active_grievances = active_query.all()
+
+    officers_query = db.query(Officer)
+    if department_id is not None:
+        officers_query = officers_query.filter(Officer.department_id == department_id)
+    officers = officers_query.all()
+    return departments, active_grievances, officers
+
+
 def get_predictive_dashboard(db, department_id=None, now=None):
     now = _utc(now or datetime.now(timezone.utc))
     history = _load_history(db)
     benchmarks = build_historical_benchmarks(history)
     risks = _collect_live_predictions(db, benchmarks, now, department_id)
+    all_departments, workload_grievances, workload_officers = _load_workload_inputs(db, department_id)
+    workload_forecast = build_department_workload_forecast(
+        all_departments,
+        history,
+        workload_grievances,
+        workload_officers,
+        now=now,
+        department_id=department_id,
+    )
     departments = db.query(Department).all()
     by_code = {x.department_code: x for x in departments}
     code = next((x.department_code for x in departments if x.id == department_id), None) if department_id is not None else None
@@ -320,6 +558,7 @@ def get_predictive_dashboard(db, department_id=None, now=None):
             "historical_completed_sample_size": completed_count,
         },
         "risk_cases": risks[:20],
+        "workload_forecast": workload_forecast,
         "bottlenecks": bottlenecks,
         "recurring_patterns": recurring,
         "warnings": warnings,
