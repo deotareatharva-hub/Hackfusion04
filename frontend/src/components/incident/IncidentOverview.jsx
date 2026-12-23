@@ -33,7 +33,7 @@ const COMPONENT_LABELS = {
     geographic_spread: "Geographic spread",
     service_criticality: "Service criticality",
     sla_and_duration: "SLA and duration",
-    evidence_confidence: "Evidence confidence",
+    evidence_availability: "Evidence availability",
 };
 
 function IncidentOverview({
@@ -189,9 +189,11 @@ function IncidentOverview({
                                     <span>
                                         {incident.assignment_status === "unassigned"
                                             ? "No linked report assigned yet"
-                                            : incident.assignment_status === "multiple_officers"
-                                                ? "Linked reports have multiple assigned officers"
-                                                : `Assigned officer: ${assignedNames[0] || "Assigned"}`}
+                                            : incident.assignment_status === "partially_assigned"
+                                                ? `Partially assigned: ${incident.assigned_grievance_count || 0}/${reportCount} reports · ${assignedNames.join(", ")}`
+                                                : incident.assignment_status === "multiple_officers"
+                                                    ? "Linked reports are assigned to multiple officers"
+                                                    : `All linked reports assigned to: ${assignedNames[0] || "one officer"}`}
                                     </span>
                                 </div>
 
