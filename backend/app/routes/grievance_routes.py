@@ -19,8 +19,10 @@ from app.models.grievance import Grievance
 from app.models.user import User
 from app.models.role_profiles import DepartmentAdmin, Officer, SystemAdmin
 from app.models.grievance_category import GrievanceCategory
+from app.models.incident import Incident
 from app.models.workflow import GrievanceSupporter, Notification
 from app.services.incident_clustering import cluster_grievance
+from app.services.incident_notifications import notify_incident_citizens
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
 
 
@@ -323,6 +325,99 @@ def create_grievance(
                     type="assignment", title="New grievance received",
                     message=f"A new grievance #{new_grievance.id} was automatically categorized and sent to your department queue.",
                 ))
+
+        # A successful grouping event is fanned out to every linked grievance.
+        # Each owner/supporter receives a notification carrying their own
+        # grievance_id. Failures in this secondary fan-out must not roll back
+        # the citizen's already-valid grievance submission.
+        if incident_result.get("status") in {"created", "linked"} and incident_result.get("incident_id"):
+            incident = db.query(Incident).filter(
+                Incident.id == incident_result["incident_id"]
+            ).first()
+            if incident:
+                try:
+                    with db.begin_nested():
+                        fanout = notify_incident_citizens(
+                            db=db,
+                            incident_id=incident.id,
+                            notification_type="status",
+                            title="Related incident update",
+                            message=(
+                                f"Your report is now tracked under incident {incident.incident_code}. "
+                                "Your individual grievance reference and status remain unchanged."
+                                if incident_result["status"] == "created"
+                                else (
+                                    f"A related report was added to incident {incident.incident_code}. "
+                                    "Your individual grievance reference and status remain unchanged."
+                                )
+                            ),
+                        )
+                    logger.info(
+                        "Incident notification fanout completed incident_id=%s grievances=%s notifications=%s",
+                        incident.id,
+                        fanout["grievance_count"],
+                        fanout["notification_count"],
+                    )
+                except Exception:
+                    logger.exception(
+                        "Incident notification fanout failed for grievance_id=%s; preserving grievance.",
+                        new_grievance.id,
+                    )
+                    db.add(Notification(
+                        user_id=current_user.id,
+                        grievance_id=new_grievance.id,
+                        type="status",
+                        title="Grievance received",
+                        message=(
+                            f"Grievance #{new_grievance.id} has been recorded. "
+                            "Incident-group notifications are temporarily unavailable; "
+                            "your grievance remains individually trackable."
+                        ),
+                    ))
+            else:
+                db.add(Notification(
+                    user_id=current_user.id,
+                    grievance_id=new_grievance.id,
+                    type="status",
+                    title="Grievance received",
+                    message=f"Grievance #{new_grievance.id} has been recorded and remains individually trackable.",
+                ))
+        else:
+            reason = incident_result.get("reason", "matching_unavailable")
+            if reason == "human_review_required":
+                citizen_message = (
+                    f"Grievance #{new_grievance.id} has been recorded and is waiting for System Admin review. "
+                    "Incident grouping can be assessed after review."
+                )
+            elif reason == "missing_or_invalid_coordinates":
+                citizen_message = (
+                    f"Grievance #{new_grievance.id} has been recorded. Automatic incident grouping "
+                    "could not run because valid GPS coordinates were not provided. Your grievance "
+                    "remains individually trackable."
+                )
+            elif reason in {"embedding_unavailable", "candidate_embedding_unavailable", "candidate_embedding_invalid"}:
+                citizen_message = (
+                    f"Grievance #{new_grievance.id} has been recorded. Semantic incident matching "
+                    "is temporarily unavailable, so this report has been kept as an independent grievance."
+                )
+            elif incident_result.get("status") == "error":
+                citizen_message = (
+                    f"Grievance #{new_grievance.id} has been recorded, but automatic incident grouping "
+                    "could not complete. Your grievance has not been discarded and remains individually trackable."
+                )
+            else:
+                citizen_message = (
+                    f"Grievance #{new_grievance.id} has been recorded. It remains individually trackable; "
+                    "automatic incident grouping was not applied."
+                )
+            db.add(Notification(
+                user_id=current_user.id,
+                grievance_id=new_grievance.id,
+                type="status",
+                title="Grievance received",
+                message=citizen_message,
+            ))
+
         db.commit()
         db.refresh(new_grievance)
         return new_grievance
