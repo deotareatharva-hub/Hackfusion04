@@ -36,3 +36,10 @@ class Grievance(Base):
     review_note = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    @property
+    def incident_clustering(self) -> dict | None:
+        """Expose the persisted clustering outcome in grievance API responses."""
+        review_data = self.ai_review_data or {}
+        result = review_data.get("incident_clustering")
+        return result if isinstance(result, dict) else None
