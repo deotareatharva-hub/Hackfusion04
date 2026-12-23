@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { LocaleProvider } from "./context/LocaleContext";
 import { NotificationProvider } from "./context/NotificationContext";
 import { ROLE_HOME } from "./config/constants";
 
@@ -50,6 +51,7 @@ function LegacySubmitRedirect() {
 function App() {
     return (
         <AuthProvider>
+            <LocaleProvider>
             <NotificationProvider>
                 <BrowserRouter>
                     <Routes>
@@ -113,6 +115,7 @@ function App() {
                     </Routes>
                 </BrowserRouter>
             </NotificationProvider>
+            </LocaleProvider>
         </AuthProvider>
     );
 }
