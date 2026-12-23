@@ -16,6 +16,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from rapidfuzz import fuzz
+from sqlalchemy import text
 
 from app.ai.embeddings import EMBEDDING_MODEL, embed_text, embed_texts
 from app.models.grievance import Grievance
@@ -375,6 +376,36 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
         or grievance.identity_hiding or not grievance.category_code
     ):
         return _skip("protected_or_missing_category")
+
+    # The unique grievance link makes a retry safe, but check it before doing
+    # embedding work or creating another root incident.
+    existing_link = db.query(IncidentGrievance).filter(
+        IncidentGrievance.grievance_id == grievance.id
+    ).first()
+    if existing_link:
+        return {
+            "status": "already_linked",
+            "incident_id": existing_link.incident_id,
+            "link_status": existing_link.link_status,
+        }
+
+    # Serialize submissions for one department/category on PostgreSQL. Without
+    # this transaction-scoped lock, two near-simultaneous reports could both
+    # observe no candidate root and create duplicate incidents.
+    try:
+        if db.get_bind().dialect.name == "postgresql":
+            lock_key = (
+                f"grievsathi-incident:{grievance.department_id}:"
+                f"{grievance.category_code}"
+            )
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                {"lock_key": lock_key},
+            )
+    except AttributeError:
+        # Lightweight mock sessions and non-PostgreSQL test adapters have no
+        # PostgreSQL transaction lock. Production PostgreSQL sessions do.
+        pass
 
     has_gps = _safe_coordinates(grievance.latitude, grievance.longitude)
     normalized_address = _normalize_address(grievance.location)
