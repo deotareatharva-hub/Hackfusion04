@@ -8,6 +8,7 @@ import { ErrorState } from "../common/States";
 import { LoadingState } from "../common/Loading";
 import { useLocale } from "../../context/LocaleContext";
 import DepartmentWorkloadForecast from "./DepartmentWorkloadForecast";
+import PriorityEscalationPanel from "./PriorityEscalationPanel";
 
 const LEVEL_STYLES = {
     breached: "border-red-200 bg-red-50 text-red-700",
@@ -75,6 +76,7 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                     </div>
                     {data.warnings?.map((warning) => <Notice key={warning} tone="warn">{warning}</Notice>)}
                     <DepartmentWorkloadForecast forecast={data.workload_forecast} />
+                    <PriorityEscalationPanel insights={data.priority_escalation} />
                     <div className="grid gap-4 xl:grid-cols-2">
                         <Card title={t("Cases needing early attention")} subtitle={t("Rule-based risk index, not a probability")}>
                             {data.risk_cases.length === 0 ? (
