@@ -77,7 +77,7 @@ function ProgressPreview({ status }) {
     return (
         <div className="mt-4">
             <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Progress overview</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">{t("Progress overview")}</p>
                 <span className={"text-[11px] font-semibold " + (rejected ? "text-rose-600" : "text-sage")}>
                     {rejected ? t("Not accepted") : labels[Math.max(0, stage)]}
                 </span>
