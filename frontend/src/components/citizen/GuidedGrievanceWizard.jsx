@@ -10,6 +10,7 @@ import api from "../../services/api";
 import Button from "../common/Button";
 import Notice from "../common/Notice";
 import { getErrorMessage } from "../../utils/errors";
+import { useLocale } from "../../context/LocaleContext";
 
 const COPY = {
     en: {
@@ -254,11 +255,10 @@ function GuidedGrievanceWizard({
     onCancel,
     onSupported,
     onClearError,
-    preferredLanguage = "en",
     voiceGuidanceEnabled = true
 }) {
-    const initialLocale = { en: "en-IN", hi: "hi-IN", mr: "mr-IN" }[preferredLanguage] || "en-IN";
-    const [language, setLanguage] = useState(initialLocale);
+    const { language: appLanguage, setLanguage: setAppLanguage } = useLocale();
+    const language = `${appLanguage}-IN`;
     const [step, setStep] = useState(0);
     const [answers, setAnswers] = useState({
         issue: "",
@@ -572,7 +572,7 @@ function GuidedGrievanceWizard({
                             id="guided-language"
                             value={language}
                             onChange={(event) => {
-                                setLanguage(event.target.value);
+                                setAppLanguage(event.target.value.slice(0, 2));
                                 window.speechSynthesis?.cancel();
                                 recognitionRef.current?.stop();
                                 setListeningField("");
