@@ -4,6 +4,7 @@ import { getPageTitle } from "../../config/navigation";
 import { ROLE_LABEL } from "../../config/constants";
 import { useAuth } from "../../context/AuthContext";
 import { useNotifications } from "../../context/NotificationContext";
+import { useLocale, LanguageSwitcher } from "../../context/LocaleContext";
 
 const WELCOME = {
     citizen: "Welcome to your citizen portal",
@@ -23,6 +24,7 @@ function Navbar({ setSidebarOpen }) {
     const { user } = useAuth();
     const { unreadCount } = useNotifications();
     const { pathname } = useLocation();
+    const { t } = useLocale();
 
     return (
         <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-beige bg-cream/95 px-5 backdrop-blur sm:px-8">
@@ -36,12 +38,13 @@ function Navbar({ setSidebarOpen }) {
                 </button>
 
                 <div>
-                    <h2 className="text-lg font-semibold">{getPageTitle(user.role, pathname)}</h2>
-                    <p className="hidden text-xs text-slate-500 sm:block">{WELCOME[user.role]}</p>
+                    <h2 className="text-lg font-semibold">{t(getPageTitle(user.role, pathname))}</h2>
+                    <p className="hidden text-xs text-slate-500 sm:block">{t(WELCOME[user.role])}</p>
                 </div>
             </div>
 
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 sm:gap-4">
+                <LanguageSwitcher />
                 <Link
                     to={NOTIFICATION_HOME[user.role] || "/"}
                     aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
@@ -58,7 +61,7 @@ function Navbar({ setSidebarOpen }) {
                 <div className="flex items-center gap-3 border-l border-beige pl-4">
                     <div className="hidden text-right sm:block">
                         <p className="text-sm font-semibold">{user.fullName}</p>
-                        <p className="text-xs text-slate-500">{ROLE_LABEL[user.role]}</p>
+                        <p className="text-xs text-slate-500">{t(ROLE_LABEL[user.role])}</p>
                     </div>
 
                     <div className="flex h-10 w-10 items-center justify-center rounded-full bg-sage text-sm font-bold text-white">
