@@ -12,9 +12,11 @@ import { getErrorMessage } from "../../utils/errors";
 import { formatGrievanceId } from "../../utils/format";
 import PredictiveInsightsPanel from "../../components/dashboard/PredictiveInsightsPanel";
 import IncidentOverview from "../../components/incident/IncidentOverview";
+import { useLocale } from "../../context/LocaleContext";
 
 
 function DepartmentAdminDashboard() {
+    const { t } = useLocale();
     const [grievances, setGrievances] = useState([]);
     const [incidents, setIncidents] = useState([]);
     const [officers, setOfficers] = useState([]);
@@ -118,15 +120,15 @@ function DepartmentAdminDashboard() {
                 </div>
                 <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-600">{grievance.description}</p>
                 <div className="mt-4 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
-                    <p><span className="font-semibold text-slate-700">Subcategory:</span> {category?.subcategory || "—"}</p>
-                    <p><span className="font-semibold text-slate-700">Location:</span> {grievance.location || "—"}</p>
-                    <p><span className="font-semibold text-slate-700">Submitted:</span> {grievance.created_at ? new Date(grievance.created_at).toLocaleString() : "—"}</p>
-                    <p><span className="font-semibold text-slate-700">Officer:</span> {assignedOfficer?.full_name || (grievance.assigned_officer_id ? `Officer #${grievance.assigned_officer_id}` : "Not assigned")}</p>
+                    <p><span className="font-semibold text-slate-700">{t("Subcategory:")}</span> {category?.subcategory || "—"}</p>
+                    <p><span className="font-semibold text-slate-700">{t("Location:")}</span> {grievance.location || "—"}</p>
+                    <p><span className="font-semibold text-slate-700">{t("Submitted:")}</span> {grievance.created_at ? new Date(grievance.created_at).toLocaleString() : "—"}</p>
+                    <p><span className="font-semibold text-slate-700">{t("Officer:")}</span> {assignedOfficer?.full_name || (grievance.assigned_officer_id ? `Officer #${grievance.assigned_officer_id}` : t("Not assigned"))}</p>
                 </div>
 
                 {grievance.is_sensitive && (
                     <Notice tone="warn" className="mt-4">
-                        Sensitive grievance — the category policy requires human handling and identity protection.
+                        {t("Sensitive grievance — the category policy requires human handling and identity protection.")}
                     </Notice>
                 )}
 
@@ -134,7 +136,7 @@ function DepartmentAdminDashboard() {
                     <div className="mt-5 flex flex-col gap-3 border-t border-beige pt-4 sm:flex-row sm:items-end">
                         <div className="flex-1">
                             <label className="mb-2 block text-xs font-semibold text-slate-700">
-                                Assign to an available officer (lowest active workload first)
+                                {t("Assign to an available officer (lowest active workload first)") }
                             </label>
                             <select
                                 value={selectedOfficer[grievance.id] || ""}
@@ -142,7 +144,7 @@ function DepartmentAdminDashboard() {
                                 className="w-full rounded-xl border border-beige bg-white px-3 py-3 text-sm outline-none focus:border-sage"
                                 disabled={availableOfficers.length === 0}
                             >
-                                <option value="">Select available officer</option>
+                                <option value="">{t("Select available officer")}</option>
                                 {availableOfficers.map((officer) => (
                                     <option key={officer.user_id} value={officer.user_id}>
                                         {officer.full_name} · {officer.account_status === "pending_activation" ? "Pending activation — email on assignment" : `${officer.active_task_count} active task(s)`}
@@ -156,21 +158,21 @@ function DepartmentAdminDashboard() {
                             loading={assigningId === grievance.id}
                             disabled={!selectedOfficer[grievance.id] || availableOfficers.length === 0}
                         >
-                            {grievance.status === "assigned" ? "Reassign" : "Assign officer"}
+                            {grievance.status === "assigned" ? t("Reassign") : t("Assign officer")}
                         </Button>
                     </div>
                 )}
                 {!canAssign && assignedOfficer && (
                     <p className="mt-4 rounded-xl bg-cream px-4 py-3 text-sm text-slate-700">
-                        Assigned to <strong>{assignedOfficer.full_name}</strong>. Active workload: {assignedOfficer.active_task_count} task(s).
+                        {t("Assigned to")} <strong>{assignedOfficer.full_name}</strong>. {t("Active workload:")} {assignedOfficer.active_task_count} task(s).
                     </p>
                 )}
                 {grievance.status === "awaiting_department" && (
                     <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                        <p className="text-sm font-semibold text-slate-800">Officer completion evidence submitted</p>
-                        <p className="mt-1 text-xs text-slate-600">Open Resolution Approvals from the sidebar to review the completion details and any attached photos.</p>
+                        <p className="text-sm font-semibold text-slate-800">{t("Officer completion evidence submitted")}</p>
+                        <p className="mt-1 text-xs text-slate-600">{t("Open Resolution Approvals from the sidebar to review the completion details and any attached photos.")}</p>
                         <Button className="mt-3" to={"/department-admin/grievances/" + grievance.id}>
-                            Open grievance details
+                            {t("Open grievance details")}
                         </Button>
                     </div>
                 )}
@@ -182,11 +184,11 @@ function DepartmentAdminDashboard() {
         <div className="space-y-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <p className="text-sm font-medium text-sage">Department workspace</p>
-                    <h1 className="mt-1 text-2xl font-bold text-slate-800">Department Admin Dashboard</h1>
-                    <p className="mt-2 text-sm text-slate-500">Review incoming grievances, monitor officer workload, and approve completed work before citizen confirmation.</p>
+                    <p className="text-sm font-medium text-sage">{t("Department workspace")}</p>
+                    <h1 className="mt-1 text-2xl font-bold text-slate-800">{t("Department Admin Dashboard")}</h1>
+                    <p className="mt-2 text-sm text-slate-500">{t("Review incoming grievances, monitor officer workload, and approve completed work before citizen confirmation.")}</p>
                 </div>
-                <Button variant="secondary" icon={RefreshCw} onClick={reload} loading={loading}>Refresh queue</Button>
+                <Button variant="secondary" icon={RefreshCw} onClick={reload} loading={loading}>{t("Refresh queue")}</Button>
             </div>
 
             {error && <ErrorState message={error} onRetry={reload} />}
@@ -195,28 +197,28 @@ function DepartmentAdminDashboard() {
             <PredictiveInsightsPanel scope="department" />
             <IncidentOverview scope="department" linkBasePath="/department-admin/grievances" onIncidentsLoaded={setIncidents} officers={availableOfficers} onAssignmentComplete={reload} />
 
-            {loading ? <LoadingState message="Loading your department queue…" /> : (
+            {loading ? <LoadingState message={t("Loading your department queue…")} /> : (
                 <>
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
-                        <Card><div className="flex items-center gap-3"><ClipboardList className="text-sage"/><div><p className="text-xs text-slate-500">Standalone submissions</p><p className="text-2xl font-bold">{pending.length}</p></div></div></Card>
-                        <Card><div className="flex items-center gap-3"><AlertCircle className="text-sage"/><div><p className="text-xs text-slate-500">Shared incidents</p><p className="text-2xl font-bold">{incidents.length}</p></div></div></Card>
-                        <Card><div className="flex items-center gap-3"><UserCheck className="text-sage"/><div><p className="text-xs text-slate-500">Assigned</p><p className="text-2xl font-bold">{assigned.length}</p></div></div></Card>
-                        <Card><div className="flex items-center gap-3"><Clock3 className="text-sage"/><div><p className="text-xs text-slate-500">Work in progress</p><p className="text-2xl font-bold">{active.length}</p></div></div></Card>
-                        <Card><div className="flex items-center gap-3"><Users className="text-sage"/><div><p className="text-xs text-slate-500">Available officers</p><p className="text-2xl font-bold">{availableOfficers.length} / {officers.length}</p></div></div></Card>
+                        <Card><div className="flex items-center gap-3"><ClipboardList className="text-sage"/><div><p className="text-xs text-slate-500">{t("Standalone submissions")}</p><p className="text-2xl font-bold">{pending.length}</p></div></div></Card>
+                        <Card><div className="flex items-center gap-3"><AlertCircle className="text-sage"/><div><p className="text-xs text-slate-500">{t("Shared incidents")}</p><p className="text-2xl font-bold">{incidents.length}</p></div></div></Card>
+                        <Card><div className="flex items-center gap-3"><UserCheck className="text-sage"/><div><p className="text-xs text-slate-500">{t("Assigned")}</p><p className="text-2xl font-bold">{assigned.length}</p></div></div></Card>
+                        <Card><div className="flex items-center gap-3"><Clock3 className="text-sage"/><div><p className="text-xs text-slate-500">{t("Work in progress")}</p><p className="text-2xl font-bold">{active.length}</p></div></div></Card>
+                        <Card><div className="flex items-center gap-3"><Users className="text-sage"/><div><p className="text-xs text-slate-500">{t("Available officers")}</p><p className="text-2xl font-bold">{availableOfficers.length} / {officers.length}</p></div></div></Card>
                         <Card>
                             <div className="flex items-center justify-between gap-3">
                                 <div className="flex items-center gap-3">
                                     <CheckCircle2 className="shrink-0 text-sage"/>
-                                    <div><p className="text-xs text-slate-500">Pending approvals</p><p className="text-2xl font-bold">{awaitingDepartment.length}</p></div>
+                                    <div><p className="text-xs text-slate-500">{t("Pending approvals")}</p><p className="text-2xl font-bold">{awaitingDepartment.length}</p></div>
                                 </div>
-                                <Button size="sm" to="/department-admin/approvals">Review</Button>
+                                <Button size="sm" to="/department-admin/approvals">{t("Review")}</Button>
                             </div>
                         </Card>
                     </div>
 
-                    <Card title="Officer availability and workload" subtitle="Active officers and registered officers awaiting activation are shown here. Pending officers receive their activation email when first assigned.">
+                    <Card title={t("Officer availability and workload")} subtitle={t("Active officers and registered officers awaiting activation are shown here. Pending officers receive their activation email when first assigned.")}>
                         {officers.length === 0 ? (
-                            <EmptyState icon={Users} title="No officers in this department" message="Ask the System Admin to register officers for this department. They receive an activation email when assigned their first grievance." />
+                            <EmptyState icon={Users} title={t("No officers in this department")} message={t("Ask the System Admin to register officers for this department. They receive an activation email when assigned their first grievance.")} />
                         ) : (
                             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                                 {officers.map((officer) => (
@@ -224,11 +226,11 @@ function DepartmentAdminDashboard() {
                                         <div className="flex items-start justify-between gap-2">
                                             <p className="font-semibold text-slate-800">{officer.full_name}</p>
                                             <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${officer.eligible_for_assignment ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>
-                                                {officer.account_status === "pending_activation" ? "Pending activation" : officer.availability_status.replace("_", " ")}
+                                                {officer.account_status === "pending_activation" ? t("Pending activation") : officer.availability_status.replace("_", " ")}
                                             </span>
                                         </div>
-                                        <p className="mt-1 text-xs text-slate-500">{officer.designation || "Grievance Officer"}</p>
-                                        <p className="mt-3 text-sm"><strong>{officer.active_task_count}</strong> active task(s)</p>
+                                        <p className="mt-1 text-xs text-slate-500">{officer.designation || t("Grievance Officer")}</p>
+                                        <p className="mt-3 text-sm"><strong>{officer.active_task_count}</strong> {t("active task(s)")}</p>
                                     </div>
                                 ))}
                             </div>
@@ -237,28 +239,28 @@ function DepartmentAdminDashboard() {
 
                     <div className="space-y-4">
                         <div>
-                            <h2 className="text-lg font-semibold text-slate-800">Incoming department queue</h2>
-                            <p className="text-sm text-slate-500">Individual reports that are not part of a confirmed shared incident appear here.</p>
+                            <h2 className="text-lg font-semibold text-slate-800">{t("Incoming department queue")}</h2>
+                            <p className="text-sm text-slate-500">{t("Individual reports that are not part of a confirmed shared incident appear here.")}</p>
                         </div>
                         {pending.length === 0 && assigned.length === 0 ? (
-                            <EmptyState icon={AlertCircle} title="No grievances waiting for assignment" message="New grievances selected for your department will appear here." />
+                            <EmptyState icon={AlertCircle} title={t("No grievances waiting for assignment")} message={t("New grievances selected for your department will appear here.")} />
                         ) : (
                             [...pending, ...assigned].map(renderQueueCard)
                         )}
                     </div>
 
                     {active.length > 0 && (
-                        <Card title="Work in progress">
+                        <Card title={t("Work in progress")}>
                             <div className="space-y-3">{active.map(renderQueueCard)}</div>
                         </Card>
                     )}
                     {awaitingDepartment.length > 0 && (
-                        <Card title="Department approval required" subtitle="Use the Resolution Approvals page to review completion evidence before citizen confirmation.">
+                        <Card title={t("Department approval required")} subtitle={t("Use the Resolution Approvals page to review completion evidence before citizen confirmation.")}>
                             <div className="space-y-3">{awaitingDepartment.map(renderQueueCard)}</div>
                         </Card>
                     )}
                     {awaitingCitizen.length > 0 && (
-                        <Card title="Waiting for citizen confirmation" subtitle="The department approved the officer's completion; citizens have been notified to confirm.">
+                        <Card title={t("Waiting for citizen confirmation")} subtitle={t("The department approved the officer's completion; citizens have been notified to confirm.")}>
                             <div className="space-y-3">{awaitingCitizen.map(renderQueueCard)}</div>
                         </Card>
                     )}
