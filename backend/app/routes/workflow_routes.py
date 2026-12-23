@@ -23,6 +23,7 @@ from app.models.workflow import AutomationOutbox, GrievanceSupporter, Notificati
 from app.models.grievance_attachment import GrievanceAttachment
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
 from app.services.staff_invitations import build_staff_invitation_url
+from app.services.grievance_email_events import queue_grievance_status_email_event
 
 
 router = APIRouter(prefix="/api/workflow", tags=["Grievance workflow"])
@@ -405,6 +406,7 @@ def assign_grievance(
         return _resolution_payload(db, resolution)
 
     previous_officer_id = resolution.assigned_officer_id if resolution else None
+    previous_grievance_status = grievance.status
     now = datetime.now(timezone.utc)
     if previous_officer_id and previous_officer_id != officer.user_id:
         previous_profile = db.query(Officer).filter(
@@ -462,6 +464,9 @@ def assign_grievance(
 
     grievance.assigned_officer_id = officer.user_id
     grievance.status = "assigned"
+    citizen_status_event = queue_grievance_status_email_event(
+        db, grievance, previous_grievance_status, grievance.status
+    )
 
     if previous_officer_id and previous_officer_id != officer.user_id:
         _notify(db, previous_officer_id, grievance.id, "status", "Task reassigned",
@@ -519,6 +524,8 @@ def assign_grievance(
 
     db.refresh(resolution)
     background_tasks.add_task(dispatch_automation_event, automation_event.event_id)
+    if citizen_status_event is not None:
+        background_tasks.add_task(dispatch_automation_event, citizen_status_event.event_id)
     result = _resolution_payload(db, resolution)
     result["automation_event_id"] = automation_event.event_id
     result["notification_status"] = "queued"
@@ -565,10 +572,12 @@ def start_resolution_work(
     grievance_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    background_tasks: BackgroundTasks = None,
 ):
     grievance = _get_grievance(db, grievance_id)
     resolution = _get_resolution(db, grievance_id)
     _require_assigned_officer(current_user, grievance, resolution)
+    previous_grievance_status = grievance.status
     if resolution.status != "assigned":
         raise HTTPException(status_code=409, detail="This task is not waiting to be started.")
     resolution.start_at = datetime.now(timezone.utc)
@@ -578,7 +587,12 @@ def start_resolution_work(
             f"The officer has started work on grievance #{grievance.id}.")
     _notify_department_admins(db, grievance.department_id, grievance.id, "status",
                               "Officer started work", f"Work has started on grievance #{grievance.id}.")
+    email_event = queue_grievance_status_email_event(
+        db, grievance, previous_grievance_status, grievance.status
+    )
     db.commit()
+    if email_event is not None and background_tasks is not None:
+        background_tasks.add_task(dispatch_automation_event, email_event.event_id)
     db.refresh(resolution)
     return _resolution_payload(db, resolution)
 
@@ -650,10 +664,12 @@ def complete_resolution(
     data: CompleteResolutionRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    background_tasks: BackgroundTasks = None,
 ):
     grievance = _get_grievance(db, grievance_id)
     resolution = _get_resolution(db, grievance_id)
     _require_assigned_officer(current_user, grievance, resolution)
+    previous_grievance_status = grievance.status
     if resolution.status != "in_progress" or not resolution.start_at:
         raise HTTPException(status_code=409, detail="Start the task before submitting completion.")
     resolution.resolution_message = data.resolution_message.strip()
@@ -665,7 +681,12 @@ def complete_resolution(
                                f"The officer submitted completion details for grievance #{grievance.id}. The department will review the proof before asking you to confirm.")
     _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
                               "Resolution evidence needs approval", f"Grievance #{grievance.id} is waiting for department review of the officer's completion evidence.")
+    email_event = queue_grievance_status_email_event(
+        db, grievance, previous_grievance_status, grievance.status
+    )
     db.commit()
+    if email_event is not None and background_tasks is not None:
+        background_tasks.add_task(dispatch_automation_event, email_event.event_id)
     db.refresh(resolution)
     return _resolution_payload(db, resolution)
 
@@ -680,6 +701,7 @@ def approve_resolution(
     data: DepartmentApprovalRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    background_tasks: BackgroundTasks = None,
 ):
     if current_user.role != "department_admin":
         raise HTTPException(status_code=403, detail="Only the department admin can approve completion evidence.")
@@ -688,6 +710,7 @@ def approve_resolution(
     if grievance.department_id != department_id:
         raise HTTPException(status_code=404, detail="Grievance not found in your department.")
     resolution = _get_resolution(db, grievance_id)
+    previous_grievance_status = grievance.status
     if resolution.status != "awaiting_department":
         raise HTTPException(status_code=409, detail="This resolution is not waiting for department approval.")
     resolution.department_approved_at = datetime.now(timezone.utc)
@@ -697,7 +720,12 @@ def approve_resolution(
     grievance.status = "awaiting_citizen"
     _notify_grievance_citizens(db, grievance, "resolution", "Resolution ready for your confirmation",
             f"The department approved the officer's completion evidence for grievance #{grievance.id}. Review the message and photos.")
+    email_event = queue_grievance_status_email_event(
+        db, grievance, previous_grievance_status, grievance.status
+    )
     db.commit()
+    if email_event is not None and background_tasks is not None:
+        background_tasks.add_task(dispatch_automation_event, email_event.event_id)
     db.refresh(resolution)
     return _resolution_payload(db, resolution)
 
@@ -708,6 +736,7 @@ def confirm_resolution(
     data: ConfirmResolutionRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    background_tasks: BackgroundTasks = None,
 ):
     if current_user.role != "citizen":
         raise HTTPException(status_code=403, detail="Only a citizen linked to this grievance can confirm it.")
@@ -720,6 +749,7 @@ def confirm_resolution(
     if not is_original_citizen and not is_supporter:
         raise HTTPException(status_code=404, detail="Grievance not found.")
     resolution = _get_resolution(db, grievance_id)
+    previous_grievance_status = grievance.status
     if resolution.status != "awaiting_citizen":
         raise HTTPException(status_code=409, detail="This grievance is not waiting for citizen confirmation.")
     resolution.status = "resolved"
@@ -734,7 +764,12 @@ def confirm_resolution(
             f"The citizen confirmed that grievance #{grievance.id} is resolved.")
     _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
                               "Grievance resolved", f"The citizen confirmed resolution of grievance #{grievance.id}.")
+    email_event = queue_grievance_status_email_event(
+        db, grievance, previous_grievance_status, grievance.status
+    )
     db.commit()
+    if email_event is not None and background_tasks is not None:
+        background_tasks.add_task(dispatch_automation_event, email_event.event_id)
     db.refresh(resolution)
     return _resolution_payload(db, resolution)
 

@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -23,6 +23,8 @@ from app.models.incident import Incident
 from app.models.workflow import GrievanceSupporter, Notification
 from app.services.incident_clustering import cluster_grievance
 from app.services.incident_notifications import notify_incident_citizens
+from app.services.automation_outbox import dispatch_automation_event
+from app.services.grievance_email_events import queue_grievance_submission_email_event
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
 
 
@@ -138,6 +140,7 @@ def create_grievance(
     grievance_data: GrievanceCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    background_tasks: BackgroundTasks = None,
 ):
     """Run AI intake; uncertain cases go to the System Admin review queue."""
     if current_user.role != "citizen":
@@ -418,8 +421,16 @@ def create_grievance(
                 message=citizen_message,
             ))
 
+        email_event = queue_grievance_submission_email_event(
+            db=db,
+            grievance=new_grievance,
+            citizen=current_user,
+            category=category,
+        )
         db.commit()
         db.refresh(new_grievance)
+        if email_event is not None and background_tasks is not None:
+            background_tasks.add_task(dispatch_automation_event, email_event.event_id)
         return new_grievance
     except Exception as exc:
         db.rollback()

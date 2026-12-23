@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,8 @@ from app.models.user_security import MFARecoveryCode, StaffInvitation, UserMFA
 from app.models.grievance import Grievance
 from app.models.grievance_category import GrievanceCategory
 from app.models.workflow import Notification
+from app.services.automation_outbox import dispatch_automation_event
+from app.services.grievance_email_events import queue_grievance_status_email_event
 
 
 router = APIRouter(prefix="/api/admin", tags=["System Administration"])
@@ -442,6 +444,7 @@ def review_grievance(
     payload: GrievanceReviewRequest,
     db: Session = Depends(get_db),
     system_admin: User = Depends(require_system_admin),
+    background_tasks: BackgroundTasks = None,
 ):
     """Approve and route, or reject, a grievance held for human review."""
     action = payload.action.strip().lower()
@@ -455,6 +458,7 @@ def review_grievance(
     if not grievance:
         raise HTTPException(status_code=404, detail="Pending review grievance not found.")
 
+    previous_grievance_status = grievance.status
     try:
         if action == "approve":
             if not payload.category_code:
@@ -500,7 +504,12 @@ def review_grievance(
         grievance.reviewed_at = datetime.now(timezone.utc)
         if action == "approve":
             grievance.review_note = (payload.note or "").strip() or None
+        email_event = queue_grievance_status_email_event(
+            db, grievance, previous_grievance_status, grievance.status
+        )
         db.commit()
+        if email_event is not None and background_tasks is not None:
+            background_tasks.add_task(dispatch_automation_event, email_event.event_id)
         db.refresh(grievance)
         return {
             "message": "Grievance approved and routed." if action == "approve" else "Grievance rejected.",
