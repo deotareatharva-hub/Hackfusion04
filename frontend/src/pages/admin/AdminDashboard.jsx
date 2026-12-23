@@ -56,7 +56,7 @@ function AdminDashboard() {
     }, [categories]);
 
     if (error) return <Card><ErrorState message={error} onRetry={reload} /></Card>;
-    if (loading) return <LoadingState message="{t("Loading dashboard…")}" />;
+    if (loading) return <LoadingState message={t("Loading dashboard…")} />;
 
     const compliance = sla.available && sla.met + sla.breached > 0
         ? Math.round((sla.met / (sla.met + sla.breached)) * 100)
