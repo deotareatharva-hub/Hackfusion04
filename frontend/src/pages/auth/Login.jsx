@@ -3,6 +3,7 @@ import { UserRound, ShieldCheck, Building2, ClipboardList, ArrowRight } from "lu
 import AuthLayout from "../../components/layout/AuthLayout";
 import { useAuth } from "../../context/AuthContext";
 import { ROLE_HOME } from "../../config/constants";
+import { useLocale } from "../../context/LocaleContext";
 
 const LOGIN_OPTIONS = [
   { path: "/login/citizen", title: "Citizen", description: "Report a public issue and track your grievances.", icon: UserRound, tone: "bg-blue-50 text-blue-700" },
@@ -13,7 +14,8 @@ const LOGIN_OPTIONS = [
 
 function Login() {
   const { user, isLoading } = useAuth();
-  if (isLoading) return <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Loading...</div>;
+  const { t } = useLocale();
+  if (isLoading) return <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">{t("Loading...")}</div>;
   if (user) return <Navigate to={ROLE_HOME[user.role] || "/login"} replace />;
 
   return (
@@ -23,14 +25,14 @@ function Login() {
           <Link key={path} to={path} className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-sage hover:shadow-md">
             <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon size={22} /></span>
             <span className="min-w-0 flex-1">
-              <span className="block font-semibold text-slate-800">{title}</span>
-              <span className="mt-1 block text-xs leading-5 text-slate-500">{description}</span>
+              <span className="block font-semibold text-slate-800">{t(title)}</span>
+              <span className="mt-1 block text-xs leading-5 text-slate-500">{t(description)}</span>
             </span>
             <ArrowRight size={18} className="shrink-0 text-slate-400 transition group-hover:translate-x-1 group-hover:text-sage" />
           </Link>
         ))}
       </div>
-      <p className="mt-5 text-center text-xs leading-5 text-slate-500">Staff accounts are created by the System Admin. If you are an official, use the login page matching your assigned role.</p>
+      <p className="mt-5 text-center text-xs leading-5 text-slate-500">{t("Staff accounts are created by the System Admin. If you are an official, use the login page matching your assigned role.")}</p>
     </AuthLayout>
   );
 }
