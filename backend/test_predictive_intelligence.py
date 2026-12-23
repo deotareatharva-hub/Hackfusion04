@@ -214,7 +214,7 @@ class PredictiveIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["predicted_priority"], "critical")
         self.assertEqual(result["escalation_level"], "immediate")
         self.assertIn("assigned Officer", result["escalation_target"])
-        self.assertTrue(any("breached" in reason.lower() for reason in result["priority_reasons"]))
+        self.assertTrue(any("deadline has passed" in reason.lower() for reason in result["priority_reasons"]))
 
     def test_public_safety_policy_flag_triggers_high_priority_and_same_day_review(self):
         grievance = SimpleNamespace(
