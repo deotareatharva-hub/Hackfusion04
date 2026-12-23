@@ -389,9 +389,26 @@ def build_department_workload_forecast(
             (row.submission_date for row in rows if row.submission_date),
             default=None,
         )
+        first_submission = min(
+            (row.submission_date for row in rows if row.submission_date),
+            default=None,
+        )
         history_age_days = (
             max(0, (today - latest_submission).days)
             if latest_submission else None
+        )
+        history_coverage_days = (
+            min(
+                WORKLOAD_FORECAST_LOOKBACK_DAYS,
+                max(1, (latest_submission - first_submission).days + 1),
+            )
+            if latest_submission and first_submission else 0
+        )
+        # Require a meaningful observed span as well as enough records. This
+        # avoids extrapolating a short, clustered batch into a full-month rate.
+        has_usable_demand_baseline = (
+            sample_size >= MIN_WORKLOAD_FORECAST_SAMPLE
+            and history_coverage_days >= 90
         )
 
         completed_rows = [
@@ -402,16 +419,16 @@ def build_department_workload_forecast(
         ]
         completion_sample_size = len(completed_rows)
 
-        if sample_size >= MIN_WORKLOAD_FORECAST_SAMPLE:
-            incoming_7d = round(sample_size * 7 / WORKLOAD_FORECAST_LOOKBACK_DAYS, 1)
-            incoming_30d = round(sample_size * 30 / WORKLOAD_FORECAST_LOOKBACK_DAYS, 1)
+        if has_usable_demand_baseline:
+            incoming_7d = round(sample_size * 7 / history_coverage_days, 1)
+            incoming_30d = round(sample_size * 30 / history_coverage_days, 1)
         else:
             incoming_7d = None
             incoming_30d = None
 
-        if completion_sample_size >= MIN_WORKLOAD_FORECAST_SAMPLE:
+        if completion_sample_size >= MIN_WORKLOAD_FORECAST_SAMPLE and history_coverage_days >= 90:
             expected_completions_30d = round(
-                completion_sample_size * 30 / WORKLOAD_FORECAST_LOOKBACK_DAYS, 1
+                completion_sample_size * 30 / history_coverage_days, 1
             )
         else:
             expected_completions_30d = None
@@ -444,8 +461,11 @@ def build_department_workload_forecast(
             warnings.add(
                 f"{department.name}: latest historical submission is {history_age_days} days old; refresh the history before operational use."
             )
-        elif sample_size < MIN_WORKLOAD_FORECAST_SAMPLE:
+        elif not has_usable_demand_baseline:
             data_quality = "limited_sample"
+            warnings.add(
+                f"{department.name}: historical sample or date coverage is too limited for a demand forecast."
+            )
         else:
             data_quality = "historical_baseline"
 
@@ -472,10 +492,11 @@ def build_department_workload_forecast(
             "projected_active_cases_30d": projected_active_30d,
             "staffing_gap": staffing_gap,
             "historical_submission_sample_size": sample_size,
+            "history_coverage_days": history_coverage_days,
             "latest_history_submission": latest_submission.isoformat() if latest_submission else None,
             "history_age_days": history_age_days,
             "data_quality": data_quality,
-            "forecast_basis": "trailing_365_day_department_average",
+            "forecast_basis": "trailing_365_day_window_observed_span_average",
         })
 
     available_incoming_7d = [
@@ -498,7 +519,7 @@ def build_department_workload_forecast(
     return {
         "generated_at": now.isoformat(),
         "lookback_days": WORKLOAD_FORECAST_LOOKBACK_DAYS,
-        "method": "Trailing 365-day department submission and resolution run rates, alongside live workload and active officer counts.",
+        "method": "Trailing 365-day history window, normalized over each department's observed submission-date span, alongside live workload and active officer counts.",
         "summary": {
             "departments_analyzed": len(forecasts),
             "current_active_cases": sum(item["current_active_cases"] for item in forecasts),
