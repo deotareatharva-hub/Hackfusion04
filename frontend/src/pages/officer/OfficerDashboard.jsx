@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ClipboardList, Clock, Flame, Timer, History } from "lucide-react";
 import Card from "../../components/common/Card";
@@ -14,16 +14,26 @@ import { useAuth } from "../../context/AuthContext";
 import { getSlaInfo } from "../../utils/sla";
 import { getStatusMeta, normalizePriority } from "../../utils/status";
 import { formatGrievanceId } from "../../utils/format";
+import IncidentOverview from "../../components/incident/IncidentOverview";
 
 function OfficerDashboard() {
     const { user } = useAuth();
     const { queue, loading, error, reload } = useOfficerQueue();
+    const [incidents, setIncidents] = useState([]);
+    const groupedGrievanceIds = useMemo(
+        () => new Set(incidents.flatMap((incident) => (incident.grievances || []).map((item) => item.id))),
+        [incidents]
+    );
+    const standaloneQueue = useMemo(
+        () => queue.filter((grievance) => !groupedGrievanceIds.has(grievance.id)),
+        [queue, groupedGrievanceIds]
+    );
 
     const open = useMemo(
-        () => queue.filter((g) => ["pending", "in_progress"].includes(getStatusMeta(g.status).group)),
-        [queue]
+        () => standaloneQueue.filter((g) => ["pending", "in_progress"].includes(getStatusMeta(g.status).group)),
+        [standaloneQueue]
     );
-    const pending = useMemo(() => queue.filter((g) => getStatusMeta(g.status).group === "pending"), [queue]);
+    const pending = useMemo(() => standaloneQueue.filter((g) => getStatusMeta(g.status).group === "pending"), [standaloneQueue]);
     const highPriority = useMemo(() => open.filter((g) => normalizePriority(g.priority) === "high"), [open]);
     const slaRows = useMemo(() => open.map((g) => ({ g, sla: getSlaInfo(g) })), [open]);
     const slaTracked = slaRows.some((row) => row.sla.available);
@@ -37,7 +47,8 @@ function OfficerDashboard() {
             </div>
 
             <OfficerAvailabilityCard />
-            <Notice tone="info">This queue contains only grievances assigned to your officer account by your department administrator.</Notice>
+            <Notice tone="info">Your work is grouped by shared incident below. Individual reports that are not part of a confirmed incident remain in the standalone queue.</Notice>
+            <IncidentOverview scope="officer" linkBasePath="/officer/grievances" onIncidentsLoaded={setIncidents} />
 
             {error ? (
                 <Card><ErrorState message={error} onRetry={reload} /></Card>
@@ -55,12 +66,12 @@ function OfficerDashboard() {
                     <div className="grid gap-6 lg:grid-cols-5">
                         <Card
                             className="lg:col-span-3"
-                            title="High-Priority Grievances"
-                            subtitle="Open items marked high priority"
+                            title="High-Priority Standalone Grievances"
+                            subtitle="Open high-priority reports not grouped into a shared incident"
                             action={<Button to="/officer/grievances" variant="ghost" size="sm">View queue</Button>}
                         >
                             {highPriority.length === 0 ? (
-                                <EmptyState title="No high-priority items" message="Nothing urgent is waiting in your queue." />
+                                <EmptyState title="No high-priority standalone items" message="No ungrouped high-priority report is waiting in your queue." />
                             ) : (
                                 <ul className="divide-y divide-beige/60">
                                     {highPriority.slice(0, 6).map((g) => (
