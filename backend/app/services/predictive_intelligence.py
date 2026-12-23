@@ -282,10 +282,191 @@ def _collect_live_predictions(db, benchmarks, now, department_id=None, persist_s
         item["department_name"] = department.name if department else "Awaiting review"
         item["category"] = f"{category.category} / {category.subcategory}" if category else grievance.category_code or "Unclassified"
         item["is_pending_review"] = grievance.status == "pending_review"
+        item.update(predict_priority_and_escalation(grievance, item, category))
         results.append(item)
     results.sort(key=lambda x: (x["risk_score"], -x["remaining_hours"]), reverse=True)
     return results
 
+
+
+PRIORITY_ORDER = ("low", "medium", "high", "critical")
+PRIORITY_RANK = {value: index for index, value in enumerate(PRIORITY_ORDER)}
+
+
+def _normalize_priority(value, fallback="medium"):
+    normalized = str(value or "").strip().lower()
+    return normalized if normalized in PRIORITY_RANK else fallback
+
+
+def predict_priority_and_escalation(grievance, risk_item, category=None):
+    """Recommend priority and escalation without mutating the stored grievance."""
+    current_priority = _normalize_priority(getattr(grievance, "priority", None))
+    category_default = (
+        _normalize_priority(getattr(category, "default_priority", None), current_priority)
+        if category else None
+    )
+    baseline = current_priority
+    if category_default and PRIORITY_RANK[category_default] > PRIORITY_RANK[baseline]:
+        baseline = category_default
+
+    predicted_priority = baseline
+    priority_reasons = []
+    if category_default and category_default != current_priority:
+        priority_reasons.append(
+            f"The official category baseline is {category_default}; the recorded intake priority is {current_priority}."
+        )
+    else:
+        priority_reasons.append(f"The recorded intake priority is {current_priority}.")
+
+    review_data = getattr(grievance, "ai_review_data", None)
+    review_data = review_data if isinstance(review_data, dict) else {}
+    raw_flags = review_data.get("policy_flags", [])
+    policy_flags = {
+        str(flag).strip().upper()
+        for flag in raw_flags
+        if isinstance(flag, str)
+    } if isinstance(raw_flags, list) else set()
+
+    urgent_policy = False
+    if "PUBLIC_SAFETY_RISK" in policy_flags:
+        urgent_policy = True
+        if PRIORITY_RANK[predicted_priority] < PRIORITY_RANK["high"]:
+            predicted_priority = "high"
+        priority_reasons.append(
+            "The policy review identified a possible public-safety hazard; keep the case at least high priority."
+        )
+    if "MULTI_DEPARTMENT_ISSUE" in policy_flags:
+        urgent_policy = True
+        if PRIORITY_RANK[predicted_priority] < PRIORITY_RANK["high"]:
+            predicted_priority = "high"
+        priority_reasons.append(
+            "The issue may require coordination across departments; keep it at least high priority."
+        )
+
+    risk_level = str(risk_item.get("risk_level") or "low").strip().lower()
+    if risk_level == "breached":
+        next_rank = min(
+            len(PRIORITY_ORDER) - 1,
+            max(PRIORITY_RANK[predicted_priority] + 1, PRIORITY_RANK["high"]),
+        )
+        predicted_priority = PRIORITY_ORDER[next_rank]
+        priority_reasons.append("The recorded SLA deadline has passed; raise the priority for recovery action.")
+    elif risk_level == "high":
+        predicted_priority = PRIORITY_ORDER[
+            min(len(PRIORITY_ORDER) - 1, PRIORITY_RANK[predicted_priority] + 1)
+        ]
+        priority_reasons.append("The current SLA pressure is high; raise the priority by one level.")
+    elif risk_level == "medium" and predicted_priority == "low":
+        predicted_priority = "medium"
+        priority_reasons.append("The case has medium SLA pressure; do not leave it at low priority.")
+
+    sample_size = int(risk_item.get("historical_sample_size") or 0)
+    breach_rate = risk_item.get("historical_breach_rate")
+    if sample_size >= MIN_RELIABLE_SAMPLE and breach_rate is not None and float(breach_rate) >= 0.5:
+        priority_reasons.append(
+            f"Comparable completed cases breached their SLA {float(breach_rate):.0%} of the time ({sample_size} cases)."
+        )
+
+    status = str(getattr(grievance, "status", "") or "").strip().lower()
+    assigned_officer_id = getattr(grievance, "assigned_officer_id", None)
+    if status == "pending_review" or bool(getattr(grievance, "requires_human_review", False)):
+        escalation_level = "system_admin_review"
+        escalation_target = "System Admin"
+        escalation_action = (
+            "Validate the reported severity and category, complete the required human review, "
+            "and route the grievance to the responsible department. Do not bypass review."
+        )
+        escalation_reasons = ["The grievance is awaiting mandatory human review."]
+    elif risk_level == "breached":
+        escalation_level = "immediate"
+        escalation_target = (
+            "Department Admin and assigned Officer"
+            if assigned_officer_id else "Department Admin"
+        )
+        escalation_action = (
+            "Escalate now, confirm the responsible owner, identify the blocker, and record "
+            "a recovery plan with a revised target date."
+        )
+        escalation_reasons = ["The SLA deadline has already passed."]
+    elif risk_level == "high" or predicted_priority == "critical" or urgent_policy:
+        escalation_level = "same_day"
+        escalation_target = (
+            "Department Admin and assigned Officer"
+            if assigned_officer_id else "Department Admin"
+        )
+        escalation_action = (
+            "Review the grievance today, confirm ownership and progress, and record a recovery "
+            "plan before the SLA deadline."
+        )
+        escalation_reasons = ["High SLA pressure, critical priority, or a policy safety flag needs same-day review."]
+    elif risk_level == "medium":
+        escalation_level = "watch"
+        escalation_target = (
+            "Assigned Officer and Department Admin"
+            if assigned_officer_id else "Department Admin"
+        )
+        escalation_action = (
+            "Check progress at the next scheduled review and address any blocker before the "
+            "case enters the high-risk window."
+        )
+        escalation_reasons = ["The case has reached the medium SLA-risk threshold."]
+    else:
+        escalation_level = "routine"
+        escalation_target = "Assigned Officer" if assigned_officer_id else "Department queue"
+        escalation_action = "Continue normal status monitoring and update the case at the next workflow milestone."
+        escalation_reasons = ["No immediate escalation threshold is currently met."]
+
+    return {
+        "current_priority": current_priority,
+        "category_default_priority": category_default,
+        "predicted_priority": predicted_priority,
+        "priority_change_recommended": (
+            PRIORITY_RANK[predicted_priority] > PRIORITY_RANK[current_priority]
+        ),
+        "priority_reasons": priority_reasons,
+        "escalation_level": escalation_level,
+        "escalation_target": escalation_target,
+        "escalation_action": escalation_action,
+        "escalation_reasons": escalation_reasons,
+    }
+
+
+def build_priority_escalation_dashboard(risk_cases):
+    """Summarize transparent priority and escalation recommendations for active cases."""
+    ordered_cases = sorted(
+        risk_cases,
+        key=lambda item: (
+            PRIORITY_RANK.get(item.get("predicted_priority"), 0),
+            {"system_admin_review": 5, "immediate": 4, "same_day": 3, "watch": 2, "routine": 1}.get(
+                item.get("escalation_level"), 0
+            ),
+            int(item.get("risk_score") or 0),
+        ),
+        reverse=True,
+    )
+    levels = [item.get("escalation_level") for item in risk_cases]
+    return {
+        "method": (
+            "Explainable rules combine the recorded intake priority, official category baseline, "
+            "policy safety flags, SLA time pressure and sufficiently sampled historical breach rates. "
+            "Recommendations are not probabilities and do not change stored priorities."
+        ),
+        "summary": {
+            "cases_analyzed": len(risk_cases),
+            "priority_increases_recommended": sum(
+                1 for item in risk_cases if item.get("priority_change_recommended")
+            ),
+            "high_or_critical_recommended": sum(
+                1 for item in risk_cases
+                if item.get("predicted_priority") in {"high", "critical"}
+            ),
+            "immediate_escalations": levels.count("immediate"),
+            "system_admin_reviews": levels.count("system_admin_review"),
+            "same_day_reviews": levels.count("same_day"),
+            "watch_list_cases": levels.count("watch"),
+        },
+        "cases": ordered_cases[:20],
+    }
 
 
 WORKLOAD_FORECAST_LOOKBACK_DAYS = 365
@@ -607,6 +788,7 @@ def get_predictive_dashboard(db, department_id=None, now=None):
             "historical_completed_sample_size": completed_count,
         },
         "risk_cases": risks[:20],
+        "priority_escalation": build_priority_escalation_dashboard(risks),
         "workload_forecast": workload_forecast,
         "bottlenecks": bottlenecks,
         "recurring_patterns": recurring,
@@ -648,6 +830,11 @@ def run_predictive_analysis(db, now=None):
                 "elapsed_days": item["elapsed_days"],
                 "sla_days": item["sla_days"],
                 "evidence_quality": item["evidence_quality"],
+                "predicted_priority": item.get("predicted_priority"),
+                "priority_reasons": item.get("priority_reasons", []),
+                "escalation_level": item.get("escalation_level"),
+                "escalation_target": item.get("escalation_target"),
+                "escalation_action": item.get("escalation_action"),
             },
             historical_sample_size=item["historical_sample_size"],
             historical_breach_rate=item["historical_breach_rate"],
@@ -669,7 +856,10 @@ def run_predictive_analysis(db, now=None):
         message = (
             f"Grievance #{item['grievance_id']} is {item['risk_level']} risk "
             f"(rule-based score {item['risk_score']}/100). Remaining SLA time: "
-            f"{item['remaining_hours']} hours. Please review the case."
+            f"{item['remaining_hours']} hours. "
+            f"Priority recommendation: {str(item.get('predicted_priority') or 'medium').upper()}. "
+            f"Escalation target: {item.get('escalation_target') or 'Department Admin'}. "
+            f"Recommended action: {item.get('escalation_action') or 'Review the case'}"
         )
         for uid in recipients:
             db.add(Notification(user_id=uid, grievance_id=item["grievance_id"], type="sla_risk", title=title, message=message[:1000]))
