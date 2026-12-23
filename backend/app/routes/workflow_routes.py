@@ -238,6 +238,8 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
         "assigned_officer_id": resolution.assigned_officer_id,
         "assigned_officer_name": assigned_officer_name,
         "assigned_by_user_id": resolution.assigned_by_user_id,
+        "assigned_at": resolution.created_at,
+        "updated_at": resolution.updated_at,
         "status": resolution.status,
         "department_approved_at": resolution.department_approved_at,
         "department_approved_by_user_id": resolution.department_approved_by_user_id,

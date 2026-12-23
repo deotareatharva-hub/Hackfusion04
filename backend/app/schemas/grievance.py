@@ -29,4 +29,8 @@ class GrievanceResponse(BaseModel):
     department_id: int | None = None
     assigned_officer_id: int | None = None
     created_at: datetime | None = None
+    updated_at: datetime | None = None
+    reviewed_at: datetime | None = None
+    sla_due_at: datetime | None = None
+    sla_days_snapshot: int | None = None
     incident_clustering: dict[str, Any] | None = None

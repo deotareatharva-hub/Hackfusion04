@@ -13,6 +13,7 @@ function titleCase(text) {
 
 export const STATUS_META = {
     submitted: { label: "Submitted", tone: "neutral", group: "pending" },
+    pending_review: { label: "Additional Review", tone: "amber", group: "pending" },
     pending: { label: "Pending", tone: "amber", group: "pending" },
     under_review: { label: "Under Review", tone: "amber", group: "pending" },
     assigned: { label: "Assigned", tone: "sky", group: "pending" },
