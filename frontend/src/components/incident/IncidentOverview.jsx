@@ -18,6 +18,7 @@ import { EmptyState, ErrorState } from "../common/States";
 import { LoadingState } from "../common/Loading";
 import { formatGrievanceId } from "../../utils/format";
 import { getErrorMessage } from "../../utils/errors";
+import { useLocale } from "../../context/LocaleContext";
 
 const PRIORITY_STYLES = {
     critical: "border-red-200 bg-red-50 text-red-700",
@@ -110,35 +111,35 @@ function IncidentOverview({
         <section className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
-                    <p className="text-sm font-medium text-sage">NO SILENT DROPS</p>
-                    <h2 className="mt-1 text-xl font-bold text-slate-800">Shared incident overview</h2>
+                    <p className="text-sm font-medium text-sage">{t("NO SILENT DROPS")}</p>
+                    <h2 className="mt-1 text-xl font-bold text-slate-800">{t("Shared incident overview")}</h2>
                     <p className="mt-1 max-w-3xl text-sm text-slate-500">
-                        Similar reports are grouped into one incident card. Every citizen grievance reference stays separate and traceable.
+                        {t("Related grievances are grouped into a shared incident so departments can resolve the underlying public issue once, while each citizen retains an individual grievance record.")}
                     </p>
                 </div>
                 <Button variant="secondary" icon={RefreshCw} onClick={reload} loading={loading}>
-                    Refresh incidents
+                    {t("Refresh")}
                 </Button>
             </div>
 
             {error && (
                 <Notice tone="warn">
-                    Incident overview could not be loaded: {error}
+                    {t("Incident overview could not be loaded:")} {error}
                 </Notice>
             )}
             {assignmentMessage && <Notice tone="success">{assignmentMessage}</Notice>}
             {assignmentError && <Notice tone="warn">{assignmentError}</Notice>}
 
             {loading && incidents.length === 0 ? (
-                <LoadingState message="Loading shared incidents…" />
+                <LoadingState message={t("Loading shared incidents…")} />
             ) : error && incidents.length === 0 ? (
                 <Card><ErrorState message={error} onRetry={reload} /></Card>
             ) : incidents.length === 0 ? (
                 <Card>
                     <EmptyState
                         icon={CheckCircle2}
-                        title="No grouped incidents yet"
-                        message="When similar citizen reports are linked by the incident matcher, they will appear here as a single shared issue."
+                        title={t("No grouped incidents yet")}
+                        message={t("When similar citizen reports are linked by the incident matcher, they will appear here as a single shared issue.")}
                     />
                 </Card>
             ) : (
@@ -159,7 +160,7 @@ function IncidentOverview({
                                         <div className="flex flex-wrap items-center gap-2">
                                             <span className="text-xs font-semibold tracking-wide text-sage">{incident.incident_code}</span>
                                             <span className={`rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase ${PRIORITY_STYLES[priority] || PRIORITY_STYLES.low}`}>
-                                                {priority} priority
+                                                {t(priority)} {t("priority")}
                                             </span>
                                             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold capitalize text-slate-600">
                                                 {(incident.status || "open").replaceAll("_", " ")}
@@ -172,7 +173,7 @@ function IncidentOverview({
                                         </p>
                                     </div>
                                     <div className="min-w-[112px] rounded-xl bg-slate-50 px-3 py-2 text-right">
-                                        <p className="text-[11px] font-medium text-slate-500">Impact score</p>
+                                        <p className="text-[11px] font-medium text-slate-500">{t("Impact score")}</p>
                                         <p className="text-2xl font-bold tabular-nums text-slate-800">{incident.impact_score ?? 0}<span className="text-xs font-semibold text-slate-400">/100</span></p>
                                     </div>
                                 </div>
@@ -189,21 +190,21 @@ function IncidentOverview({
                                         <Users size={17} className="shrink-0 text-sage" />
                                         <div>
                                             <p className="text-lg font-bold tabular-nums text-slate-800">{incident.affected_citizen_count ?? 0}</p>
-                                            <p className="text-[11px] text-slate-500">Distinct affected citizens</p>
+                                            <p className="text-[11px] text-slate-500">{t("Distinct affected citizens")}</p>
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-2 rounded-xl bg-cream/60 p-3">
                                         <AlertTriangle size={17} className="shrink-0 text-sage" />
                                         <div>
                                             <p className="text-lg font-bold tabular-nums text-slate-800">{reportCount}</p>
-                                            <p className="text-[11px] text-slate-500">Individual grievance reports</p>
+                                            <p className="text-[11px] text-slate-500">{t("Individual grievance reports")}</p>
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-2 rounded-xl bg-cream/60 p-3">
                                         <TrendingUp size={17} className="shrink-0 text-sage" />
                                         <div>
                                             <p className="text-lg font-bold tabular-nums text-slate-800">{incident.reports_last_6h ?? 0}</p>
-                                            <p className="text-[11px] text-slate-500">New reports in 6 hours</p>
+                                            <p className="text-[11px] text-slate-500">{t("New reports in 6 hours")}</p>
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-2 rounded-xl bg-cream/60 p-3">
@@ -213,30 +214,30 @@ function IncidentOverview({
                                                 {incident.geographic_spread_meters ? `${incident.geographic_spread_meters} m` : (incident.distinct_location_count || 0)}
                                             </p>
                                             <p className="text-[11px] text-slate-500">
-                                                {incident.geographic_spread_meters ? "Approx. GPS spread" : "Distinct reported locations"}
+                                                {incident.geographic_spread_meters ? t("Approx. GPS spread") : t("Distinct reported locations")}
                                             </p>
                                         </div>
                                     </div>
                                 </div>
 
                                 <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
-                                    <span className="inline-flex items-center gap-1.5"><Clock3 size={14} /> First report: {formatTimestamp(incident.first_reported_at)}</span>
-                                    <span>{incident.overdue_grievance_count || 0} SLA overdue</span>
-                                    {incident.due_soon_grievance_count > 0 && <span>{incident.due_soon_grievance_count} due within 24h</span>}
+                                    <span className="inline-flex items-center gap-1.5"><Clock3 size={14} /> {t("First report:")} {formatTimestamp(incident.first_reported_at)}</span>
+                                    <span>{incident.overdue_grievance_count || 0} {t("SLA overdue")}</span>
+                                    {incident.due_soon_grievance_count > 0 && <span>{incident.due_soon_grievance_count} {t("due within 24h")}</span>}
                                     <span>
                                         {incident.assignment_status === "unassigned"
-                                            ? "No linked report assigned yet"
+                                            ? t("No linked report assigned yet")
                                             : incident.assignment_status === "partially_assigned"
                                                 ? `Partially assigned: ${incident.assigned_grievance_count || 0}/${reportCount} reports · ${assignedNames.join(", ")}`
                                                 : incident.assignment_status === "multiple_officers"
-                                                    ? "Linked reports are assigned to multiple officers"
+                                                    ? t("Linked reports are assigned to multiple officers")
                                                     : `All linked reports assigned to: ${assignedNames[0] || "one officer"}`}
                                     </span>
                                 </div>
 
                                 {incident.safety_signal && (
                                     <Notice tone="warn" className="mt-4">
-                                        <span className="inline-flex items-center gap-2"><ShieldAlert size={15} /> Safety signal: {incident.safety_signal}. Review this case promptly.</span>
+                                        <span className="inline-flex items-center gap-2"><ShieldAlert size={15} /> {t("Safety signal:")} {incident.safety_signal}. {t("Review this case promptly.")}</span>
                                     </Notice>
                                 )}
 
