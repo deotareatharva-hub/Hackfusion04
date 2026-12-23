@@ -363,7 +363,8 @@ const CATALOG = {
         "Your grievance keeps its own reference and status.": "आपकी शिकायत का अपना अलग संदर्भ और स्थिति बनी रहेगी।",
         "A new incident group": "एक नया घटना समूह",
         "was created for grievance": "शिकायत के लिए बनाया गया",
-        "You can track both independently.": "आप दोनों को अलग-अलग ट्रैक कर सकते हैं।"
+        "You can track both independently.": "आप दोनों को अलग-अलग ट्रैक कर सकते हैं।",
+        "Rejected": "अस्वीकृत"
     },
     "mr": {
         "Language": "भाषा",
@@ -719,7 +720,8 @@ const CATALOG = {
         "Your grievance keeps its own reference and status.": "तुमच्या तक्रारीचा स्वतंत्र क्रमांक आणि स्थिती कायम राहील.",
         "A new incident group": "नवीन घटना गट",
         "was created for grievance": "या तक्रारीसाठी तयार केला",
-        "You can track both independently.": "तुम्ही दोन्हींचा स्वतंत्रपणे मागोवा घेऊ शकता."
+        "You can track both independently.": "तुम्ही दोन्हींचा स्वतंत्रपणे मागोवा घेऊ शकता.",
+        "Rejected": "नाकारलेली"
     }
 };
 export function translate(language, key) {
