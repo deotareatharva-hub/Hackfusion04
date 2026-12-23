@@ -15,6 +15,7 @@ import CitizenDashboard from "./pages/citizen/CitizenDashboard";
 import SubmitGrievance from "./pages/citizen/SubmitGrievance";
 import MyGrievances from "./pages/citizen/MyGrievances";
 import TrackGrievance from "./pages/citizen/TrackGrievance";
+import ProfileSettings from "./pages/citizen/ProfileSettings";
 
 import DepartmentAdminDashboard from "./pages/department-admin/DepartmentAdminDashboard";
 import DepartmentResolutionApprovals from "./pages/department-admin/DepartmentResolutionApprovals";
@@ -67,6 +68,7 @@ function App() {
                                 <Route path="/citizen/grievances/:id" element={<GrievanceDetails />} />
                                 <Route path="/citizen/track" element={<TrackGrievance />} />
                                 <Route path="/citizen/notifications" element={<Notifications />} />
+                                <Route path="/citizen/profile" element={<ProfileSettings />} />
                             </Route>
                         </Route>
 

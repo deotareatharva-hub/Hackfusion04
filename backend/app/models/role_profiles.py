@@ -26,6 +26,12 @@ class Citizen(Base):
         default="en",
         server_default="en",
     )
+    voice_guidance_enabled = Column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true",
+    )
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,

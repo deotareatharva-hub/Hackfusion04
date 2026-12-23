@@ -253,9 +253,12 @@ function GuidedGrievanceWizard({
     onSubmit,
     onCancel,
     onSupported,
-    onClearError
+    onClearError,
+    preferredLanguage = "en",
+    voiceGuidanceEnabled = true
 }) {
-    const [language, setLanguage] = useState("mr-IN");
+    const initialLocale = { en: "en-IN", hi: "hi-IN", mr: "mr-IN" }[preferredLanguage] || "en-IN";
+    const [language, setLanguage] = useState(initialLocale);
     const [step, setStep] = useState(0);
     const [answers, setAnswers] = useState({
         issue: "",
@@ -277,7 +280,7 @@ function GuidedGrievanceWizard({
     const [formError, setFormError] = useState("");
     const [speechMessage, setSpeechMessage] = useState("");
     const [listeningField, setListeningField] = useState("");
-    const [autoRead, setAutoRead] = useState(true);
+    const [autoRead, setAutoRead] = useState(voiceGuidanceEnabled);
     const [photos, setPhotos] = useState([]);
     const [photoError, setPhotoError] = useState("");
     const [gpsLocation, setGpsLocation] = useState(null);

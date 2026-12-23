@@ -10,8 +10,10 @@ import Notice from "../../components/common/Notice";
 import { getErrorMessage } from "../../utils/errors";
 import { getCategories } from "../../services/categoryService";
 import GuidedGrievanceWizard from "../../components/citizen/GuidedGrievanceWizard";
+import { useAuth } from "../../context/AuthContext";
 
 function SubmitGrievance() {
+    const { user } = useAuth();
     const [view, setView] = useState("home");
     const [categories, setCategories] = useState([]);
     const [categoriesLoading, setCategoriesLoading] = useState(true);
@@ -102,6 +104,8 @@ function SubmitGrievance() {
                     onCancel={() => setView("home")}
                     onSupported={handleSupported}
                     onClearError={() => setSubmitError("")}
+                    preferredLanguage={user?.preferredLanguage || "en"}
+                    voiceGuidanceEnabled={user?.voiceGuidanceEnabled ?? true}
                 />
             </div>
         );

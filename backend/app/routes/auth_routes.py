@@ -1,11 +1,12 @@
 import hashlib
+import re
 
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from google.auth.transport import requests
 from google.oauth2 import id_token
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import Literal
 from sqlalchemy.orm import Session
 
@@ -52,13 +53,21 @@ def _user_response(user: User, db: Session) -> dict:
         profile = db.query(Officer).filter(Officer.user_id == user.id).first()
         department_id = profile.department_id if profile else department_id
 
-    return {
+    result = {
         "id": user.id,
         "full_name": user.full_name,
         "email": user.email,
+        "phone": user.phone,
         "role": user.role,
         "department_id": department_id,
     }
+    if user.role == "citizen":
+        profile = db.query(Citizen).filter(Citizen.user_id == user.id).first()
+        result.update({
+            "preferred_language": profile.preferred_language if profile else "en",
+            "voice_guidance_enabled": profile.voice_guidance_enabled if profile else True,
+        })
+    return result
 
 
 def _issue_access_token(user: User) -> str:
@@ -89,6 +98,52 @@ def get_my_profile(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    return _user_response(current_user, db)
+
+
+class CitizenProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=2, max_length=100)
+    phone: str | None = Field(default=None, max_length=15)
+    preferred_language: Literal["en", "hi", "mr"] = "en"
+    voice_guidance_enabled: bool = True
+
+
+@router.patch("/me")
+def update_my_profile(
+    payload: CitizenProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.role != "citizen":
+        raise HTTPException(status_code=403, detail="Only citizen accounts can update these profile settings.")
+
+    full_name = payload.full_name.strip()
+    if len(full_name) < 2:
+        raise HTTPException(status_code=422, detail="Please enter a name with at least 2 characters.")
+
+    phone = (payload.phone or "").strip().replace(" ", "").replace("-", "")
+    if phone and not re.fullmatch(r"\+?\d{10,14}", phone):
+        raise HTTPException(status_code=422, detail="Enter a valid phone number with 10 to 14 digits, optionally starting with +.")
+
+    profile = db.query(Citizen).filter(Citizen.user_id == current_user.id).first()
+    if profile is None:
+        profile = Citizen(user_id=current_user.id)
+        db.add(profile)
+
+    current_user.full_name = full_name
+    current_user.phone = phone or None
+    profile.preferred_language = payload.preferred_language
+    profile.voice_guidance_enabled = payload.voice_guidance_enabled
+
+    try:
+        db.commit()
+        db.refresh(current_user)
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Unable to save your profile settings.")
+
     return _user_response(current_user, db)
 
 

@@ -19,6 +19,9 @@ function toAccount(backendUser) {
         email: backendUser.email,
         role: backendUser.role,
         departmentId: backendUser.department_id ?? null,
+        phone: backendUser.phone ?? "",
+        preferredLanguage: backendUser.preferred_language ?? "en",
+        voiceGuidanceEnabled: backendUser.voice_guidance_enabled ?? true,
     };
 }
 
@@ -107,6 +110,12 @@ export function AuthProvider({ children }) {
         return persistLogin(response.data);
     }, [persistLogin]);
 
+    const updateAccount = useCallback((backendUser) => {
+        const account = toAccount(backendUser);
+        setUser(account);
+        return account;
+    }, []);
+
     const logout = useCallback(() => {
         // Prevent an in-flight /me request from restoring a previous account.
         sessionVersionRef.current += 1;
@@ -123,8 +132,9 @@ export function AuthProvider({ children }) {
             googleLogin,
             staffLogin,
             activateStaffAccount,
+            updateAccount,
         }),
-        [user, isLoading, logout, googleLogin, staffLogin, activateStaffAccount]
+        [user, isLoading, logout, googleLogin, staffLogin, activateStaffAccount, updateAccount]
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -13,6 +13,7 @@ import {
     Sparkles,
     ShieldCheck,
     ClipboardCheck,
+    UserRound,
 } from "lucide-react";
 
 export const NAVIGATION = {
@@ -22,6 +23,7 @@ export const NAVIGATION = {
         { name: "My Grievances", to: "/citizen/grievances", icon: FileText },
         { name: "Track Grievance", to: "/citizen/track", icon: Search },
         { name: "Notifications", to: "/citizen/notifications", icon: Bell },
+        { name: "Profile & Settings", to: "/citizen/profile", icon: UserRound },
     ],
 
     department_admin: [
