@@ -6,6 +6,7 @@ import Button from "../common/Button";
 import Notice from "../common/Notice";
 import { ErrorState } from "../common/States";
 import { LoadingState } from "../common/Loading";
+import { useLocale } from "../../context/LocaleContext";
 
 const LEVEL_STYLES = {
     breached: "border-red-200 bg-red-50 text-red-700",
@@ -21,6 +22,7 @@ function formatHours(value) {
 }
 
 function PredictiveInsightsPanel({ scope = "department" }) {
+    const { t } = useLocale();
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -45,14 +47,14 @@ function PredictiveInsightsPanel({ scope = "department" }) {
         <section className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <p className="text-sm font-medium text-sage">PROACTIVE AI05</p>
-                    <h2 className="mt-1 text-xl font-bold text-slate-800">Predictive intelligence</h2>
-                    <p className="mt-1 text-sm text-slate-500">Early SLA risk, recurring locality problems and historical bottlenecks.</p>
+                    <p className="text-sm font-medium text-sage">{t("PROACTIVE AI05")}</p>
+                    <h2 className="mt-1 text-xl font-bold text-slate-800">{t("Predictive intelligence")}</h2>
+                    <p className="mt-1 text-sm text-slate-500">{t("Early SLA risk, recurring locality problems and historical bottlenecks.")}</p>
                 </div>
-                <Button variant="secondary" size="sm" icon={RefreshCw} onClick={reload} loading={loading}>Refresh insights</Button>
+                <Button variant="secondary" size="sm" icon={RefreshCw} onClick={reload} loading={loading}>{t("Refresh insights")}</Button>
             </div>
             {error && <ErrorState message={error} onRetry={reload} />}
-            {loading && !data ? <LoadingState message="Analyzing SLA and recurrence signals…" /> : null}
+            {loading && !data ? <LoadingState message={t("Analyzing SLA and recurrence signals…")} /> : null}
             {data && (
                 <>
                     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -65,16 +67,16 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                             <Card key={item.label}>
                                 <div className="flex items-center gap-3">
                                     <div className="rounded-xl bg-sage-light/30 p-2.5 text-sage"><item.icon size={20} /></div>
-                                    <div><p className="text-xs text-slate-500">{item.label}</p><p className="text-2xl font-bold text-slate-800">{item.value ?? 0}</p></div>
+                                    <div><p className="text-xs text-slate-500">{t(item.label)}</p><p className="text-2xl font-bold text-slate-800">{item.value ?? 0}</p></div>
                                 </div>
                             </Card>
                         ))}
                     </div>
                     {data.warnings?.map((warning) => <Notice key={warning} tone="warn">{warning}</Notice>)}
                     <div className="grid gap-4 xl:grid-cols-2">
-                        <Card title="Cases needing early attention" subtitle="Rule-based risk index, not a probability">
+                        <Card title={t("Cases needing early attention")} subtitle={t("Rule-based risk index, not a probability")}>
                             {data.risk_cases.length === 0 ? (
-                                <p className="text-sm text-slate-500">No active cases currently meet the medium-risk threshold.</p>
+                                <p className="text-sm text-slate-500">{t("No active cases currently meet the medium-risk threshold.")}</p>
                             ) : (
                                 <div className="space-y-3">
                                     {data.risk_cases.slice(0, 8).map((item) => (
@@ -89,7 +91,7 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                                             </div>
                                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                                                 <span>{formatHours(item.remaining_hours)}</span>
-                                                <span>{item.evidence_quality === "sufficient_history" ? `${item.historical_sample_size} history cases` : "Limited historical sample"}</span>
+                                                <span>{item.evidence_quality === "sufficient_history" ? `${item.historical_sample_size} history cases` : t("Limited historical sample")}</span>
                                             </div>
                                             <p className="mt-2 text-xs text-slate-600">{item.risk_reasons?.join(" ")}</p>
                                         </div>
@@ -97,9 +99,9 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                                 </div>
                             )}
                         </Card>
-                        <Card title="Recurring locality problems" subtitle="Resolved and open history across 30/90-day windows">
+                        <Card title={t("Recurring locality problems")} subtitle={t("Resolved and open history across 30/90-day windows")}>
                             {data.recurring_patterns.length === 0 ? (
-                                <p className="text-sm text-slate-500">No locality/category recurrence threshold is currently met.</p>
+                                <p className="text-sm text-slate-500">{t("No locality/category recurrence threshold is currently met.")}</p>
                             ) : (
                                 <div className="space-y-3">
                                     {data.recurring_patterns.slice(0, 8).map((item, index) => (
@@ -107,7 +109,7 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                                             <div className="flex items-start justify-between gap-2">
                                                 <div>
                                                     <p className="text-sm font-semibold text-slate-800">{item.category}</p>
-                                                    <p className="mt-1 text-xs text-slate-500">{[item.locality, item.taluka].filter(Boolean).join(", ") || "Locality not recorded"}</p>
+                                                    <p className="mt-1 text-xs text-slate-500">{[item.locality, item.taluka].filter(Boolean).join(", ") || t("Locality not recorded")}</p>
                                                 </div>
                                                 <span className={`rounded-full border px-2 py-1 text-[11px] font-semibold ${LEVEL_STYLES[item.risk_level] || LEVEL_STYLES.medium}`}>{item.risk_level}</span>
                                             </div>
@@ -118,14 +120,14 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                             )}
                         </Card>
                     </div>
-                    <Card title="Department bottlenecks" subtitle="Historical P75 resolution times and SLA breach evidence">
+                    <Card title={t("Department bottlenecks")} subtitle={t("Historical P75 resolution times and SLA breach evidence")}>
                         {data.bottlenecks.length === 0 ? (
-                            <p className="text-sm text-slate-500">No department/category cohort has enough records to display a bottleneck.</p>
+                            <p className="text-sm text-slate-500">{t("No department/category cohort has enough records to display a bottleneck.")}</p>
                         ) : (
                             <div className="overflow-x-auto">
                                 <table className="w-full min-w-[620px] text-left text-sm">
                                     <thead className="text-xs uppercase text-slate-500">
-                                        <tr><th className="pb-3 pr-4">Department / category</th><th className="pb-3 pr-4">Sample</th><th className="pb-3 pr-4">P75 days</th><th className="pb-3 pr-4">SLA days</th><th className="pb-3">Breach rate</th></tr>
+                                        <tr><th className="pb-3 pr-4">{t("Department / category")}</th><th className="pb-3 pr-4">{t("Sample")}</th><th className="pb-3 pr-4">{t("P75 days")}</th><th className="pb-3 pr-4">{t("SLA days")}</th><th className="pb-3">{t("Breach rate")}</th></tr>
                                     </thead>
                                     <tbody>
                                         {data.bottlenecks.slice(0, 8).map((item) => (
@@ -134,7 +136,7 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                                                 <td className="py-3 pr-4 text-slate-600">{item.sample_size}</td>
                                                 <td className="py-3 pr-4 text-slate-600">{item.p75_resolution_days}</td>
                                                 <td className="py-3 pr-4 text-slate-600">{item.median_sla_days}</td>
-                                                <td className="py-3">{item.breach_rate === null ? "Limited sample" : `${(item.breach_rate * 100).toFixed(1)}%`}</td>
+                                                <td className="py-3">{item.breach_rate === null ? t("Limited historical sample") : `${(item.breach_rate * 100).toFixed(1)}%`}</td>
                                             </tr>
                                         ))}
                                     </tbody>
