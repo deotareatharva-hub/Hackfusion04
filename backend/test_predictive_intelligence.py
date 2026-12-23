@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from app.services.predictive_intelligence import (
     MIN_RELIABLE_SAMPLE,
     build_historical_benchmarks,
+    build_department_workload_forecast,
     detect_recurring_patterns,
     score_grievance_risk,
 )
@@ -71,6 +72,110 @@ class PredictiveIntelligenceTests(unittest.TestCase):
         )
         self.assertIsNone(result["historical_breach_rate"])
         self.assertEqual(result["evidence_quality"], "limited_history")
+
+
+    def test_department_workload_forecast_combines_live_load_and_historical_baseline(self):
+        today = date(2026, 12, 23)
+        now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+        department = SimpleNamespace(id=2, department_code="D002", name="Water Supply Department")
+        history = [
+            history_row(
+                today - timedelta(days=20 + index),
+                today - timedelta(days=10 + index),
+                department_code="D002",
+            )
+            for index in range(16)
+        ]
+        active = [
+            SimpleNamespace(
+                id=index + 1,
+                department_id=2,
+                status="in_progress" if index < 4 else "assigned",
+                is_sensitive=False,
+                identity_hiding=False,
+            )
+            for index in range(6)
+        ]
+        officers = [
+            SimpleNamespace(department_id=2, availability_status="available", activation_pending=False),
+            SimpleNamespace(department_id=2, availability_status="busy", activation_pending=False),
+            SimpleNamespace(department_id=2, availability_status="on_leave", activation_pending=False),
+            SimpleNamespace(department_id=2, availability_status="available", activation_pending=True),
+        ]
+
+        result = build_department_workload_forecast(
+            [department], history, active, officers, now=now
+        )
+        item = result["departments"][0]
+
+        self.assertEqual(result["summary"]["current_active_cases"], 6)
+        self.assertEqual(result["summary"]["active_officers"], 2)
+        self.assertEqual(item["active_cases_per_officer"], 3.0)
+        self.assertEqual(item["expected_incoming_7d"], 0.3)
+        self.assertEqual(item["expected_incoming_30d"], 1.3)
+        self.assertEqual(item["expected_completions_30d"], 1.3)
+        self.assertEqual(item["projected_active_cases_30d"], 6.0)
+        self.assertEqual(item["data_quality"], "synthetic_demo")
+        self.assertIn("synthetic/demo", " ".join(result["warnings"]))
+
+    def test_department_workload_forecast_excludes_protected_history_and_live_cases(self):
+        today = date(2026, 12, 23)
+        department = SimpleNamespace(id=2, department_code="D002", name="Water Supply Department")
+        history = [
+            history_row(today - timedelta(days=10), today - timedelta(days=5), department_code="D002")
+            for _ in range(8)
+        ]
+        history.extend([
+            history_row(today - timedelta(days=10), today - timedelta(days=5), department_code="D002", sensitive=True)
+            for _ in range(20)
+        ])
+        active = [
+            SimpleNamespace(id=1, department_id=2, status="submitted", is_sensitive=False, identity_hiding=False),
+            SimpleNamespace(id=2, department_id=2, status="submitted", is_sensitive=True, identity_hiding=False),
+            SimpleNamespace(id=3, department_id=2, status="submitted", is_sensitive=False, identity_hiding=True),
+        ]
+
+        result = build_department_workload_forecast(
+            [department], history, active, [], now=datetime(2026, 12, 23, tzinfo=timezone.utc)
+        )
+        item = result["departments"][0]
+
+        self.assertEqual(item["historical_submission_sample_size"], 8)
+        self.assertEqual(item["current_active_cases"], 1)
+        self.assertTrue(item["staffing_gap"])
+        self.assertIsNone(item["projected_active_cases_30d"])
+
+    def test_department_workload_forecast_marks_missing_history_unavailable(self):
+        department = SimpleNamespace(id=9, department_code="D009", name="Unrepresented Department")
+        result = build_department_workload_forecast(
+            [department],
+            [],
+            [],
+            [],
+            now=datetime(2026, 12, 23, tzinfo=timezone.utc),
+        )
+        item = result["departments"][0]
+
+        self.assertEqual(item["data_quality"], "insufficient_history")
+        self.assertIsNone(item["expected_incoming_7d"])
+        self.assertIsNone(item["expected_incoming_30d"])
+        self.assertIsNone(item["projected_active_cases_30d"])
+        self.assertEqual(result["summary"]["departments_without_forecast"], 1)
+
+    def test_department_workload_forecast_is_scoped_to_requested_department(self):
+        departments = [
+            SimpleNamespace(id=2, department_code="D002", name="Water"),
+            SimpleNamespace(id=3, department_code="D003", name="Sanitation"),
+        ]
+        result = build_department_workload_forecast(
+            departments,
+            [],
+            [],
+            [],
+            now=datetime(2026, 12, 23, tzinfo=timezone.utc),
+            department_id=2,
+        )
+        self.assertEqual([row["department_id"] for row in result["departments"]], [2])
 
     def test_recurring_detector_includes_resolved_cases_across_longer_window(self):
         today = date(2026, 12, 23)
