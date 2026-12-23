@@ -59,7 +59,7 @@ def make_incident(**overrides):
     return SimpleNamespace(**values)
 
 
-def db_with_candidates(candidates, standalone=None):
+def db_with_candidates(candidates, standalone=None, existing_link=None):
     db = MagicMock()
 
     def query_for(model):
@@ -68,6 +68,8 @@ def db_with_candidates(candidates, standalone=None):
             query.filter.return_value.order_by.return_value.limit.return_value.all.return_value = candidates
         elif model is Grievance:
             query.outerjoin.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = standalone or []
+        elif model is IncidentGrievance:
+            query.filter.return_value.first.return_value = existing_link
         return query
 
     db.query.side_effect = query_for
@@ -113,6 +115,23 @@ class IncidentClusteringUnitTests(unittest.TestCase):
         self.assertAlmostEqual(_cosine_similarity([1.0, 0.0], [1.0, 0.0]), 1.0)
         self.assertAlmostEqual(_cosine_similarity([1.0, 0.0], [0.0, 1.0]), 0.0)
         self.assertEqual(_cosine_similarity([1.0], [1.0, 2.0]), 0.0)
+
+
+    def test_clustering_retry_does_not_create_a_second_link(self):
+        existing = SimpleNamespace(
+            incident_id=501,
+            link_status="confirmed",
+        )
+        db = db_with_candidates([], existing_link=existing)
+        grievance = make_grievance()
+
+        with patch("app.services.incident_clustering.embed_text") as embed:
+            result = cluster_grievance(db, grievance)
+
+        embed.assert_not_called()
+        self.assertEqual(result["status"], "already_linked")
+        self.assertEqual(result["incident_id"], 501)
+        db.add.assert_not_called()
 
     def test_protected_grievance_is_skipped_before_embedding(self):
         db = MagicMock()
