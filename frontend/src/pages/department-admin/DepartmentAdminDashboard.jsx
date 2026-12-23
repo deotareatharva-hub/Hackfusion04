@@ -193,7 +193,7 @@ function DepartmentAdminDashboard() {
             {success && <Notice tone="success">{success}</Notice>}
 
             <PredictiveInsightsPanel scope="department" />
-            <IncidentOverview scope="department" linkBasePath="/department-admin/grievances" onIncidentsLoaded={setIncidents} />
+            <IncidentOverview scope="department" linkBasePath="/department-admin/grievances" onIncidentsLoaded={setIncidents} officers={availableOfficers} onAssignmentComplete={reload} />
 
             {loading ? <LoadingState message="Loading your department queue…" /> : (
                 <>
