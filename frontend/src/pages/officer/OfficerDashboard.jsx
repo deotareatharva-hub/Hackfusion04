@@ -15,9 +15,11 @@ import { getSlaInfo } from "../../utils/sla";
 import { getStatusMeta, normalizePriority } from "../../utils/status";
 import { formatGrievanceId } from "../../utils/format";
 import IncidentOverview from "../../components/incident/IncidentOverview";
+import { useLocale } from "../../context/LocaleContext";
 
 function OfficerDashboard() {
     const { user } = useAuth();
+    const { t } = useLocale();
     const { queue, loading, error, reload } = useOfficerQueue();
     const [incidents, setIncidents] = useState([]);
     const groupedGrievanceIds = useMemo(
@@ -43,35 +45,35 @@ function OfficerDashboard() {
         <div className="space-y-6">
             <div>
                 <h1 className="text-2xl font-bold">Welcome, {user.fullName}</h1>
-                <p className="mt-1 text-sm text-slate-500">Here is what needs your attention.</p>
+                <p className="mt-1 text-sm text-slate-500">{t("Here is what needs your attention.")}</p>
             </div>
 
             <OfficerAvailabilityCard />
-            <Notice tone="info">Your work is grouped by shared incident below. Individual reports that are not part of a confirmed incident remain in the standalone queue.</Notice>
+            <Notice tone="info">{t("Your work is grouped by shared incident below. Individual reports that are not part of a confirmed incident remain in the standalone queue.")}</Notice>
             <IncidentOverview scope="officer" linkBasePath="/officer/grievances" onIncidentsLoaded={setIncidents} />
 
             {error ? (
                 <Card><ErrorState message={error} onRetry={reload} /></Card>
             ) : loading ? (
-                <LoadingState message="Loading your queue…" />
+                <LoadingState message={t("Loading your queue…")} />
             ) : (
                 <>
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                        <StatCard title="Assigned Grievances" value={queue.length} detail="In your queue" icon={ClipboardList} />
-                        <StatCard title="Pending" value={pending.length} detail="Awaiting action" icon={Clock} tone="amber" />
-                        <StatCard title="High Priority" value={highPriority.length} detail="Open and high priority" icon={Flame} tone="red" />
-                        <StatCard title="SLA Warnings" value={slaTracked ? slaWarnings.length : "—"} detail={slaTracked ? "Breached or due within a day" : "Needs created_at from the API"} icon={Timer} tone="red" />
+                        <StatCard title={t("Assigned Grievances")} value={queue.length} detail={t("In your queue")} icon={ClipboardList} />
+                        <StatCard title={t("Pending")} value={pending.length} detail={t("Awaiting action")} icon={Clock} tone="amber" />
+                        <StatCard title={t("High Priority")} value={highPriority.length} detail={t("Open and high priority")} icon={Flame} tone="red" />
+                        <StatCard title={t("SLA Warnings")} value={slaTracked ? slaWarnings.length : "—"} detail={slaTracked ? t("Breached or due within a day") : t("Needs created_at from the API")} icon={Timer} tone="red" />
                     </div>
 
                     <div className="grid gap-6 lg:grid-cols-5">
                         <Card
                             className="lg:col-span-3"
-                            title="High-Priority Standalone Grievances"
-                            subtitle="Open high-priority reports not grouped into a shared incident"
-                            action={<Button to="/officer/grievances" variant="ghost" size="sm">View queue</Button>}
+                            title={t("High-Priority Standalone Grievances")}
+                            subtitle={t("Open high-priority reports not grouped into a shared incident")}
+                            action={<Button to="/officer/grievances" variant="ghost" size="sm">{t("View queue")}</Button>}
                         >
                             {highPriority.length === 0 ? (
-                                <EmptyState title="No high-priority standalone items" message="No ungrouped high-priority report is waiting in your queue." />
+                                <EmptyState title={t("No high-priority standalone items")} message={t("No ungrouped high-priority report is waiting in your queue.")} />
                             ) : (
                                 <ul className="divide-y divide-beige/60">
                                     {highPriority.slice(0, 6).map((g) => (
@@ -93,11 +95,11 @@ function OfficerDashboard() {
                         </Card>
 
                         <div className="space-y-6 lg:col-span-2">
-                            <Card title="SLA Breach Warnings" icon={Timer}>
+                            <Card title={t("SLA Breach Warnings")} icon={Timer}>
                                 {!slaTracked ? (
-                                    <Notice tone="warn">SLA countdowns need a submission timestamp, which the grievance API doesn't return yet.</Notice>
+                                    <Notice tone="warn">{t("SLA countdowns need a submission timestamp, which the grievance API doesn't return yet.")}</Notice>
                                 ) : slaWarnings.length === 0 ? (
-                                    <p className="py-4 text-center text-sm text-slate-500">No SLA risks right now.</p>
+                                    <p className="py-4 text-center text-sm text-slate-500">{t("No SLA risks right now.")}</p>
                                 ) : (
                                     <ul className="space-y-3">
                                         {slaWarnings.slice(0, 5).map(({ g, sla }) => (
@@ -105,7 +107,7 @@ function OfficerDashboard() {
                                                 <Link to={`/officer/grievances/${g.id}`} className="block rounded-lg px-2 py-1.5 hover:bg-cream/70">
                                                     <p className="truncate text-sm font-semibold">{g.title}</p>
                                                     <p className={`text-xs ${sla.state === "breached" ? "text-red-600" : "text-amber-600"}`}>
-                                                        {sla.state === "breached" ? "SLA breached" : "Due within a day"}
+                                                        {sla.state === "breached" ? t("SLA breached") : t("Due within a day")}
                                                     </p>
                                                 </Link>
                                             </li>
@@ -114,9 +116,9 @@ function OfficerDashboard() {
                                 )}
                             </Card>
 
-                            <Card title="Your assigned workload" icon={History}>
+                            <Card title={t("Your assigned workload")} icon={History}>
                                 <p className="py-4 text-sm leading-6 text-slate-600">
-                                    Open Assigned Grievances to review case details, start work, upload before-and-after proof photos and submit completion for citizen verification.
+                                    {t("Open Assigned Grievances to review case details, start work, upload before-and-after proof photos and submit completion for citizen verification.")}
                                 </p>
                             </Card>
                         </div>
