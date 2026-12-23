@@ -39,7 +39,7 @@ class ResolutionRecommendationTests(unittest.TestCase):
 
     def test_low_sla_and_slow_completion_add_support_steps(self):
         steps = build_performance_support_steps({
-            "completed_cases": 6, "sla_eligible_cases": 5, "sla_adherence_pct": 60,
+            "score_status": "scored", "completed_cases": 6, "sla_eligible_cases": 5, "sla_adherence_pct": 60,
             "resolution_efficiency_score": 55, "resolution_quality_score": 97,
             "score_band": "coaching_recommended",
         })
@@ -49,7 +49,7 @@ class ResolutionRecommendationTests(unittest.TestCase):
 
     def test_rework_history_adds_quality_check(self):
         steps = build_performance_support_steps({
-            "completed_cases": 8, "sla_eligible_cases": 6, "sla_adherence_pct": 95,
+            "score_status": "scored", "completed_cases": 8, "sla_eligible_cases": 6, "sla_adherence_pct": 95,
             "resolution_efficiency_score": 90, "resolution_quality_score": 70,
         })
         self.assertEqual(len(steps), 1)
@@ -62,9 +62,20 @@ class ResolutionRecommendationTests(unittest.TestCase):
         })
         self.assertEqual(steps, [])
 
+    def test_unscored_officer_does_not_receive_performance_based_labels(self):
+        steps = build_performance_support_steps({
+            "score_status": "insufficient_data",
+            "completed_cases": 4,
+            "sla_eligible_cases": 4,
+            "sla_adherence_pct": 0,
+            "resolution_efficiency_score": 1,
+            "resolution_quality_score": 20,
+        })
+        self.assertEqual(steps, [])
+
     def test_strong_performance_does_not_add_extra_steps(self):
         steps = build_performance_support_steps({
-            "completed_cases": 8, "sla_eligible_cases": 8, "sla_adherence_pct": 100,
+            "score_status": "scored", "completed_cases": 8, "sla_eligible_cases": 8, "sla_adherence_pct": 100,
             "resolution_efficiency_score": 95, "resolution_quality_score": 100,
             "score_band": "strong",
         })

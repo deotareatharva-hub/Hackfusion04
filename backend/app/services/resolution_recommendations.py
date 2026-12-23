@@ -70,8 +70,10 @@ def validate_resolution_recommendation(result):
 
 
 def build_performance_support_steps(perf):
-    """Add extra coaching guidance only when there is enough officer evidence."""
+    """Add extra coaching guidance only when a reliable officer score exists."""
     perf = perf or {}
+    if perf.get("score_status") != "scored":
+        return []
     count = int(perf.get("completed_cases") or 0)
     sla_count = int(perf.get("sla_eligible_cases") or 0)
     extras = []
