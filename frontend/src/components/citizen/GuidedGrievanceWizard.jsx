@@ -423,7 +423,6 @@ function GuidedGrievanceWizard({
                 return false;
             }
             setAiDraft(response.data);
-            setSelectedCategoryCode((current) => current || response.data.category_code || "");
             if (response.data.urgency) setUrgency(response.data.urgency);
             return true;
         } catch (error) {
@@ -716,6 +715,7 @@ function GuidedGrievanceWizard({
                             <div className="flex gap-2">
                                 <input
                                     aria-label={c.affectedDetails}
+                                    maxLength={300}
                                     value={answers.affectedDetails}
                                     onChange={(event) => updateAnswer("affectedDetails", event.target.value)}
                                     placeholder={c.affectedPlaceholder}
