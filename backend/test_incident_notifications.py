@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from app.models.grievance import Grievance
 from app.models.incident import IncidentGrievance
@@ -96,7 +96,7 @@ class IncidentUpdateRouteTests(unittest.TestCase):
         })()
         actor = type("AdminUser", (), {"id": 900, "role": "system_admin"})()
 
-        with unittest.mock.patch(
+        with patch(
             "app.routes.incident_routes.notify_incident_citizens",
             return_value={"incident_id": 501, "grievance_count": 3, "notification_count": 5},
         ) as fanout:
