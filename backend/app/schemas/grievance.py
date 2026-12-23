@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -28,3 +29,4 @@ class GrievanceResponse(BaseModel):
     department_id: int | None = None
     assigned_officer_id: int | None = None
     created_at: datetime | None = None
+    incident_clustering: dict[str, Any] | None = None
