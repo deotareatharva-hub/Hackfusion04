@@ -469,6 +469,11 @@ def build_department_workload_forecast(
         else:
             data_quality = "historical_baseline"
 
+        if sample_size and not has_usable_demand_baseline:
+            warnings.add(
+                f"{department.name}: historical sample or observed date coverage is too limited for a demand forecast."
+            )
+
         staffing_gap = active_officer_count == 0 and (
             current_active > 0 or (incoming_30d is not None and incoming_30d > 0)
         )
