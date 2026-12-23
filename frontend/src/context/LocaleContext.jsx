@@ -144,6 +144,7 @@ const CATALOG = {
         "P75 days": "P75 दिन",
         "SLA days": "SLA दिन",
         "Breach rate": "उल्लंघन दर"
+    },
     mr: {
         "Language":"भाषा","Select language":"भाषा निवडा","English":"इंग्रजी","Hindi":"हिंदी","Marathi":"मराठी",
         "Smart Grievance Redressal Platform":"स्मार्ट तक्रार निवारण प्लॅटफॉर्म","Smart Grievance Platform":"स्मार्ट तक्रार प्लॅटफॉर्म",
@@ -227,7 +228,7 @@ const CATALOG = {
         "SLA breached": "SLA कालमर्यादा ओलांडली",
         "Due within a day": "एका दिवसात देय",
         "Your assigned workload": "तुम्हाला दिलेले काम",
-        "Open Assigned Grievances to review case details, start work, upload before-and-after proof photos and submit completion for citizen verification.": "तक्रारीचा तपशील पाहण्यासाठी, काम सुरू करण्यासाठी,
+        "Open Assigned Grievances to review case details, start work, upload before-and-after proof photos and submit completion for citizen verification.": "तक्रारीचा तपशील पाहण्यासाठी, काम सुरू करा, आधीचे व नंतरचे पुरावे फोटो अपलोड करा आणि नागरिकांच्या पडताळणीसाठी काम पूर्ण झाल्याची माहिती सादर करा.",
         "NO SILENT DROPS": "एकही तक्रार दुर्लक्षित होऊ नये",
         "Shared incident overview": "सामायिक घटनेचा आढावा",
         "Related grievances are grouped into a shared incident so departments can resolve the underlying public issue once, while each citizen retains an individual grievance record.": "संबंधित तक्रारी सामायिक घटनेत गटबद्ध केल्या जातात, ज्यामुळे विभाग मूळ सार्वजनिक समस्येचे एकदाच निराकरण करू शकतात आणि प्रत्येक नागरिकाची स्वतंत्र तक्रार नोंद कायम राहते.",
@@ -276,7 +277,7 @@ const CATALOG = {
         "Sample": "नमुना",
         "P75 days": "P75 दिवस",
         "SLA days": "SLA दिवस",
-        "Breach rate": "उल्लंघन दर" आधीचे व नंतरचे पुरावे अपलोड करण्यासाठी आणि नागरिकांच्या पडताळणीसाठी काम पूर्ण झाल्याची माहिती पाठवण्यासाठी नेमून दिलेल्या तक्रारी उघडा."
+        "Breach rate": "उल्लंघन दर"
     }
 };
 
