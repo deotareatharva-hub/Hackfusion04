@@ -315,6 +315,7 @@ def list_incidents(
             "priority": open_priority,
             "impact_reason": impact["reason"],
             "priority_reasons": impact["reasons"],
+            "service_priority_baseline": service_priority,
             "impact_components": impact["components"],
             "safety_signal": impact["safety_signal"],
             "grievances": visible_grievances_payload,
