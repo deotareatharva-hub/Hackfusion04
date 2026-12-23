@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer,
+    Boolean, CheckConstraint, Column, DateTime, ForeignKey, Integer, JSON,
     LargeBinary, String, Text, UniqueConstraint,
 )
 from sqlalchemy.sql import func
@@ -29,6 +29,8 @@ class Resolution(Base):
     assigned_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     # Tracks the current officer's assignment cycle; reassignment/rework resets this timestamp.
     assigned_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    ai_recommendation = Column(JSON, nullable=True)
+    ai_recommendation_generated_at = Column(DateTime(timezone=True), nullable=True)
     status = Column(String(30), nullable=False, default="assigned", server_default="assigned")
     resolution_message = Column(Text, nullable=True)
     citizen_feedback = Column(Text, nullable=True)

@@ -24,6 +24,7 @@ from app.models.grievance_attachment import GrievanceAttachment
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
 from app.services.staff_invitations import build_staff_invitation_url
 from app.services.grievance_email_events import queue_grievance_status_email_event
+from app.services.resolution_recommendations import build_resolution_recommendation
 
 
 router = APIRouter(prefix="/api/workflow", tags=["Grievance workflow"])
@@ -48,6 +49,11 @@ class ConfirmResolutionRequest(BaseModel):
 
 class RequestResolutionReworkRequest(BaseModel):
     reason: str = Field(min_length=5, max_length=2000)
+
+class UpdateRecommendationProgressRequest(BaseModel):
+    completed_step_ids: list[str] = Field(default_factory=list, max_length=20)
+
+
 
 
 def _department_id_for_admin(db: Session, user: User) -> int:
@@ -474,6 +480,8 @@ def assign_grievance(
         resolution.assigned_officer_id = officer.user_id
         resolution.assigned_by_user_id = current_user.id
         resolution.assigned_at = now
+        resolution.ai_recommendation = None
+        resolution.ai_recommendation_generated_at = None
         resolution.status = "assigned"
 
     grievance.assigned_officer_id = officer.user_id
@@ -579,6 +587,69 @@ def get_grievance_resolution(
         Resolution.grievance_id == grievance.id
     ).first()
     return {"resolution": _resolution_payload(db, resolution) if resolution else None}
+
+
+@router.get("/grievances/{grievance_id}/resolution-recommendations")
+def get_resolution_recommendations(grievance_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    grievance = _get_grievance(db, grievance_id)
+    resolution = _get_resolution(db, grievance_id)
+    _require_assigned_officer(current_user, grievance, resolution)
+    return {"recommendation": resolution.ai_recommendation, "generated_at": resolution.ai_recommendation_generated_at}
+
+
+@router.post("/grievances/{grievance_id}/resolution-recommendations/generate")
+def generate_resolution_recommendations(grievance_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    grievance = _get_grievance(db, grievance_id)
+    resolution = _get_resolution(db, grievance_id)
+    _require_assigned_officer(current_user, grievance, resolution)
+
+    if grievance.is_sensitive or grievance.identity_hiding or grievance.requires_human_review:
+        raise HTTPException(status_code=409, detail="AI recommendations are unavailable for protected or human-review grievances.")
+    if resolution.status not in {"assigned", "in_progress"}:
+        raise HTTPException(status_code=409, detail="Recommendations can only be generated while the assigned task is active.")
+
+    profile = db.query(Officer).filter(Officer.user_id == current_user.id).first()
+    if not profile:
+        raise HTTPException(status_code=403, detail="Officer profile is missing.")
+    try:
+        recommendation = build_resolution_recommendation(
+            db=db, grievance=grievance, resolution=resolution,
+            officer=current_user, officer_profile=profile,
+        )
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Unable to prepare the AI resolution plan. Please retry or use the standard workflow.") from exc
+
+    resolution.ai_recommendation = recommendation
+    resolution.ai_recommendation_generated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(resolution)
+    return {"recommendation": resolution.ai_recommendation, "generated_at": resolution.ai_recommendation_generated_at}
+
+
+@router.patch("/grievances/{grievance_id}/resolution-recommendations/progress")
+def update_resolution_recommendation_progress(grievance_id: int, data: UpdateRecommendationProgressRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    grievance = _get_grievance(db, grievance_id)
+    resolution = _get_resolution(db, grievance_id)
+    _require_assigned_officer(current_user, grievance, resolution)
+    existing = resolution.ai_recommendation
+    if not isinstance(existing, dict):
+        raise HTTPException(status_code=404, detail="Generate a resolution plan before updating its checklist.")
+
+    valid_ids = {
+        item.get("step_id") for item in existing.get("steps", [])
+        if isinstance(item, dict) and item.get("step_id")
+    }
+    completed = set(data.completed_step_ids)
+    if not completed.issubset(valid_ids):
+        raise HTTPException(status_code=422, detail="Checklist contains an unknown recommendation step.")
+    updated = dict(existing)
+    updated["completed_step_ids"] = sorted(completed)
+    updated["progress_updated_at"] = datetime.now(timezone.utc).isoformat()
+    resolution.ai_recommendation = updated
+    db.commit()
+    db.refresh(resolution)
+    return {"recommendation": resolution.ai_recommendation}
 
 
 @router.post("/grievances/{grievance_id}/start")
@@ -831,6 +902,8 @@ def request_resolution_rework(
     resolution.assigned_at = rework_assigned_at
     resolution.citizen_rework_requested_by_user_id = current_user.id
     resolution.citizen_rework_count = (resolution.citizen_rework_count or 0) + 1
+    resolution.ai_recommendation = None
+    resolution.ai_recommendation_generated_at = None
 
     # Return the existing task to its assigned state and start a fresh work cycle.
     resolution.status = "assigned"

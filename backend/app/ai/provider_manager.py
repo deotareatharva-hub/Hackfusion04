@@ -20,6 +20,7 @@ def generate_intake_result(
     gemini_response_schema: dict,
     groq_json_schema: dict,
     parse_and_validate: Callable[[str], dict],
+    max_output_tokens: int = 512,
 ) -> tuple[dict, str, str | None]:
     """
     Run Gemini first and use Groq only if Gemini fails or returns invalid output.
@@ -42,7 +43,7 @@ def generate_intake_result(
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     response_schema=gemini_response_schema,
-                    max_output_tokens=512,
+                    max_output_tokens=max_output_tokens,
                 ),
             )
             parsed = parse_and_validate(response.text)
@@ -87,7 +88,7 @@ def generate_intake_result(
                     "schema": groq_json_schema,
                 },
             },
-            max_completion_tokens=512,
+            max_completion_tokens=max_output_tokens,
         )
 
         if not response.choices:
