@@ -11,9 +11,11 @@ import { getErrorMessage } from "../../utils/errors";
 import { getCategories } from "../../services/categoryService";
 import GuidedGrievanceWizard from "../../components/citizen/GuidedGrievanceWizard";
 import { useAuth } from "../../context/AuthContext";
+import { useLocale } from "../../context/LocaleContext";
 
 function SubmitGrievance() {
     const { user } = useAuth();
+    const { t } = useLocale();
     const [view, setView] = useState("home");
     const [categories, setCategories] = useState([]);
     const [categoriesLoading, setCategoriesLoading] = useState(true);
@@ -92,7 +94,7 @@ function SubmitGrievance() {
         return (
             <div className="mx-auto max-w-5xl space-y-4">
                 <button type="button" onClick={() => { setSubmitError(""); setView("home"); }} className="inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-slate-600 transition hover:-translate-x-1 hover:text-sage focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
-                    <ArrowLeft size={17} /> Back to Citizen Portal
+                    <ArrowLeft size={17} /> {t("Back to Citizen Portal")}
                 </button>
                 <GuidedGrievanceWizard
                     categories={categories}
@@ -104,7 +106,6 @@ function SubmitGrievance() {
                     onCancel={() => setView("home")}
                     onSupported={handleSupported}
                     onClearError={() => setSubmitError("")}
-                    preferredLanguage={user?.preferredLanguage || "en"}
                     voiceGuidanceEnabled={user?.voiceGuidanceEnabled ?? true}
                 />
             </div>
@@ -129,30 +130,30 @@ function SubmitGrievance() {
                         <div className="citizen-portal-success mx-auto flex h-20 w-20 items-center justify-center rounded-[1.75rem] bg-sage text-white shadow-lg shadow-sage/20">
                             <CheckCircle2 size={38} />
                         </div>
-                        <p className="mt-6 text-xs font-bold uppercase tracking-[0.18em] text-sage">GrievSathi · Thank you</p>
-                        <h1 className="mt-2 text-3xl font-bold text-slate-900">Grievance submitted!</h1>
-                        <p className="mt-2 text-sm text-slate-600">Your voice has been recorded. Keep this ID to track your complaint.</p>
+                        <p className="mt-6 text-xs font-bold uppercase tracking-[0.18em] text-sage">GrievSathi · {t("Thank you")}</p>
+                        <h1 className="mt-2 text-3xl font-bold text-slate-900">{t("Grievance submitted!")}</h1>
+                        <p className="mt-2 text-sm text-slate-600">{t("Your voice has been recorded. Keep this ID to track your complaint.")}</p>
                     </div>
                     <div className="mx-6 rounded-2xl border border-sage/20 bg-sage-light/10 p-5">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Your grievance ID</p>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{t("Your grievance ID")}</p>
                         <p className="mt-1 text-4xl font-extrabold tracking-tight text-sage">#{submitted.id}</p>
                         <p className="mt-2 text-xs text-slate-500">{submitted.title}</p>
                     </div>
                     <div className="space-y-3 px-6 py-6 text-left">
                         <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
                             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-sage"><MapPinIcon /></span>
-                            <div><p className="text-[11px] text-slate-500">Reported location</p><p className="text-sm font-semibold text-slate-800">{submitted.location}</p></div>
+                            <div><p className="text-[11px] text-slate-500">{t("Reported location")}</p><p className="text-sm font-semibold text-slate-800">{submitted.location}</p></div>
                         </div>
                         <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
                             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-sage"><Clock3 size={18} /></span>
-                            <div><p className="text-[11px] text-slate-500">Current status</p><p className="text-sm font-semibold text-slate-800">{needsReview ? "Waiting for System Admin review" : "Forwarded to the responsible department"}</p></div>
+                            <div><p className="text-[11px] text-slate-500">{t("Current status")}</p><p className="text-sm font-semibold text-slate-800">{needsReview ? t("Waiting for System Admin review") : t("Forwarded to the responsible department")}</p></div>
                         </div>
-                        {submitted.attachment_count > 0 && <p className="text-xs text-slate-500">{submitted.attachment_count} photo(s) uploaded successfully.</p>}
+                        {submitted.attachment_count > 0 && <p className="text-xs text-slate-500">{submitted.attachment_count} {t("photo(s) uploaded successfully.")}</p>}
                         {submitted.attachment_warning && <Notice tone="warn">{submitted.attachment_warning}</Notice>}
                         {needsReview ? (
-                            <Notice tone="info">Your grievance needs additional verification. A System Admin will review it before department routing. Incident grouping can be assessed after review.</Notice>
+                            <Notice tone="info">{t("Your grievance needs additional verification. A System Admin will review it before department routing. Incident grouping can be assessed after review.")}</Notice>
                         ) : (
-                            <Notice tone="success">Your grievance has been forwarded to the responsible department.</Notice>
+                            <Notice tone="success">{t("Your grievance has been forwarded to the responsible department.")}</Notice>
                         )}
                         {!needsReview && hasIncidentGroup && (
                             <Notice tone="success">
@@ -166,9 +167,9 @@ function SubmitGrievance() {
                         )}
                     </div>
                     <div className="flex flex-wrap justify-center gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-5">
-                        <Button to={"/citizen/grievances/" + submitted.id} icon={ArrowRight}>Track this grievance</Button>
-                        <Button to="/citizen/grievances" variant="secondary" icon={ClipboardList}>My grievances</Button>
-                        <Button variant="ghost" onClick={() => { setSubmitted(null); setSubmitError(""); setView("home"); }}>Submit another</Button>
+                        <Button to={"/citizen/grievances/" + submitted.id} icon={ArrowRight}>{t("Track this grievance")}</Button>
+                        <Button to="/citizen/grievances" variant="secondary" icon={ClipboardList}>{t("My grievances")}</Button>
+                        <Button variant="ghost" onClick={() => { setSubmitted(null); setSubmitError(""); setView("home"); }}>{t("Submit another")}</Button>
                     </div>
                 </div>
             </div>
@@ -180,13 +181,13 @@ function SubmitGrievance() {
         return (
             <div className="mx-auto max-w-2xl rounded-[1.75rem] border border-sage/20 bg-white p-8 text-center shadow-lg shadow-sage/10">
                 <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-sage-light/20 text-sage"><BadgeCheck size={32} /></div>
-                <h1 className="mt-5 text-2xl font-bold text-slate-900">You supported an existing grievance</h1>
-                <p className="mt-2 text-sm text-slate-600">Your support has been added to grievance <strong>#{id}</strong>.</p>
-                <p className="mt-2 text-xs text-slate-500">Total citizens reporting this issue: {supported.supporter_count}</p>
+                <h1 className="mt-5 text-2xl font-bold text-slate-900">{t("You supported an existing grievance")}</h1>
+                <p className="mt-2 text-sm text-slate-600">{t("Your support has been added to grievance")} <strong>#{id}</strong>.</p>
+                <p className="mt-2 text-xs text-slate-500">{t("Total citizens reporting this issue:")} {supported.supporter_count}</p>
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
-                    <Button to={"/citizen/grievances/" + id}>View grievance</Button>
-                    <Button to="/citizen/grievances" variant="secondary">My grievances</Button>
-                    <Button variant="ghost" onClick={() => { setSupported(null); setView("home"); }}>Back to portal</Button>
+                    <Button to={"/citizen/grievances/" + id}>{t("View grievance")}</Button>
+                    <Button to="/citizen/grievances" variant="secondary">{t("My grievances")}</Button>
+                    <Button variant="ghost" onClick={() => { setSupported(null); setView("home"); }}>{t("Back to portal")}</Button>
                 </div>
             </div>
         );
@@ -200,13 +201,13 @@ function SubmitGrievance() {
                 <div className="relative z-10 flex flex-wrap items-center justify-between gap-6">
                     <div className="max-w-2xl">
                         <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 backdrop-blur">
-                            <Sparkles size={14} /> Citizen support centre
+                            <Sparkles size={14} /> {t("Citizen support centre")}
                         </div>
-                        <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">Your voice matters.<br />We are here to help.</h1>
-                        <p className="mt-3 max-w-xl text-sm leading-6 text-white/85">Report a public-service issue, follow your submissions and stay informed as your grievance moves towards resolution.</p>
+                        <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">{t("Your voice matters.")}<br />{t("We are here to help.")}</h1>
+                        <p className="mt-3 max-w-xl text-sm leading-6 text-white/85">{t("Report a public-service issue, follow your submissions and stay informed as your grievance moves towards resolution.")}</p>
                         <div className="mt-5 flex flex-wrap items-center gap-4 text-xs text-white/80">
-                            <span className="inline-flex items-center gap-1.5"><ShieldCheck size={15} /> Secure submissions</span>
-                            <span className="inline-flex items-center gap-1.5"><UsersRound size={15} /> Community support</span>
+                            <span className="inline-flex items-center gap-1.5"><ShieldCheck size={15} /> {t("Secure submissions")}</span>
+                            <span className="inline-flex items-center gap-1.5"><UsersRound size={15} /> {t("Community support")}</span>
                             <span className="inline-flex items-center gap-1.5"><AudioLines size={15} /> Marathi · Hindi · English</span>
                         </div>
                     </div>
@@ -221,10 +222,10 @@ function SubmitGrievance() {
             <div>
                 <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                     <div>
-                        <h2 className="text-xl font-bold text-slate-900">How can we help you today?</h2>
-                        <p className="mt-1 text-sm text-slate-500">Choose what you would like to do.</p>
+                        <h2 className="text-xl font-bold text-slate-900">{t("How can we help you today?")}</h2>
+                        <p className="mt-1 text-sm text-slate-500">{t("Choose what you would like to do.")}</p>
                     </div>
-                    <span className="rounded-full bg-sage-light/15 px-3 py-1.5 text-xs font-semibold text-sage">Citizen services</span>
+                    <span className="rounded-full bg-sage-light/15 px-3 py-1.5 text-xs font-semibold text-sage">{t("Citizen services")}</span>
                 </div>
                 <div className="grid gap-5 md:grid-cols-2">
                     <button
@@ -237,12 +238,12 @@ function SubmitGrievance() {
                             <span className="citizen-portal-icon flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-sage to-[#94ad8c] text-white shadow-lg shadow-sage/20">
                                 <FilePlus2 size={31} />
                             </span>
-                            <span className="rounded-full bg-sage-light/15 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-sage">Start here</span>
+                            <span className="rounded-full bg-sage-light/15 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-sage">{t("Start here")}</span>
                         </div>
                         <div className="relative z-10 mt-6">
-                            <h3 className="text-xl font-bold text-slate-900">Register a new grievance</h3>
-                            <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">Answer a few simple questions, speak in Marathi, Hindi or English, and add photos if you have them.</p>
-                            <span className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-sage transition group-hover:gap-3">Start registration <ArrowRight size={17} /></span>
+                            <h3 className="text-xl font-bold text-slate-900">{t("Register a new grievance")}</h3>
+                            <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">{t("Answer a few simple questions, speak in Marathi, Hindi or English, and add photos if you have them.")}</p>
+                            <span className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-sage transition group-hover:gap-3">{t("Start registration")} <ArrowRight size={17} /></span>
                         </div>
                     </button>
 
@@ -255,12 +256,12 @@ function SubmitGrievance() {
                             <span className="citizen-portal-icon flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-500 text-white shadow-lg shadow-violet-500/20">
                                 <ClipboardList size={30} />
                             </span>
-                            <span className="rounded-full bg-violet-100 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-700">Track progress</span>
+                            <span className="rounded-full bg-violet-100 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-700">{t("Track progress")}</span>
                         </div>
                         <div className="relative z-10 mt-6">
-                            <h3 className="text-xl font-bold text-slate-900">My submitted grievances</h3>
-                            <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">View grievance IDs, check department updates, follow resolution progress and support similar public issues.</p>
-                            <span className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-violet-700 transition group-hover:gap-3">View my grievances <ArrowRight size={17} /></span>
+                            <h3 className="text-xl font-bold text-slate-900">{t("My submitted grievances")}</h3>
+                            <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">{t("View grievance IDs, check department updates, follow resolution progress and support similar public issues.")}</p>
+                            <span className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-violet-700 transition group-hover:gap-3">{t("View my grievances")} <ArrowRight size={17} /></span>
                         </div>
                     </Link>
                 </div>
@@ -276,7 +277,7 @@ function SubmitGrievance() {
                     return (
                         <div key={item.title} className="flex items-center gap-3 rounded-2xl border border-slate-200/70 bg-white/75 p-4 transition hover:-translate-y-0.5 hover:border-sage/30 hover:shadow-md">
                             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sage-light/15 text-sage"><Icon size={19} /></span>
-                            <div><p className="text-xs font-bold text-slate-800">{item.title}</p><p className="mt-1 text-[11px] leading-4 text-slate-500">{item.text}</p></div>
+                            <div><p className="text-xs font-bold text-slate-800">{t(item.title)}</p><p className="mt-1 text-[11px] leading-4 text-slate-500">{t(item.text)}</p></div>
                         </div>
                     );
                 })}
