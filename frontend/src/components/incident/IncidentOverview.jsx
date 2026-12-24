@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import {
     AlertTriangle,
     CheckCircle2,
+    ClipboardCheck,
     Clock3,
     MapPinned,
     RefreshCw,
@@ -50,6 +51,7 @@ function IncidentOverview({
     const [error, setError] = useState("");
     const [selectedOfficer, setSelectedOfficer] = useState({});
     const [assigningId, setAssigningId] = useState(null);
+    const [approvingId, setApprovingId] = useState(null);
     const [assignmentMessage, setAssignmentMessage] = useState("");
     const [assignmentError, setAssignmentError] = useState("");
 
@@ -105,6 +107,23 @@ function IncidentOverview({
             setAssignmentError(getErrorMessage(err));
         } finally {
             setAssigningId(null);
+        }
+    };
+
+    const approveSharedIncident = async (incident) => {
+        setApprovingId(incident.id);
+        setAssignmentError("");
+        setAssignmentMessage("");
+        try {
+            const response = await api.post(`/api/incidents/${incident.id}/approve-resolution`, {
+                review_note: null,
+            });
+            setAssignmentMessage(`${incident.incident_code}: department approval recorded for ${response.data.grievance_count} linked grievance(s). Each citizen can now provide individual feedback.`);
+            await reload();
+        } catch (err) {
+            setAssignmentError(getErrorMessage(err));
+        } finally {
+            setApprovingId(null);
         }
     };
 
@@ -273,6 +292,23 @@ function IncidentOverview({
                                     </div>
                                 </details>
 
+                                <div className="mt-4 flex flex-wrap gap-2">
+                                    {scope === "officer" && incident.assignment_status === "single_officer" && (
+                                        <Button to={`/officer/incidents/${incident.id}`} icon={ClipboardCheck}>
+                                            {t("Open shared resolution task")}
+                                        </Button>
+                                    )}
+                                    {scope === "department" && incident.resolution_stage === "awaiting_department" && (
+                                        <Button
+                                            icon={CheckCircle2}
+                                            onClick={() => approveSharedIncident(incident)}
+                                            loading={approvingId === incident.id}
+                                            disabled={approvingId === incident.id}
+                                        >
+                                            {t("Approve shared completion")}
+                                        </Button>
+                                    )}
+                                </div>
                                 <div className="mt-3 flex flex-wrap gap-2">
                                     {Object.entries(incident.impact_components || {}).map(([key, value]) => (
                                         <span key={key} title={t(COMPONENT_LABELS[key] || key)} className="rounded-full bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
