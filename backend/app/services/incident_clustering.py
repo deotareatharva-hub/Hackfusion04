@@ -221,7 +221,6 @@ def _find_standalone_matches(
         .filter(
             IncidentGrievance.id.is_(None),
             Grievance.id != grievance.id,
-            Grievance.category_code == grievance.category_code,
             Grievance.department_id == grievance.department_id,
             Grievance.created_at >= cutoff,
             Grievance.created_at <= now,
@@ -378,7 +377,7 @@ def _persist_standalone_link(
 def cluster_grievance(db: Session, grievance: Grievance) -> dict:
     """Create a root incident or link this individual grievance to one.
 
-    Requires the same official category, an active incident within 72 hours,
+    Requires the same responsible department, an active incident within 72 hours,
     and semantic cosine similarity >= 0.72. When both records have valid GPS,
     they must be within 1 km. If either record lacks GPS, a specific matching
     written address is required instead. Existing legacy incidents are lazily
@@ -455,7 +454,6 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
     candidates = (
         db.query(Incident)
         .filter(
-            Incident.category_code == grievance.category_code,
             Incident.status.in_(ACTIVE_INCIDENT_STATUSES),
             Incident.last_reported_at >= cutoff,
         )
