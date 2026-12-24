@@ -747,6 +747,7 @@ def _assigned_incident_work(
 @router.post("/{incident_id}/start")
 def start_shared_incident_work(
     incident_id: int,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -761,6 +762,7 @@ def start_shared_incident_work(
     if any(resolution.status != "assigned" for _, resolution in work):
         raise HTTPException(status_code=409, detail="All linked grievance tasks must be assigned and not yet started.")
     now = datetime.now(timezone.utc)
+    email_event_ids = []
     for grievance, resolution in work:
         previous_status = grievance.status
         resolution.start_at = now
@@ -772,13 +774,11 @@ def start_shared_incident_work(
         )
         event = queue_grievance_status_email_event(db, grievance, previous_status, grievance.status)
         if event is not None:
-            # Dispatch after commit below.
-            db.info.setdefault("incident_email_events", []).append(event.event_id)
+            email_event_ids.append(event.event_id)
     incident.status = "in_progress"
     db.commit()
-    for event_id in db.info.pop("incident_email_events", []):
-        # Background dispatch is not required for the in-app workflow state.
-        dispatch_automation_event(event_id)
+    for event_id in email_event_ids:
+        background_tasks.add_task(dispatch_automation_event, event_id)
     return {"success": True, "incident_id": incident.id, "incident_code": incident.incident_code, "grievance_count": len(work), "status": incident.status}
 
 
