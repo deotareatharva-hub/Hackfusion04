@@ -45,6 +45,14 @@ class IncidentAssignRequest(BaseModel):
     officer_id: int
 
 
+class IncidentCompleteRequest(BaseModel):
+    resolution_message: str = Field(min_length=10, max_length=5000)
+
+
+class IncidentApprovalRequest(BaseModel):
+    review_note: str | None = Field(default=None, max_length=2000)
+
+
 def _as_utc(value: datetime | None) -> datetime | None:
     if value is None:
         return None
@@ -287,6 +295,25 @@ def list_incidents(
             Resolution.grievance_id.in_(grievance_ids)
         ).all()
         resolution_by_grievance = {row.grievance_id: row for row in resolution_rows}
+        resolution_statuses = [
+            resolution_by_grievance[g.id].status
+            if g.id in resolution_by_grievance else "not_assigned"
+            for g in all_grievances
+        ]
+        if resolution_statuses and all(status == "awaiting_department" for status in resolution_statuses):
+            resolution_stage = "awaiting_department"
+        elif resolution_statuses and all(status == "awaiting_citizen" for status in resolution_statuses):
+            resolution_stage = "awaiting_citizen"
+        elif resolution_statuses and all(status == "resolved" for status in resolution_statuses):
+            resolution_stage = "resolved"
+        elif any(status == "in_progress" for status in resolution_statuses):
+            resolution_stage = "in_progress"
+        elif any(status == "awaiting_department" for status in resolution_statuses):
+            resolution_stage = "mixed_department_review"
+        elif any(status == "awaiting_citizen" for status in resolution_statuses):
+            resolution_stage = "citizen_feedback"
+        else:
+            resolution_stage = "not_started"
         can_assign = (
             (incident.status or "").lower() not in {"resolved", "closed"}
             and all(not g.requires_human_review and (g.status or "").lower() in {"submitted", "assigned"} for g in all_grievances)
@@ -334,6 +361,7 @@ def list_incidents(
                 else "multiple_officers"
             ),
             "can_assign": can_assign,
+            "resolution_stage": resolution_stage,
             "assigned_grievance_count": assigned_grievance_count,
             "assigned_officers": assigned_officer_names,
             "impact_score": impact["score"],
@@ -657,6 +685,203 @@ def assign_incident(
         "assignment_email_status": "queued",
         "individual_grievance_statuses_updated": True,
     }
+
+def _notify_shared_grievance_citizens(
+    db: Session,
+    grievance: Grievance,
+    notification_type: str,
+    title: str,
+    message: str,
+) -> None:
+    citizen_ids = {grievance.citizen_id} if grievance.citizen_id else set()
+    supporter_rows = db.query(GrievanceSupporter.citizen_id).filter(
+        GrievanceSupporter.grievance_id == grievance.id
+    ).all()
+    citizen_ids.update(user_id for (user_id,) in supporter_rows if user_id is not None)
+    for user_id in citizen_ids:
+        db.add(Notification(
+            user_id=user_id,
+            grievance_id=grievance.id,
+            type=notification_type,
+            title=title,
+            message=message[:1000],
+        ))
+
+
+def _assigned_incident_work(
+    db: Session,
+    incident: Incident,
+    officer: User,
+) -> list[tuple[Grievance, Resolution]]:
+    linked = (
+        db.query(Grievance)
+        .join(IncidentGrievance, IncidentGrievance.grievance_id == Grievance.id)
+        .filter(
+            IncidentGrievance.incident_id == incident.id,
+            IncidentGrievance.link_status == "confirmed",
+        )
+        .order_by(Grievance.id.asc())
+        .with_for_update()
+        .all()
+    )
+    if not linked:
+        raise HTTPException(status_code=409, detail="This incident has no confirmed grievance reports.")
+    work = []
+    for grievance in linked:
+        resolution = db.query(Resolution).filter(
+            Resolution.grievance_id == grievance.id
+        ).with_for_update().first()
+        if (
+            grievance.assigned_officer_id != officer.id
+            or resolution is None
+            or resolution.assigned_officer_id != officer.id
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Every linked grievance must be assigned to you before you can update this shared incident.",
+            )
+        work.append((grievance, resolution))
+    return work
+
+
+@router.post("/{incident_id}/start")
+def start_shared_incident_work(
+    incident_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "officer":
+        raise HTTPException(status_code=403, detail="Only the assigned officer can start shared incident work.")
+    incident = _get_incident(db, incident_id)
+    work = _assigned_incident_work(db, incident, current_user)
+    if incident.status in {"resolved", "closed"}:
+        raise HTTPException(status_code=409, detail="A resolved incident cannot be started.")
+    if all(resolution.status == "in_progress" for _, resolution in work):
+        return {"success": True, "already_started": True, "incident_id": incident.id, "grievance_count": len(work)}
+    if any(resolution.status != "assigned" for _, resolution in work):
+        raise HTTPException(status_code=409, detail="All linked grievance tasks must be assigned and not yet started.")
+    now = datetime.now(timezone.utc)
+    for grievance, resolution in work:
+        previous_status = grievance.status
+        resolution.start_at = now
+        resolution.status = "in_progress"
+        grievance.status = "in_progress"
+        _notify_shared_grievance_citizens(
+            db, grievance, "status", "Shared incident work started",
+            f"The officer has started work on shared incident {incident.incident_code}, which includes your grievance #{grievance.id}.",
+        )
+        event = queue_grievance_status_email_event(db, grievance, previous_status, grievance.status)
+        if event is not None:
+            # Dispatch after commit below.
+            db.info.setdefault("incident_email_events", []).append(event.event_id)
+    incident.status = "in_progress"
+    db.commit()
+    for event_id in db.info.pop("incident_email_events", []):
+        # Background dispatch is not required for the in-app workflow state.
+        dispatch_automation_event(event_id)
+    return {"success": True, "incident_id": incident.id, "incident_code": incident.incident_code, "grievance_count": len(work), "status": incident.status}
+
+
+@router.post("/{incident_id}/complete")
+def complete_shared_incident_work(
+    incident_id: int,
+    data: IncidentCompleteRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "officer":
+        raise HTTPException(status_code=403, detail="Only the assigned officer can submit shared incident completion.")
+    incident = _get_incident(db, incident_id)
+    work = _assigned_incident_work(db, incident, current_user)
+    if not all(resolution.status == "in_progress" and resolution.start_at for _, resolution in work):
+        raise HTTPException(status_code=409, detail="Start the shared incident before submitting completion.")
+    now = datetime.now(timezone.utc)
+    email_event_ids = []
+    for grievance, resolution in work:
+        previous_status = grievance.status
+        resolution.resolution_message = data.resolution_message.strip()
+        resolution.completed_at = now
+        resolution.completed_by_user_id = current_user.id
+        resolution.status = "awaiting_department"
+        grievance.status = "awaiting_department"
+        _notify_shared_grievance_citizens(
+            db, grievance, "resolution", "Shared incident completion submitted",
+            f"The officer submitted completion evidence for shared incident {incident.incident_code}. Your grievance #{grievance.id} is waiting for department review.",
+        )
+        admins = db.query(DepartmentAdmin.user_id).filter(
+            DepartmentAdmin.department_id == grievance.department_id
+        ).all()
+        for (admin_id,) in admins:
+            db.add(Notification(
+                user_id=admin_id,
+                grievance_id=grievance.id,
+                type="resolution",
+                title="Shared incident needs approval",
+                message=f"Incident {incident.incident_code} completion is ready for review across grievance #{grievance.id}.",
+            ))
+        event = queue_grievance_status_email_event(db, grievance, previous_status, grievance.status)
+        if event is not None:
+            email_event_ids.append(event.event_id)
+    incident.status = "in_progress"
+    db.commit()
+    for event_id in email_event_ids:
+        background_tasks.add_task(dispatch_automation_event, event_id)
+    return {"success": True, "incident_id": incident.id, "incident_code": incident.incident_code, "grievance_count": len(work), "status": "awaiting_department"}
+
+
+@router.post("/{incident_id}/approve-resolution")
+def approve_shared_incident_resolution(
+    incident_id: int,
+    data: IncidentApprovalRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "department_admin":
+        raise HTTPException(status_code=403, detail="Only the Department Admin can approve shared incident completion.")
+    profile = db.query(DepartmentAdmin).filter(
+        DepartmentAdmin.user_id == current_user.id
+    ).first()
+    incident = _get_incident(db, incident_id)
+    if not profile or profile.department_id != incident.department_id:
+        raise HTTPException(status_code=404, detail="Incident not found in your department.")
+    work = (
+        db.query(Grievance, Resolution)
+        .join(IncidentGrievance, IncidentGrievance.grievance_id == Grievance.id)
+        .join(Resolution, Resolution.grievance_id == Grievance.id)
+        .filter(
+            IncidentGrievance.incident_id == incident.id,
+            IncidentGrievance.link_status == "confirmed",
+        )
+        .with_for_update()
+        .all()
+    )
+    if not work:
+        raise HTTPException(status_code=409, detail="This incident has no assigned grievance resolutions.")
+    if not all(resolution.status == "awaiting_department" for _, resolution in work):
+        raise HTTPException(status_code=409, detail="Every linked report must be waiting for department approval.")
+    now = datetime.now(timezone.utc)
+    email_event_ids = []
+    for grievance, resolution in work:
+        previous_status = grievance.status
+        resolution.department_approved_at = now
+        resolution.department_approved_by_user_id = current_user.id
+        resolution.department_review_note = data.review_note.strip() if data.review_note else None
+        resolution.status = "awaiting_citizen"
+        grievance.status = "awaiting_citizen"
+        _notify_shared_grievance_citizens(
+            db, grievance, "resolution", "Resolution ready for your feedback",
+            f"The department approved the shared incident work. Please review the evidence and submit feedback for your grievance #{grievance.id}.",
+        )
+        event = queue_grievance_status_email_event(db, grievance, previous_status, grievance.status)
+        if event is not None:
+            email_event_ids.append(event.event_id)
+    db.commit()
+    for event_id in email_event_ids:
+        background_tasks.add_task(dispatch_automation_event, event_id)
+    return {"success": True, "incident_id": incident.id, "incident_code": incident.incident_code, "grievance_count": len(work), "status": "awaiting_citizen", "individual_feedback_required": True}
+
 
 @router.post("/{incident_id}/updates", status_code=201)
 def publish_incident_update(
