@@ -26,7 +26,7 @@ from app.services.incident_notifications import notify_incident_citizens
 from app.services.automation_outbox import dispatch_automation_event
 from app.services.grievance_email_events import queue_grievance_submission_email_event
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
-from app.services.observability import current_trace_context, trace_grievance_submission
+from app.services.observability import current_trace_context, observe_step, safe_update, trace_grievance_submission
 
 
 logger = logging.getLogger(__name__)
@@ -37,13 +37,64 @@ router = APIRouter(prefix="/api/grievances", tags=["Grievances"])
 def _check_civic_relevance(state: dict, db: Session) -> dict:
     """Run the scope gate before intake, classification, or grievance creation."""
     try:
-        return civic_relevance_gate(state, db)
+        with observe_step(
+            "Civic Relevance Gate",
+            input_data={
+                "title_length": len(str(state.get("title", ""))),
+                "description_length": len(str(state.get("description", ""))),
+                "has_location": bool(state.get("location")),
+            },
+            metadata={"component": "submission_validation"},
+            as_type="guardrail",
+        ) as observation:
+            result = civic_relevance_gate(state, db)
+            safe_update(observation, output={
+                "status": result.get("civic_relevance_status"),
+                "matched_domain": result.get("civic_matched_domain"),
+                "provider": result.get("civic_relevance_provider"),
+            })
+            return result
     except Exception as exc:
         logger.exception("Civic relevance verification failed.")
         raise HTTPException(
             status_code=503,
             detail="We could not verify whether this is a public-service grievance. Please try again.",
         ) from exc
+
+
+def _run_historical_retriever(state: dict, db: Session) -> dict:
+    with observe_step(
+        "Historical RAG Retrieval (manual category path)",
+        input_data={"title_length": len(str(state.get("title", ""))), "description_length": len(str(state.get("description", "")))},
+        metadata={"decision_authority": "supporting_evidence_only"},
+        as_type="retriever",
+    ) as observation:
+        result = historical_retriever(state, db=db)
+        safe_update(observation, output={
+            "status": result.get("historical_retrieval_status"),
+            "retrieved_count": len(result.get("similar_grievances", [])),
+            "decision_authority": "supporting_evidence_only",
+        })
+        return result
+
+
+def _run_policy_agent(state: dict) -> dict:
+    with observe_step(
+        "Policy Agent",
+        input_data={"category_code": state.get("category_code"), "confidence": state.get("confidence")},
+        metadata={"component": "policy_guard"},
+        as_type="agent",
+    ) as observation:
+        result = policy_agent(state)
+        safe_update(observation, output={
+            "decision": result.get("policy_decision"),
+            "policy_version": result.get("policy_version"),
+            "policy_flags": result.get("policy_flags", []),
+            "requires_human_review": bool(result.get("requires_human_review")),
+            "auto_resolution_allowed": bool(result.get("auto_resolution_allowed")),
+            "human_review_reason": result.get("human_review_reason", ""),
+        })
+        return result
 
 
 def _civic_relevance_block_message(state: dict) -> str:
@@ -201,11 +252,11 @@ def create_grievance(
     # precedents for that path as well, before policy evaluation. Retrieval is
     # supporting evidence only and never changes policy or routing decisions.
     if grievance_data.category_code or state.get("historical_retrieval_status") is None:
-        state = historical_retriever(state, db=db)
+        state = _run_historical_retriever(state, db=db)
 
     # Policy remains authoritative; historical precedents are context only.
     if grievance_data.category_code or state.get("errors"):
-        state = policy_agent(state)
+        state = _run_policy_agent(state)
 
     category = None
     category_code = state.get("category_code")
