@@ -516,6 +516,37 @@ def create_grievance(
         raise HTTPException(status_code=500, detail="Failed to submit grievance.") from exc
 
 
+@router.get("/{grievance_id}/trace")
+def get_grievance_observability_trace(
+    grievance_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return a trace URL only to staff already authorized to view this grievance."""
+    if current_user.role not in {"system_admin", "department_admin", "officer"}:
+        raise HTTPException(status_code=403, detail="Staff access is required to view AI traces.")
+
+    grievance = get_visible_grievances(db, current_user).filter(
+        Grievance.id == grievance_id
+    ).first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="Grievance not found.")
+
+    trace = ((grievance.ai_review_data or {}).get("observability") or {})
+    trace_id = trace.get("trace_id")
+    trace_url = trace.get("trace_url")
+    if not trace_id or not trace_url:
+        return {"available": False, "message": "No Langfuse trace is available for this grievance."}
+
+    return {
+        "available": True,
+        "grievance_id": grievance.id,
+        "trace_id": trace_id,
+        "trace_url": trace_url,
+        "visibility": "restricted_to_authorized_langfuse_project_members",
+    }
+
+
 @router.get("/", response_model=list[GrievanceResponse])
 def get_grievances(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     return get_visible_grievances(db, current_user).order_by(Grievance.created_at.desc()).all()
