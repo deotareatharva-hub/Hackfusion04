@@ -121,8 +121,6 @@ function GrievanceDetailView({ grievance: g, role, actions, compact = false }) {
                             </p>
                         )}
                     </Card>
-
-}
                 </div>
 
                 <div className="space-y-6">
