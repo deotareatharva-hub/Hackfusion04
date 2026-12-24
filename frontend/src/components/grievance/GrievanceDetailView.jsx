@@ -2,7 +2,6 @@ import {
     Building2,
     CalendarClock,
     FileText,
-    History,
     MapPin,
     ShieldCheck,
     UserRound,
@@ -14,8 +13,6 @@ import DemoBadge from "../common/DemoBadge";
 import Notice from "../common/Notice";
 import { PriorityBadge, SensitiveBadge, StatusBadge } from "../common/StatusBadge";
 import StatusTimeline from "./StatusTimeline";
-import AIInsightsPanel from "./AIInsightsPanel";
-import { OFFICER_AI_IDS } from "../../services/mock/aiService";
 import { formatDate, formatDateTime, formatGrievanceId } from "../../utils/format";
 import { getSlaInfo } from "../../utils/sla";
 import { getStatusMeta } from "../../utils/status";
@@ -125,35 +122,7 @@ function GrievanceDetailView({ grievance: g, role, actions, compact = false }) {
                         )}
                     </Card>
 
-                    {!compact && (
-                        <Card
-                            title="Audit History"
-                            icon={History}
-                            action={<DemoBadge label="Local activity only" title="No audit-log endpoint exists yet" />}
-                        >
-                            {history.length ? (
-                                <ul className="space-y-4">
-                                    {[...history].reverse().map((h, i) => (
-                                        <li key={i} className="flex gap-3 text-sm">
-                                            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-sage" />
-                                            <div>
-                                                <p className="font-medium text-slate-800">
-                                                    Status set to {getStatusMeta(h.status).label}
-                                                    {h.actor && <span className="font-normal text-slate-500"> by {h.actor}</span>}
-                                                </p>
-                                                {h.remarks && <p className="text-xs text-slate-600">{h.remarks}</p>}
-                                                <p className="text-xs text-slate-400">{formatDateTime(h.at)}</p>
-                                            </div>
-                                        </li>
-                                    ))}
-                                </ul>
-                            ) : (
-                                <p className="text-sm text-slate-500">
-                                    The backend does not expose an audit log yet, so no history is available.
-                                </p>
-                            )}
-                        </Card>
-                    )}
+}
                 </div>
 
                 <div className="space-y-6">
@@ -183,10 +152,6 @@ function GrievanceDetailView({ grievance: g, role, actions, compact = false }) {
                             </Row>
                         </dl>
                     </Card>
-
-                    {role !== "citizen" && !compact && (
-                        <AIInsightsPanel title="AI Insights" capabilityIds={OFFICER_AI_IDS} />
-                    )}
 
                     <div className="flex items-start gap-3 rounded-2xl border border-beige bg-white p-5 text-xs leading-5 text-slate-500">
                         <ShieldCheck size={18} className="mt-0.5 shrink-0 text-sage" />
