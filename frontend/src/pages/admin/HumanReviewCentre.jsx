@@ -99,6 +99,8 @@ function HumanReviewCentre() {
                 <div className="space-y-5">
                     {items.map((item) => {
                         const evidence = item.ai_review_data || {};
+                        const verifiedSimilarCases = (evidence.similar_grievances || [])
+                            .filter((caseItem) => caseItem.verified_real_source === true);
                         return (
                             <section key={item.id} className="rounded-2xl border border-beige bg-white p-5 shadow-sm">
                                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -140,22 +142,19 @@ function HumanReviewCentre() {
                                     )}
                                 </div>
 
-                                <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div>
-                                            <h3 className="text-sm font-semibold text-slate-800">Historical case evidence</h3>
-                                            <p className="mt-1 text-xs text-slate-600">Semantic matches from Mock Grievance History. Supporting precedents only—not an automated decision.</p>
+                                {verifiedSimilarCases.length > 0 && (
+                                    <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div>
+                                                <h3 className="text-sm font-semibold text-slate-800">Verified real case evidence</h3>
+                                                <p className="mt-1 text-xs text-slate-600">Privacy-eligible matches from verified real sources. Supporting context only—not an automated decision.</p>
+                                            </div>
+                                            <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
+                                                {verifiedSimilarCases.length} similar cases
+                                            </span>
                                         </div>
-                                        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
-                                            {(evidence.similar_grievances || []).length} similar cases
-                                        </span>
-                                    </div>
-                                    {evidence.historical_evidence_summary && (
-                                        <p className="mt-3 text-sm leading-5 text-slate-700">{evidence.historical_evidence_summary}</p>
-                                    )}
-                                    {(evidence.similar_grievances || []).length > 0 ? (
                                         <div className="mt-3 space-y-3">
-                                            {evidence.similar_grievances.map((caseItem) => (
+                                            {verifiedSimilarCases.map((caseItem) => (
                                                 <article key={caseItem.grievance_code} className="rounded-lg border border-indigo-100 bg-white p-3">
                                                     <div className="flex flex-wrap items-start justify-between gap-2">
                                                         <div>
@@ -179,14 +178,8 @@ function HumanReviewCentre() {
                                                 </article>
                                             ))}
                                         </div>
-                                    ) : (
-                                        <p className="mt-3 text-sm text-slate-600">
-                                            {evidence.historical_retrieval_status === "completed"
-                                                ? "No historical case met the semantic similarity threshold."
-                                                : "Historical evidence is unavailable for this grievance. Continue with the standard review process."}
-                                        </p>
-                                    )}
-                                </div>
+                                    </div>
+                                )}
 
                                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                                     <label className="text-sm font-medium text-slate-700">
