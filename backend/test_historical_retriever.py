@@ -34,6 +34,7 @@ class HistoricalRetrieverTests(unittest.TestCase):
         with patch("app.ai.nodes.historical_retriever.embed_text", side_effect=RuntimeError("provider down")):
             result = historical_retriever(state, db=MagicMock())
         self.assertEqual(result["historical_retrieval_status"], "unavailable")
+        self.assertEqual(result["historical_retrieval_error_type"], "RuntimeError")
         self.assertEqual(result["similar_grievances"], [])
         self.assertIn("supporting evidence only", result["historical_evidence_summary"])
         self.assertNotIn("requires_human_review", result)
