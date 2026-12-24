@@ -195,6 +195,35 @@ class IncidentClusteringUnitTests(unittest.TestCase):
         self.assertEqual(result["match_method"], "semantic_city_time")
         self.assertEqual(result["incident_id"], incident.id)
 
+    def test_city_only_short_flood_reports_link_during_embedding_outage(self):
+        incident = make_incident(
+            latitude=None,
+            longitude=None,
+            location_label="Nagpur",
+            category_code="C001",
+            title="heavy flood",
+            summary="heavy flood in our city",
+            embedding=None,
+            embedding_model=None,
+        )
+        db = db_with_candidates([incident])
+        grievance = make_grievance(
+            latitude=None,
+            longitude=None,
+            location="Nagpur",
+            category_code="C001",
+            title="heavy flood occur suddenly",
+            description="heavy flood occur suddenly",
+        )
+        with patch(
+            "app.services.incident_clustering.embed_text",
+            side_effect=RuntimeError("embedding provider offline"),
+        ):
+            result = cluster_grievance(db, grievance)
+        self.assertEqual(result["status"], "linked")
+        self.assertEqual(result["match_method"], "lexical_city_time")
+        self.assertEqual(result["incident_id"], incident.id)
+
     def test_city_only_reports_do_not_link_across_categories(self):
         incident = make_incident(
             latitude=None,
