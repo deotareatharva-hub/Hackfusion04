@@ -14,6 +14,8 @@ import {
     ShieldCheck,
     ClipboardCheck,
     UserRound,
+    AlertTriangle,
+    Clock3,
 } from "lucide-react";
 
 export const NAVIGATION = {
@@ -28,7 +30,11 @@ export const NAVIGATION = {
 
     department_admin: [
         { name: "Dashboard", to: "/department-admin", icon: LayoutDashboard, end: true },
+        { name: "Incoming Grievances", to: "/department-admin/grievances", icon: ClipboardList },
+        { name: "Shared Incidents", to: "/department-admin/incidents", icon: AlertTriangle },
+        { name: "Officer Workload", to: "/department-admin/officers", icon: Users },
         { name: "Resolution Approvals", to: "/department-admin/approvals", icon: ClipboardCheck },
+        { name: "AI & SLA Insights", to: "/department-admin/insights", icon: Sparkles },
         { name: "Notifications", to: "/department-admin/notifications", icon: Bell },
     ],
 
@@ -54,10 +60,8 @@ export const NAVIGATION = {
 
 export function getPageTitle(role, pathname) {
     const items = NAVIGATION[role] || [];
-
     const match = items
         .filter((item) => pathname === item.to || pathname.startsWith(`${item.to}/`))
         .sort((a, b) => b.to.length - a.to.length)[0];
-
     return match?.name || "GrievSathi";
 }
