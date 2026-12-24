@@ -1,17 +1,33 @@
-import { ArrowRight, Workflow } from "lucide-react";
+import { ArrowRight, Workflow, Languages, Tags, ShieldCheck, GitMerge, Timer, Users } from "lucide-react";
 import PageHeader from "../../components/common/PageHeader";
 import Card from "../../components/common/Card";
-import Notice from "../../components/common/Notice";
-import AIInsightsPanel from "../../components/grievance/AIInsightsPanel";
 
 const PIPELINE = [
-    "Grievance intake",
-    "Classification",
-    "Sensitive case check",
-    "Duplicate & similar search",
-    "Department routing",
-    "SLA risk prediction",
-    "Officer queue",
+    {
+        title: "Multilingual grievance intake",
+        description: "Accept citizen grievance details through the supported text and voice intake experience.",
+        icon: Languages,
+    },
+    {
+        title: "Category and policy assessment",
+        description: "Apply category matching, sensitivity checks and human-review rules before department routing.",
+        icon: Tags,
+    },
+    {
+        title: "Duplicate and incident grouping",
+        description: "Identify related reports while preserving every citizen's individual grievance reference.",
+        icon: GitMerge,
+    },
+    {
+        title: "SLA and priority assessment",
+        description: "Use live grievance deadlines and explainable rules to identify cases requiring attention.",
+        icon: Timer,
+    },
+    {
+        title: "Department and officer workflow",
+        description: "Route reviewed grievances to departments and let department administrators assign officers.",
+        icon: Users,
+    },
 ];
 
 function AIWorkflow() {
@@ -19,27 +35,33 @@ function AIWorkflow() {
         <>
             <PageHeader
                 title="AI Workflow"
-                subtitle="Planned LangGraph multi-agent pipeline for processing grievances."
+                subtitle="Operational overview of the grievance processing workflow."
             />
-            <Notice tone="warn" title="Planned — not connected" className="mb-6">
-                None of the AI agents are implemented on the backend yet. This page documents the intended
-                pipeline and the UI hooks where real results will appear.
-            </Notice>
-
-            <Card title="Intended pipeline" icon={Workflow} className="mb-6">
-                <ol className="flex flex-wrap items-center gap-2">
-                    {PIPELINE.map((step, i) => (
-                        <li key={step} className="flex items-center gap-2">
-                            <span className="rounded-xl border border-beige bg-cream px-3.5 py-2 text-xs font-semibold text-slate-700">
-                                {i + 1}. {step}
-                            </span>
-                            {i < PIPELINE.length - 1 && <ArrowRight size={14} className="text-slate-400" />}
-                        </li>
-                    ))}
+            <Card title="Grievance processing" icon={Workflow} className="mb-6">
+                <ol className="space-y-3">
+                    {PIPELINE.map((step, index) => {
+                        const Icon = step.icon;
+                        return (
+                            <li key={step.title} className="flex items-start gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sage-light/25 text-sage">
+                                    <Icon size={18} />
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-semibold text-slate-800">{index + 1}. {step.title}</p>
+                                    <p className="mt-1 text-xs leading-5 text-slate-500">{step.description}</p>
+                                </div>
+                                {index < PIPELINE.length - 1 && <ArrowRight size={15} className="mt-2 hidden text-slate-300 sm:block" />}
+                            </li>
+                        );
+                    })}
                 </ol>
             </Card>
-
-            <AIInsightsPanel title="AI Capabilities" showEndpoints />
+            <div className="flex items-start gap-3 rounded-2xl border border-sage/15 bg-sage-light/10 p-4">
+                <ShieldCheck size={18} className="mt-0.5 shrink-0 text-sage" />
+                <p className="text-xs leading-5 text-slate-600">
+                    This page describes the workflow used by GrievSathi. Case-level decisions, status changes and assignments are shown from live backend records in their respective dashboards. No sample AI output is displayed here.
+                </p>
+            </div>
         </>
     );
 }
