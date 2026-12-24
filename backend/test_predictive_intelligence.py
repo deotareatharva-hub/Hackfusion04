@@ -157,8 +157,8 @@ class PredictiveIntelligenceTests(unittest.TestCase):
         self.assertEqual(item["expected_incoming_30d"], 1.8)
         self.assertEqual(item["expected_completions_30d"], 1.8)
         self.assertEqual(item["projected_active_cases_30d"], 6.0)
-        self.assertEqual(item["data_quality"], "synthetic_demo")
-        self.assertIn("synthetic/demo", " ".join(result["warnings"]))
+        self.assertEqual(item["data_quality"], "historical_baseline")
+        self.assertNotIn("synthetic/demo", " ".join(result["warnings"]))
 
     def test_department_workload_forecast_excludes_protected_history_and_live_cases(self):
         today = date(2026, 12, 23)
