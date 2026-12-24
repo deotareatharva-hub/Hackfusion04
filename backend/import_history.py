@@ -5,6 +5,7 @@ from datetime import datetime
 
 from app.database import SessionLocal
 from app.models.grievance_history import GrievanceHistory
+from app.services.history_provenance import is_verified_real_history_origin
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 CSV_FILE = BASE_DIR / "data" / "mock_grievance_history.csv"
@@ -29,9 +30,21 @@ def import_history():
         updated = 0
 
         with open(CSV_FILE, "r", encoding="utf-8-sig", newline="") as file:
-            reader = csv.DictReader(file)
+            rows = list(csv.DictReader(file))
 
-            for row in reader:
+        unverified_rows = [
+            row.get("grievance_id", "unknown")
+            for row in rows
+            if not is_verified_real_history_origin(row.get("data_origin"))
+        ]
+        if unverified_rows:
+            raise ValueError(
+                "Refusing to import historical records without an approved real-data origin. "
+                f"{len(unverified_rows)} row(s) are synthetic, demo, or unverified. "
+                "Only LIVE_PRODUCTION, VERIFIED_REAL_IMPORT, REAL_PRODUCTION, or PRODUCTION are accepted."
+            )
+
+        for row in rows:
                 grievance = db.query(GrievanceHistory).filter(
                     GrievanceHistory.grievance_code == row["grievance_id"]
                 ).first()
