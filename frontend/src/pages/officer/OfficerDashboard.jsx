@@ -45,7 +45,7 @@ function OfficerDashboard() {
     return (
         <div className="space-y-6">
             <div>
-                <h1 className="text-2xl font-bold">Welcome, {user.fullName}</h1>
+                <h1 className="text-2xl font-bold">{t("Welcome")}, {user.fullName}</h1>
                 <p className="mt-1 text-sm text-slate-500">{t("Here is what needs your attention.")}</p>
             </div>
 
