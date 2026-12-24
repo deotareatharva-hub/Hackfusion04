@@ -64,15 +64,15 @@ function OfficerPerformancePanel({ performance, personal = false }) {
 
     const summary = data?.summary || {};
     const metricCards = personal && self ? [
-        { label: "Completed cases", value: self.completed_cases, detail: "Privacy-eligible completed work", icon: Activity },
-        { label: "SLA adherence", value: percent(self.sla_adherence_pct), detail: self.sla_eligible_cases + " comparable cases", icon: Clock3 },
-        { label: "Average resolution time", value: days(self.avg_resolution_days), detail: "From assignment to completion", icon: TrendingUp },
-        { label: "Rework cases", value: self.rework_cases, detail: "Citizen-requested additional work", icon: ShieldCheck },
+        { label: t("Completed cases"), value: self.completed_cases, detail: t("Privacy-eligible completed work"), icon: Activity },
+        { label: t("SLA adherence"), value: percent(self.sla_adherence_pct), detail: `${self.sla_eligible_cases} ${t("comparable cases")}`, icon: Clock3 },
+        { label: t("Average resolution time"), value: days(self.avg_resolution_days), detail: t("From assignment to completion"), icon: TrendingUp },
+        { label: t("Rework cases"), value: self.rework_cases, detail: t("Citizen-requested additional work"), icon: ShieldCheck },
     ] : [
-        { label: "Officers reviewed", value: summary.officers_analyzed ?? 0, detail: "Registered department officers", icon: Users },
-        { label: "Scores ready", value: summary.officers_with_reliable_score ?? 0, detail: "Minimum evidence requirements met", icon: Award },
-        { label: "Completed cases", value: summary.completed_cases ?? 0, detail: "Privacy-eligible resolution records", icon: Activity },
-        { label: "SLA adherence", value: percent(summary.sla_adherence_pct), detail: summary.sla_eligible_cases + " comparable cases", icon: Clock3 },
+        { label: t("Officers reviewed"), value: summary.officers_analyzed ?? 0, detail: t("Registered department officers"), icon: Users },
+        { label: t("Scores ready"), value: summary.officers_with_reliable_score ?? 0, detail: t("Minimum evidence requirements met"), icon: Award },
+        { label: t("Completed cases"), value: summary.completed_cases ?? 0, detail: t("Privacy-eligible resolution records"), icon: Activity },
+        { label: t("SLA adherence"), value: percent(summary.sla_adherence_pct), detail: `${summary.sla_eligible_cases} ${t("comparable cases")}`, icon: Clock3 },
     ];
 
     return (
@@ -95,9 +95,9 @@ function OfficerPerformancePanel({ performance, personal = false }) {
                         <div className="flex items-start gap-3">
                             <div className="rounded-xl bg-sage-light/30 p-2.5 text-sage"><item.icon size={19} /></div>
                             <div className="min-w-0">
-                                <p className="text-xs text-slate-500">{t(item.label)}</p>
+                                <p className="text-xs text-slate-500">{item.label}</p>
                                 <p className="mt-1 text-2xl font-bold tabular-nums text-slate-800">{item.value ?? "—"}</p>
-                                <p className="mt-1 text-[11px] text-slate-400">{t(item.detail)}</p>
+                                <p className="mt-1 text-[11px] text-slate-400">{item.detail}</p>
                             </div>
                         </div>
                     </Card>
@@ -195,7 +195,7 @@ function OfficerPerformancePanel({ performance, personal = false }) {
             <div className="space-y-2">
                 {data?.warnings?.map((warning) => <Notice key={warning} tone="info">{t(warning)}</Notice>)}
                 <p className="text-xs text-slate-500">
-                    {t("A score is shown only after " + (data?.minimum_completed_cases ?? 5) + " completed cases and " + (data?.minimum_sla_cases ?? 3) + " SLA-comparable cases. It is intended for operational coaching, not disciplinary decisions.")}
+                    {t("A score is shown only after")} {data?.minimum_completed_cases ?? 5} {t("completed cases and")} {data?.minimum_sla_cases ?? 3} {t("SLA-comparable cases.")} {t("It is intended for operational coaching, not disciplinary decisions.")}
                 </p>
             </div>
         </section>
