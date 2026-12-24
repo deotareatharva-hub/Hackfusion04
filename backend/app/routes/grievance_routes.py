@@ -72,6 +72,7 @@ def _run_historical_retriever(state: dict, db: Session) -> dict:
         result = historical_retriever(state, db=db)
         safe_update(observation, output={
             "status": result.get("historical_retrieval_status"),
+            "error_type": result.get("historical_retrieval_error_type"),
             "retrieved_count": len(result.get("similar_grievances", [])),
             "decision_authority": "supporting_evidence_only",
         })
