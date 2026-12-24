@@ -13,6 +13,7 @@ import DemoBadge from "../common/DemoBadge";
 import Notice from "../common/Notice";
 import { PriorityBadge, SensitiveBadge, StatusBadge } from "../common/StatusBadge";
 import StatusTimeline from "./StatusTimeline";
+import ObservabilityTraceLink from "./ObservabilityTraceLink";
 import { formatDate, formatDateTime, formatGrievanceId } from "../../utils/format";
 import { getSlaInfo } from "../../utils/sla";
 import { getStatusMeta } from "../../utils/status";
@@ -150,6 +151,8 @@ function GrievanceDetailView({ grievance: g, role, actions, compact = false }) {
                             </Row>
                         </dl>
                     </Card>
+
+                    <ObservabilityTraceLink grievanceId={g.id} role={role} />
 
                     <div className="flex items-start gap-3 rounded-2xl border border-beige bg-white p-5 text-xs leading-5 text-slate-500">
                         <ShieldCheck size={18} className="mt-0.5 shrink-0 text-sage" />
