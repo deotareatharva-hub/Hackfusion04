@@ -312,6 +312,8 @@ def list_incidents(
             resolution_stage = "mixed_department_review"
         elif any(status == "awaiting_citizen" for status in resolution_statuses):
             resolution_stage = "citizen_feedback"
+        elif len(set(resolution_statuses)) > 1:
+            resolution_stage = "mixed"
         else:
             resolution_stage = "not_started"
         can_assign = (
