@@ -28,12 +28,12 @@ logger = logging.getLogger(__name__)
 ACTIVE_INCIDENT_STATUSES = ("open", "investigating", "in_progress")
 TIME_WINDOW_HOURS = 72
 MAX_DISTANCE_METERS = 1_000.0
-MIN_SEMANTIC_SIMILARITY = 0.78
-MIN_ADDRESS_SIMILARITY = 90.0
-MIN_ADDRESS_TOKENS = 3
-MIN_LEXICAL_SIMILARITY = 86.0
-MIN_SHARED_CONTENT_TOKENS = 4
-MIN_SHARED_TOKEN_RATIO = 0.60
+MIN_SEMANTIC_SIMILARITY = 0.72
+MIN_ADDRESS_SIMILARITY = 82.0
+MIN_ADDRESS_TOKENS = 2
+MIN_LEXICAL_SIMILARITY = 72.0
+MIN_SHARED_CONTENT_TOKENS = 3
+MIN_SHARED_TOKEN_RATIO = 0.35
 MAX_CANDIDATES = 50
 VECTOR_DIMENSIONS = 768
 
@@ -117,12 +117,25 @@ def _grievance_text(title: str | None, description: str | None) -> str:
     return "\n".join(part.strip() for part in (title or "", description or "") if part and part.strip())
 
 
+"""Canonicalise common civic-incident wording before lexical comparison."""
+_ISSUE_SYNONYMS = {
+    "flooded": "flood", "flooding": "flood", "waterlogging": "flood",
+    "waterlogged": "flood", "inundation": "flood", "inundated": "flood",
+    "rainwater": "flood", "submerged": "flood", "submergence": "flood",
+    "overflow": "flood", "overflowing": "flood",
+    "potholes": "pothole", "damaged": "damage", "broken": "damage",
+    "leaking": "leak", "leakage": "leak", "bursting": "burst",
+    "blocked": "blockage", "clogged": "blockage", "choked": "blockage",
+}
+
+
 def _normalize_issue_text(value: str | None) -> str:
     """Normalize issue text while removing common filler and form labels."""
     normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
     tokens = re.findall(r"[\w]+", normalized, flags=re.UNICODE)
     return " ".join(
-        token for token in tokens
+        _ISSUE_SYNONYMS.get(token, token)
+        for token in tokens
         if len(token) >= 3
         and not token.isdigit()
         and token not in _ISSUE_TEXT_STOP_WORDS
@@ -151,12 +164,14 @@ def _lexical_similarity(
     if overlap_ratio < MIN_SHARED_TOKEN_RATIO:
         return 0.0
 
-    # Blend character-level and token-set similarity so extra structured
-    # intake details do not dominate, while generic shared phrases are limited
-    # by the distinct-token overlap check above.
+    # Citizen descriptions often use different wording for the same public
+    # event (for example "road flooded" and "waterlogging after rain").
+    # Canonical civic synonyms plus a token-set-heavy score make these reports
+    # match even when optional narrative details differ. Category, department,
+    # time and location gates still protect against unrelated grouping.
     return round(
-        0.65 * fuzz.ratio(left_text, right_text)
-        + 0.35 * fuzz.token_set_ratio(left_text, right_text),
+        0.35 * fuzz.ratio(left_text, right_text)
+        + 0.65 * fuzz.token_set_ratio(left_text, right_text),
         4,
     )
 
@@ -364,7 +379,7 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
     """Create a root incident or link this individual grievance to one.
 
     Requires the same official category, an active incident within 72 hours,
-    and semantic cosine similarity >= 0.78. When both records have valid GPS,
+    and semantic cosine similarity >= 0.72. When both records have valid GPS,
     they must be within 1 km. If either record lacks GPS, a specific matching
     written address is required instead. Existing legacy incidents are lazily
     embedded before they are compared.
