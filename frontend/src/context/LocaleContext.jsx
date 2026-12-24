@@ -532,7 +532,8 @@ const CATALOG = {
         "Service criticality": "सेवा की गंभीरता",
         "SLA and duration": "SLA और अवधि",
         "Evidence availability": "प्रमाण की उपलब्धता",
-        "Nothing here yet": "अभी यहाँ कुछ नहीं है"
+        "Nothing here yet": "अभी यहाँ कुछ नहीं है",
+        "all departments": "सभी विभाग"
     },
     "mr": {
         "Language": "भाषा",
@@ -1056,7 +1057,8 @@ const CATALOG = {
         "Service criticality": "सेवेचे गांभीर्य",
         "SLA and duration": "SLA आणि कालावधी",
         "Evidence availability": "पुराव्याची उपलब्धता",
-        "Nothing here yet": "अद्याप येथे काहीही नाही"
+        "Nothing here yet": "अद्याप येथे काहीही नाही",
+        "all departments": "सर्व विभाग"
     }
 };
 export function translate(language, key) {
