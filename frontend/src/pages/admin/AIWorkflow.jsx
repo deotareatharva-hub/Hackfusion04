@@ -1,5 +1,6 @@
 import { ArrowRight, Workflow, Languages, Tags, ShieldCheck, GitMerge, Timer, Users } from "lucide-react";
 import PageHeader from "../../components/common/PageHeader";
+import { useLocale } from "../../context/LocaleContext";
 import Card from "../../components/common/Card";
 
 const PIPELINE = [
@@ -31,13 +32,14 @@ const PIPELINE = [
 ];
 
 function AIWorkflow() {
+    const { t } = useLocale();
     return (
         <>
             <PageHeader
-                title="AI Workflow"
-                subtitle="Operational overview of the grievance processing workflow."
+                title={t("AI Workflow")}
+                subtitle={t("Operational overview of the grievance processing workflow.")}
             />
-            <Card title="Grievance processing" icon={Workflow} className="mb-6">
+            <Card title={t("Grievance processing")} icon={Workflow} className="mb-6">
                 <ol className="space-y-3">
                     {PIPELINE.map((step, index) => {
                         const Icon = step.icon;
@@ -47,8 +49,8 @@ function AIWorkflow() {
                                     <Icon size={18} />
                                 </span>
                                 <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-semibold text-slate-800">{index + 1}. {step.title}</p>
-                                    <p className="mt-1 text-xs leading-5 text-slate-500">{step.description}</p>
+                                    <p className="text-sm font-semibold text-slate-800">{index + 1}. {t(step.title)}</p>
+                                    <p className="mt-1 text-xs leading-5 text-slate-500">{t(step.description)}</p>
                                 </div>
                                 {index < PIPELINE.length - 1 && <ArrowRight size={15} className="mt-2 hidden text-slate-300 sm:block" />}
                             </li>
@@ -59,7 +61,7 @@ function AIWorkflow() {
             <div className="flex items-start gap-3 rounded-2xl border border-sage/15 bg-sage-light/10 p-4">
                 <ShieldCheck size={18} className="mt-0.5 shrink-0 text-sage" />
                 <p className="text-xs leading-5 text-slate-600">
-                    This page describes the workflow used by GrievSathi. Case-level decisions, status changes and assignments are shown from live backend records in their respective dashboards. No sample AI output is displayed here.
+                    {t("This page describes the workflow used by GrievSathi. Case-level decisions, status changes and assignments are shown from live backend records in their respective dashboards. No sample AI output is displayed here.")}
                 </p>
             </div>
         </>
