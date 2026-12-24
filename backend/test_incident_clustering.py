@@ -151,18 +151,72 @@ class IncidentClusteringUnitTests(unittest.TestCase):
             100.0,
         )
 
-    def test_city_or_locality_only_address_is_not_specific_enough_to_group(self):
-        for address in ("Nanded", "Shivaji Nagar"):
+    def test_city_only_report_can_create_an_individual_incident_root(self):
+        for address in ("Nagpur", "Nanded"):
             with self.subTest(address=address):
-                db = MagicMock()
+                db = db_with_candidates([])
                 grievance = make_grievance(
                     latitude=None, longitude=None, location=address
                 )
-                with patch("app.services.incident_clustering.embed_text") as embed:
+                with patch(
+                    "app.services.incident_clustering.embed_text",
+                    return_value=VECTOR,
+                ):
                     result = cluster_grievance(db, grievance)
-                embed.assert_not_called()
-                self.assertEqual(result["reason"], "missing_or_insufficient_address")
-                db.query.assert_not_called()
+                self.assertEqual(result["status"], "created")
+                root = next(
+                    call.args[0] for call in db.add.call_args_list
+                    if isinstance(call.args[0], Incident)
+                )
+                self.assertEqual(root.location_label, address)
+                self.assertIsNone(root.latitude)
+
+    def test_city_only_reports_link_only_for_same_city_category_and_strong_match(self):
+        incident = make_incident(
+            latitude=None,
+            longitude=None,
+            location_label="Nagpur",
+            category_code="C001",
+            embedding=VECTOR,
+        )
+        db = db_with_candidates([incident])
+        grievance = make_grievance(
+            latitude=None,
+            longitude=None,
+            location="Nagpur",
+            category_code="C001",
+        )
+        with patch(
+            "app.services.incident_clustering.embed_text",
+            return_value=VECTOR,
+        ):
+            result = cluster_grievance(db, grievance)
+        self.assertEqual(result["status"], "linked")
+        self.assertEqual(result["match_method"], "semantic_city_time")
+        self.assertEqual(result["incident_id"], incident.id)
+
+    def test_city_only_reports_do_not_link_across_categories(self):
+        incident = make_incident(
+            latitude=None,
+            longitude=None,
+            location_label="Nagpur",
+            category_code="C003",
+            embedding=VECTOR,
+        )
+        db = db_with_candidates([incident])
+        grievance = make_grievance(
+            latitude=None,
+            longitude=None,
+            location="Nagpur",
+            category_code="C001",
+        )
+        with patch(
+            "app.services.incident_clustering.embed_text",
+            return_value=VECTOR,
+        ):
+            result = cluster_grievance(db, grievance)
+        self.assertEqual(result["status"], "created")
+        self.assertNotEqual(result.get("incident_id"), incident.id)
 
     def test_address_without_gps_creates_incident_with_null_coordinates(self):
         db = db_with_candidates([])
