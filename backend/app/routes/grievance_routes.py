@@ -338,17 +338,28 @@ def create_grievance(
                 new_grievance.category_code,
                 new_grievance.latitude is not None and new_grievance.longitude is not None,
             )
-            try:
-                # Isolate clustering writes so a clustering-only database failure
-                # cannot roll back an otherwise valid citizen grievance.
-                with db.begin_nested():
-                    incident_result = cluster_grievance(db, new_grievance)
-            except Exception:
-                logger.exception(
-                    "Incident clustering failed for grievance_id=%s; grievance submission will continue.",
-                    new_grievance.id,
-                )
-                incident_result = {"status": "error", "reason": "clustering_internal_error"}
+            with observe_step(
+                "Incident Detection and Grouping",
+                input_data={"grievance_id": new_grievance.id, "category_code": new_grievance.category_code},
+                metadata={"component": "duplicate_and_incident_clustering"},
+                as_type="tool",
+            ) as grouping_observation:
+                try:
+                    # Isolate clustering writes so a clustering-only database failure
+                    # cannot roll back an otherwise valid citizen grievance.
+                    with db.begin_nested():
+                        incident_result = cluster_grievance(db, new_grievance)
+                except Exception:
+                    logger.exception(
+                        "Incident clustering failed for grievance_id=%s; grievance submission will continue.",
+                        new_grievance.id,
+                    )
+                    incident_result = {"status": "error", "reason": "clustering_internal_error"}
+                safe_update(grouping_observation, output={
+                    "status": incident_result.get("status"),
+                    "incident_id": incident_result.get("incident_id"),
+                    "reason": incident_result.get("reason"),
+                })
             if incident_result.get("status") == "skipped":
                 logger.warning(
                     "Incident clustering skipped for grievance_id=%s reason=%s",
@@ -478,12 +489,22 @@ def create_grievance(
                 message=citizen_message,
             ))
 
-        email_event = queue_grievance_submission_email_event(
-            db=db,
-            grievance=new_grievance,
-            citizen=current_user,
-            category=category,
-        )
+        with observe_step(
+            "Grievance Submission Notification Event",
+            input_data={"grievance_id": new_grievance.id},
+            metadata={"channel": "automation_outbox", "event": "grievance_submitted"},
+            as_type="tool",
+        ) as notification_observation:
+            email_event = queue_grievance_submission_email_event(
+                db=db,
+                grievance=new_grievance,
+                citizen=current_user,
+                category=category,
+            )
+            safe_update(notification_observation, output={
+                "queued": email_event is not None,
+                "event_type": getattr(email_event, "event_type", None),
+            })
         db.commit()
         db.refresh(new_grievance)
         if email_event is not None and background_tasks is not None:
