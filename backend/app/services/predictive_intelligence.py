@@ -17,6 +17,10 @@ from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.sla_risk_alert import SlaRiskAlert
 from app.models.user import User
 from app.models.workflow import Notification, Resolution
+from app.services.history_provenance import (
+    is_verified_real_history_origin as _is_verified_real_history_origin,
+    verified_real_history_filter,
+)
 
 ACTIVE_STATUSES = ("submitted", "pending_review", "assigned", "in_progress", "awaiting_department", "awaiting_citizen")
 TERMINAL_HISTORY_STATUSES = {"resolved", "closed"}
@@ -40,19 +44,6 @@ def _percentile(values, percentile):
 
 def _privacy_eligible(row):
     return not bool(getattr(row, "sensitive", False)) and not bool(getattr(row, "identity_hiding", False))
-
-
-def _is_verified_real_history_origin(value):
-    """Accept only history records with explicit real/production provenance."""
-    origin = str(value or "").strip().lower()
-    if not origin:
-        return False
-    blocked_markers = ("synthetic", "demo", "mock", "fixture", "sample", "seed")
-    trusted_markers = ("real", "live", "production", "verified")
-    return (
-        any(marker in origin for marker in trusted_markers)
-        and not any(marker in origin for marker in blocked_markers)
-    )
 
 
 def build_historical_benchmarks(history_rows):
@@ -249,15 +240,12 @@ def build_bottleneck_insights(benchmarks, departments_by_code=None):
 
 def _load_history(db):
     """Load only privacy-eligible history with explicit real-data provenance."""
-    candidates = db.query(GrievanceHistory).filter(
+    return db.query(GrievanceHistory).filter(
         GrievanceHistory.submission_date.isnot(None),
         GrievanceHistory.sensitive.is_(False),
         GrievanceHistory.identity_hiding.is_(False),
+        verified_real_history_filter(GrievanceHistory.data_origin),
     ).all()
-    return [
-        row for row in candidates
-        if _is_verified_real_history_origin(getattr(row, "data_origin", None))
-    ]
 
 
 def _collect_live_predictions(db, benchmarks, now, department_id=None, persist_snapshots=False):
