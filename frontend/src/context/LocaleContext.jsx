@@ -533,7 +533,8 @@ const CATALOG = {
         "SLA and duration": "SLA और अवधि",
         "Evidence availability": "प्रमाण की उपलब्धता",
         "Nothing here yet": "अभी यहाँ कुछ नहीं है",
-        "all departments": "सभी विभाग"
+        "all departments": "सभी विभाग",
+        "Try again": "फिर से प्रयास करें"
     },
     "mr": {
         "Language": "भाषा",
@@ -1058,7 +1059,8 @@ const CATALOG = {
         "SLA and duration": "SLA आणि कालावधी",
         "Evidence availability": "पुराव्याची उपलब्धता",
         "Nothing here yet": "अद्याप येथे काहीही नाही",
-        "all departments": "सर्व विभाग"
+        "all departments": "सर्व विभाग",
+        "Try again": "पुन्हा प्रयत्न करा"
     }
 };
 export function translate(language, key) {
