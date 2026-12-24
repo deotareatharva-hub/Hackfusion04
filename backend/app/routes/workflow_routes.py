@@ -21,6 +21,7 @@ from app.models.user import User
 from app.models.user_security import StaffInvitation
 from app.models.workflow import AutomationOutbox, GrievanceSupporter, Notification, Resolution, ResolutionPhoto
 from app.models.grievance_attachment import GrievanceAttachment
+from app.models.incident import Incident, IncidentGrievance
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
 from app.services.staff_invitations import build_staff_invitation_url
 from app.services.grievance_email_events import queue_grievance_status_email_event
@@ -845,6 +846,20 @@ def confirm_resolution(
     if data.feedback and data.feedback.strip():
         resolution.citizen_feedback = data.feedback.strip()
     grievance.status = "resolved"
+    incident_link = db.query(IncidentGrievance).filter(
+        IncidentGrievance.grievance_id == grievance.id,
+        IncidentGrievance.link_status == "confirmed",
+    ).first()
+    if incident_link:
+        incident = db.query(Incident).filter(Incident.id == incident_link.incident_id).first()
+        linked_statuses = db.query(Resolution.status).join(
+            IncidentGrievance, IncidentGrievance.grievance_id == Resolution.grievance_id
+        ).filter(
+            IncidentGrievance.incident_id == incident_link.incident_id,
+            IncidentGrievance.link_status == "confirmed",
+        ).all()
+        if incident and linked_statuses and all(status == "resolved" for (status,) in linked_statuses):
+            incident.status = "resolved"
     _notify_grievance_citizens(db, grievance, "resolution", "Grievance marked resolved",
                                f"A linked citizen confirmed resolution of grievance #{grievance.id}.")
     _notify(db, resolution.assigned_officer_id, grievance.id, "resolution", "Citizen confirmed resolution",
@@ -921,6 +936,14 @@ def request_resolution_rework(
         ResolutionPhoto.resolution_id == resolution.id
     ).delete(synchronize_session=False)
     grievance.status = "assigned"
+    incident_link = db.query(IncidentGrievance).filter(
+        IncidentGrievance.grievance_id == grievance.id,
+        IncidentGrievance.link_status == "confirmed",
+    ).first()
+    if incident_link:
+        incident = db.query(Incident).filter(Incident.id == incident_link.incident_id).first()
+        if incident:
+            incident.status = "in_progress"
 
     _notify_grievance_citizens(
         db, grievance, "resolution", "Additional work requested",
