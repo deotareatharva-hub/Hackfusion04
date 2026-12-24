@@ -21,6 +21,11 @@ class FakeQuery:
     def filter(self, *_args, **_kwargs):
         return self
 
+    def outerjoin(self, *_args, **_kwargs):
+        # The incident-clustering service uses an outer join to find recent
+        # grievances that have not yet been linked to an incident.
+        return self
+
     def order_by(self, *_args, **_kwargs):
         return self
 
