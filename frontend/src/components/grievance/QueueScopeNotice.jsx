@@ -18,7 +18,7 @@ function QueueScopeNotice({ department, scoped, allDepartments, setAllDepartment
                         onClick={() => setAllDepartments(!allDepartments)}
                         className="font-semibold underline"
                     >
-                        {allDepartments ? "{t("Show only my department")}" : "{t("Show all departments")}"}
+                        {allDepartments ? t("Show only my department") : t("Show all departments")}
                     </button>
                 </>
             ) : (
