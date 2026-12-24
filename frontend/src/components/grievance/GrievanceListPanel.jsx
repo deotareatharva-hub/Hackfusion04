@@ -37,7 +37,7 @@ function GrievanceListPanel({
     const statusOptions = useMemo(() => {
         const keys = [...new Set(grievances.map((g) => g.statusKey))];
         return keys.map((k) => ({ value: k, label: t(getStatusMeta(k).label) }));
-    }, [grievances]);
+    }, [grievances, t]);
 
     const categoryOptions = useMemo(() => {
         const names = [...new Set(categories.map((c) => c.category))].sort();
@@ -133,7 +133,7 @@ function GrievanceListPanel({
             ) : error ? (
                 <ErrorState message={error} onRetry={onRetry} />
             ) : !grievances.length ? (
-                <EmptyState icon={FileText} title={t("No grievances found")} message={emptyMessage} action={emptyAction} />
+                <EmptyState icon={FileText} title={t("No grievances found")} message={t(emptyMessage)} action={emptyAction} />
             ) : (
                 <>
                     <DataTable
