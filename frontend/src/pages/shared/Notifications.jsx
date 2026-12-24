@@ -85,8 +85,6 @@ function Notifications() {
     const [filter, setFilter] = useState("all");
     const [search, setSearch] = useState("");
 
-    if (user.role === "citizen") return <CitizenNotificationsCentre />;
-
     const roleCopy = ROLE_COPY[user.role] || ROLE_COPY.officer;
     const counts = useMemo(() => {
         const result = {
@@ -112,6 +110,8 @@ function Notifications() {
                 .includes(query);
         });
     }, [notifications, filter, search]);
+
+    if (user.role === "citizen") return <CitizenNotificationsCentre />;
 
     const grievanceUrl = (grievanceId) => {
         if (!grievanceId) return "";
