@@ -202,7 +202,7 @@ class IncidentClusteringUnitTests(unittest.TestCase):
             location_label="Nagpur",
             category_code="C001",
             title="heavy flood",
-            summary="heavy flood in our city",
+            summary="heavy flood occur suddenly",
             embedding=None,
             embedding_model=None,
         )
