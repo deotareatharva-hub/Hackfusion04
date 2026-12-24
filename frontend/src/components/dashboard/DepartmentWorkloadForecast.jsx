@@ -4,11 +4,11 @@ import Notice from "../common/Notice";
 import { useLocale } from "../../context/LocaleContext";
 
 const QUALITY_LABELS = {
-    synthetic_demo: "Synthetic demo data",
     stale_history: "Stale history",
     limited_sample: "Limited sample",
     insufficient_history: "Insufficient history",
-    historical_baseline: "Historical baseline",
+    historical_baseline: "Verified historical baseline",
+    verified_historical: "Verified historical data",
 };
 
 function formatForecast(value) {
@@ -21,6 +21,10 @@ function DepartmentWorkloadForecast({ forecast }) {
 
     const summary = forecast.summary || {};
     const rows = forecast.departments || [];
+    const hasVerifiedHistory = rows.some((item) => Number(item.historical_submission_sample_size || 0) > 0);
+    const hasDemandForecast = rows.some((item) => item.expected_incoming_7d != null || item.expected_incoming_30d != null);
+    const hasCompletionForecast = rows.some((item) => item.expected_completions_30d != null);
+    const hasProjection = rows.some((item) => item.projected_active_cases_30d != null);
 
     const summaryCards = [
         {
@@ -30,24 +34,6 @@ function DepartmentWorkloadForecast({ forecast }) {
             icon: Activity,
         },
         {
-            label: "Expected new · 7 days",
-            value: formatForecast(summary.expected_incoming_7d),
-            detail: `Historical baseline · ${summary.departments_with_forecast_baseline ?? 0}/${summary.departments_analyzed ?? rows.length} departments`,
-            icon: TrendingUp,
-        },
-        {
-            label: "Expected new · 30 days",
-            value: formatForecast(summary.expected_incoming_30d),
-            detail: `Historical baseline · ${summary.departments_with_forecast_baseline ?? 0}/${summary.departments_analyzed ?? rows.length} departments`,
-            icon: Clock3,
-        },
-        {
-            label: "Projected active · 30 days",
-            value: formatForecast(summary.projected_active_cases_30d),
-            detail: "Shown only when all departments have a usable baseline and active staff",
-            icon: TrendingUp,
-        },
-        {
             label: "Active officers",
             value: summary.active_officers ?? 0,
             detail: "Available or busy, activated officers",
@@ -55,17 +41,73 @@ function DepartmentWorkloadForecast({ forecast }) {
         },
     ];
 
+    if (hasDemandForecast) {
+        summaryCards.push(
+            {
+                label: "Expected new · 7 days",
+                value: formatForecast(summary.expected_incoming_7d),
+                detail: "Based on verified real history",
+                icon: TrendingUp,
+            },
+            {
+                label: "Expected new · 30 days",
+                value: formatForecast(summary.expected_incoming_30d),
+                detail: "Based on verified real history",
+                icon: Clock3,
+            }
+        );
+    }
+    if (hasCompletionForecast) {
+        summaryCards.push({
+            label: "Expected completions · 30 days",
+            value: formatForecast(summary.expected_completions_30d),
+            detail: "Based on verified completed cases",
+            icon: Clock3,
+        });
+    }
+    if (hasProjection) {
+        summaryCards.push({
+            label: "Projected active · 30 days",
+            value: formatForecast(summary.projected_active_cases_30d),
+            detail: "Only departments with a reliable baseline and active staff",
+            icon: TrendingUp,
+        });
+    }
+
+    const columns = [
+        { key: "department", label: "Department" },
+        { key: "active", label: "Active cases" },
+        { key: "active_officers", label: "Active officers" },
+        { key: "registered_officers", label: "Registered officers" },
+        { key: "cases_per_officer", label: "Cases per active officer" },
+    ];
+    if (hasDemandForecast) {
+        columns.push(
+            { key: "incoming_7d", label: "New · 7d" },
+            { key: "incoming_30d", label: "New · 30d" }
+        );
+    }
+    if (hasCompletionForecast) columns.push({ key: "completions", label: "Completed · 30d" });
+    if (hasProjection) columns.push({ key: "projected", label: "Projected active · 30d" });
+    if (hasVerifiedHistory) columns.push({ key: "quality", label: "History quality" });
+
     return (
         <section className="space-y-4">
             <div>
                 <p className="text-sm font-medium text-sage">{t("RESOURCE PLANNING")}</p>
-                <h3 className="mt-1 text-lg font-bold text-slate-800">{t("Department workload forecast")}</h3>
+                <h3 className="mt-1 text-lg font-bold text-slate-800">{t("Department workload")}</h3>
                 <p className="mt-1 text-sm text-slate-500">
-                    {t("Compare live open cases and registered officers with expected demand over the next 7 and 30 days.")}
+                    {t("Live open cases and activated officers by department.")}
                 </p>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            {!hasVerifiedHistory && (
+                <Notice tone="info">
+                    {t("No verified real historical records are available yet. Forecasts are hidden; the figures below come only from live grievances and officer accounts.")}
+                </Notice>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {summaryCards.map((item) => (
                     <Card key={item.label}>
                         <div className="flex items-start gap-3">
@@ -82,29 +124,26 @@ function DepartmentWorkloadForecast({ forecast }) {
                 ))}
             </div>
 
-            {forecast.warnings?.map((warning) => (
+            {hasVerifiedHistory && forecast.warnings?.filter((warning) => !warning.includes("No verified real historical records")).map((warning) => (
                 <Notice key={warning} tone="warn">{t(warning)}</Notice>
             ))}
 
             <Card
-                title={t("Department-by-department outlook")}
-                subtitle={t(forecast.method || "Forecast method unavailable.")}
+                title={t("Department workload by team")}
+                subtitle={hasVerifiedHistory
+                    ? t("Live workload with forecasts shown only where verified history is sufficient.")
+                    : t("Live operational counts only; historical projections are not available yet.")}
             >
                 {rows.length === 0 ? (
                     <p className="text-sm text-slate-500">{t("No department workload data is available.")}</p>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[920px] text-left text-sm">
+                        <table className="w-full min-w-[680px] text-left text-sm">
                             <thead className="text-xs uppercase text-slate-500">
                                 <tr>
-                                    <th className="pb-3 pr-4">{t("Department")}</th>
-                                    <th className="pb-3 pr-4">{t("Active now")}</th>
-                                    <th className="pb-3 pr-4">{t("New · 7d")}</th>
-                                    <th className="pb-3 pr-4">{t("New · 30d")}</th>
-                                    <th className="pb-3 pr-4">{t("Completed · 30d")}</th>
-                                    <th className="pb-3 pr-4">{t("Projected active · 30d")}</th>
-                                    <th className="pb-3 pr-4">{t("Officers")}</th>
-                                    <th className="pb-3">{t("Data quality")}</th>
+                                    {columns.map((column) => (
+                                        <th key={column.key} className="pb-3 pr-4">{t(column.label)}</th>
+                                    ))}
                                 </tr>
                             </thead>
                             <tbody>
@@ -121,48 +160,37 @@ function DepartmentWorkloadForecast({ forecast }) {
                                             )}
                                         </td>
                                         <td className="py-3 pr-4 font-semibold tabular-nums text-slate-800">{item.current_active_cases}</td>
-                                        <td className="py-3 pr-4 tabular-nums text-slate-600">{formatForecast(item.expected_incoming_7d)}</td>
-                                        <td className="py-3 pr-4 tabular-nums text-slate-600">{formatForecast(item.expected_incoming_30d)}</td>
-                                        <td className="py-3 pr-4 tabular-nums text-slate-600">{formatForecast(item.expected_completions_30d)}</td>
-                                        <td className="py-3 pr-4 tabular-nums text-slate-600">
-                                            {item.projected_active_cases_30d == null
-                                                ? <span title={item.staffing_gap ? "No active officers; net workload projection withheld." : "Insufficient history for a net projection."}>—</span>
-                                                : formatForecast(item.projected_active_cases_30d)}
-                                        </td>
-                                        <td className="py-3 pr-4 text-slate-600">
-                                            <span className="font-semibold tabular-nums">{item.active_officers}</span>
-                                            <span className="text-slate-400"> / {item.registered_officers}</span>
-                                            {item.active_cases_per_officer != null && (
-                                                <p className="mt-1 text-[11px] text-slate-500">
-                                                    {formatForecast(item.active_cases_per_officer)} {t("active cases per officer")}
+                                        <td className="py-3 pr-4 tabular-nums text-slate-600">{item.active_officers}</td>
+                                        <td className="py-3 pr-4 tabular-nums text-slate-600">{item.registered_officers}</td>
+                                        <td className="py-3 pr-4 tabular-nums text-slate-600">{formatForecast(item.active_cases_per_officer)}</td>
+                                        {hasDemandForecast && (
+                                            <>
+                                                <td className="py-3 pr-4 tabular-nums text-slate-600">{formatForecast(item.expected_incoming_7d)}</td>
+                                                <td className="py-3 pr-4 tabular-nums text-slate-600">{formatForecast(item.expected_incoming_30d)}</td>
+                                            </>
+                                        )}
+                                        {hasCompletionForecast && (
+                                            <td className="py-3 pr-4 tabular-nums text-slate-600">{formatForecast(item.expected_completions_30d)}</td>
+                                        )}
+                                        {hasProjection && (
+                                            <td className="py-3 pr-4 tabular-nums text-slate-600">{formatForecast(item.projected_active_cases_30d)}</td>
+                                        )}
+                                        {hasVerifiedHistory && (
+                                            <td className="py-3">
+                                                <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600">
+                                                    {t(QUALITY_LABELS[item.data_quality] || "Insufficient history")}
+                                                </span>
+                                                <p className="mt-1 text-[11px] text-slate-400">
+                                                    {item.historical_submission_sample_size} {t("verified records")}
                                                 </p>
-                                            )}
-                                        </td>
-                                        <td className="py-3">
-                                            <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-medium ${
-                                                item.data_quality === "synthetic_demo"
-                                                    ? "border-amber-200 bg-amber-50 text-amber-800"
-                                                    : item.data_quality === "historical_baseline"
-                                                        ? "border-green-200 bg-green-50 text-green-800"
-                                                        : "border-slate-200 bg-slate-50 text-slate-600"
-                                            }`}>
-                                                {t(QUALITY_LABELS[item.data_quality] || item.data_quality)}
-                                            </span>
-                                            <p className="mt-1 text-[11px] text-slate-400">
-                                                {item.historical_submission_sample_size} {t("records")}
-                                                {item.history_coverage_days ? ` · ${item.history_coverage_days}d span` : ""}
-                                                {item.history_age_days != null ? ` · ${item.history_age_days}d old` : ""}
-                                            </p>
-                                        </td>
+                                            </td>
+                                        )}
                                     </tr>
                                 ))}
                             </tbody>
                         </table>
                     </div>
                 )}
-                <p className="mt-3 text-xs text-slate-500">
-                    {t("Projected active workload is shown only where both historical completion evidence and at least one active officer are available. Forecast values are averages, not guaranteed case counts.")}
-                </p>
             </Card>
         </section>
     );
