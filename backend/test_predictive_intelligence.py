@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from app.services.predictive_intelligence import (
     MIN_RELIABLE_SAMPLE,
+    _is_verified_real_history_origin,
     build_historical_benchmarks,
     build_department_workload_forecast,
     detect_recurring_patterns,
@@ -17,7 +18,7 @@ from app.services.predictive_intelligence import (
 
 def history_row(submitted, resolved=None, sla_days=5, sensitive=False, identity_hiding=False,
                 category_code="C001", department_code="D001", locality="Central Ward",
-                taluka="Nanded", data_origin="SYNTHETIC_DEMO"):
+                taluka="Nanded", data_origin="LIVE_PRODUCTION"):
     return SimpleNamespace(
         submission_date=submitted, resolution_date=resolved, sla_days=sla_days,
         status="Resolved" if resolved else "In Progress", sensitive=sensitive,
@@ -28,6 +29,42 @@ def history_row(submitted, resolved=None, sla_days=5, sensitive=False, identity_
 
 
 class PredictiveIntelligenceTests(unittest.TestCase):
+    def test_history_provenance_requires_explicit_real_source(self):
+        self.assertTrue(_is_verified_real_history_origin("LIVE_PRODUCTION"))
+        self.assertTrue(_is_verified_real_history_origin("VERIFIED_REAL_IMPORT"))
+        self.assertFalse(_is_verified_real_history_origin("SYNTHETIC_DEMO"))
+        self.assertFalse(_is_verified_real_history_origin("MOCK_DATA"))
+        self.assertFalse(_is_verified_real_history_origin(None))
+        self.assertFalse(_is_verified_real_history_origin(""))
+
+    def test_synthetic_history_is_excluded_from_historical_metrics(self):
+        today = date(2026, 12, 23)
+        synthetic = [
+            history_row(
+                today - timedelta(days=index + 1),
+                today - timedelta(days=index),
+                data_origin="SYNTHETIC_DEMO",
+            )
+            for index in range(12)
+        ]
+        self.assertEqual(build_historical_benchmarks(synthetic), {})
+        self.assertEqual(detect_recurring_patterns(synthetic, today=today), [])
+
+        department = SimpleNamespace(id=2, department_code="D001", name="Water")
+        forecast = build_department_workload_forecast(
+            [department],
+            synthetic,
+            [],
+            [],
+            now=datetime(2026, 12, 23, tzinfo=timezone.utc),
+        )
+        row = forecast["departments"][0]
+        self.assertEqual(row["historical_submission_sample_size"], 0)
+        self.assertIsNone(row["expected_incoming_7d"])
+        self.assertIsNone(row["expected_incoming_30d"])
+        self.assertIsNone(row["expected_completions_30d"])
+        self.assertIsNone(row["projected_active_cases_30d"])
+
     def test_historical_benchmark_requires_completed_privacy_eligible_cases(self):
         today = date(2026, 12, 23)
         rows = [history_row(today - timedelta(days=12), today - timedelta(days=5), sla_days=5)
@@ -36,7 +73,7 @@ class PredictiveIntelligenceTests(unittest.TestCase):
         cohort = build_historical_benchmarks(rows)[("department_category", "D001", "C001")]
         self.assertEqual(cohort["sample_size"], MIN_RELIABLE_SAMPLE)
         self.assertEqual(cohort["breach_rate"], 1.0)
-        self.assertTrue(cohort["synthetic_only"])
+        self.assertNotIn("synthetic_only", cohort)
 
     def test_sla_snapshot_is_used_and_approaching_deadline_is_high_risk(self):
         now = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
