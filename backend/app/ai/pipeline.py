@@ -31,7 +31,7 @@ def grievance_pipeline(state: dict) -> dict:
     location, citizen identifiers, and retrieved excerpts are never sent to
     Langfuse by this instrumentation.
     """
-    print("\\n========== HISTORICAL CASE RETRIEVER ==========")
+    print("\n========== HISTORICAL CASE RETRIEVER ==========")
     state = _run_step(
         "Historical RAG Retrieval",
         historical_retriever,
@@ -52,7 +52,7 @@ def grievance_pipeline(state: dict) -> dict:
         },
     )
 
-    print("\\n========== INTAKE AGENT ==========")
+    print("\n========== INTAKE AGENT ==========")
     state = _run_step(
         "Intake Agent",
         intake_agent,
@@ -67,7 +67,7 @@ def grievance_pipeline(state: dict) -> dict:
         },
     )
 
-    print("\\n========== CATEGORY MATCHER ==========")
+    print("\n========== CATEGORY MATCHER ==========")
     state = _run_step(
         "Category Matcher",
         category_matcher,
@@ -79,7 +79,7 @@ def grievance_pipeline(state: dict) -> dict:
         },
     )
 
-    print("\\n========== POLICY AGENT ==========")
+    print("\n========== POLICY AGENT ==========")
     state = _run_step(
         "Policy Agent",
         policy_agent,
