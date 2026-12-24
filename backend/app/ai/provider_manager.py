@@ -7,6 +7,8 @@ from google import genai
 from google.genai import types
 from groq import Groq
 
+from app.services.observability import observe_step, safe_update
+
 
 logger = logging.getLogger(__name__)
 
@@ -37,16 +39,28 @@ def generate_intake_result(
     if gemini_api_key:
         try:
             gemini_client = genai.Client(api_key=gemini_api_key)
-            response = gemini_client.models.generate_content(
-                model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=gemini_response_schema,
-                    max_output_tokens=max_output_tokens,
-                ),
-            )
-            parsed = parse_and_validate(response.text)
+            model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+            with observe_step(
+                "Gemini Intake Generation",
+                input_data={"prompt_length": len(prompt), "output_token_limit": max_output_tokens},
+                metadata={"provider": "gemini", "model": model_name},
+                as_type="generation",
+            ) as generation:
+                response = gemini_client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=gemini_response_schema,
+                        max_output_tokens=max_output_tokens,
+                    ),
+                )
+                parsed = parse_and_validate(response.text)
+                safe_update(generation, output={
+                    "category_code": parsed.get("category_code"),
+                    "confidence": parsed.get("confidence"),
+                    "urgency": parsed.get("urgency"),
+                })
             return parsed, "gemini", None
         except Exception as exc:
             gemini_failure = type(exc).__name__
@@ -67,35 +81,47 @@ def generate_intake_result(
 
     try:
         groq_client = Groq(api_key=groq_api_key)
-        response = groq_client.chat.completions.create(
-            model=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are the GrievSathi multilingual grievance intake "
-                        "assistant. Return only a JSON object matching the "
-                        "provided schema. Do not include Markdown or extra text."
-                    ),
+        model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+        with observe_step(
+            "Groq Intake Fallback Generation",
+            input_data={"prompt_length": len(prompt), "output_token_limit": max_output_tokens},
+            metadata={"provider": "groq", "model": model_name, "fallback": True},
+            as_type="generation",
+        ) as generation:
+            response = groq_client.chat.completions.create(
+                model=model_name,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are the GrievSathi multilingual grievance intake "
+                            "assistant. Return only a JSON object matching the "
+                            "provided schema. Do not include Markdown or extra text."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "grievance_intake",
+                        "strict": True,
+                        "schema": groq_json_schema,
+                    },
                 },
-                {"role": "user", "content": prompt},
-            ],
-            response_format={
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "grievance_intake",
-                    "strict": True,
-                    "schema": groq_json_schema,
-                },
-            },
-            max_completion_tokens=max_output_tokens,
-        )
+                max_completion_tokens=max_output_tokens,
+            )
 
-        if not response.choices:
-            raise ValueError("Groq returned no completion choices.")
+            if not response.choices:
+                raise ValueError("Groq returned no completion choices.")
 
-        response_text = response.choices[0].message.content
-        parsed = parse_and_validate(response_text)
+            response_text = response.choices[0].message.content
+            parsed = parse_and_validate(response_text)
+            safe_update(generation, output={
+                "category_code": parsed.get("category_code"),
+                "confidence": parsed.get("confidence"),
+                "urgency": parsed.get("urgency"),
+            })
         return parsed, "groq", gemini_failure
 
     except Exception as exc:
