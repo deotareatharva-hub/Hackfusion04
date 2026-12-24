@@ -26,6 +26,7 @@ from app.services.incident_notifications import notify_incident_citizens
 from app.services.automation_outbox import dispatch_automation_event
 from app.services.grievance_email_events import queue_grievance_submission_email_event
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
+from app.services.observability import current_trace_context, trace_grievance_submission
 
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,7 @@ def support_existing_grievance(grievance_id: int, data: GrievanceCreate, db: Ses
 
 
 @router.post("/", response_model=GrievanceResponse, status_code=201)
+@trace_grievance_submission
 def create_grievance(
     grievance_data: GrievanceCreate,
     db: Session = Depends(get_db),
@@ -224,7 +226,11 @@ def create_grievance(
     if not category:
         category_code = None
 
+    # Persist the trace reference with the existing AI review record; this adds
+    # no database migration and does not expose it in citizen-facing responses.
+    trace_context = current_trace_context()
     review_data = {
+        "observability": trace_context,
         "civic_relevance_status": state.get("civic_relevance_status", ""),
         "civic_relevance_reason": state.get("civic_relevance_reason", ""),
         "civic_matched_domain": state.get("civic_matched_domain", ""),
