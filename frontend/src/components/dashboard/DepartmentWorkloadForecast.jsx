@@ -101,12 +101,6 @@ function DepartmentWorkloadForecast({ forecast }) {
                 </p>
             </div>
 
-            {!hasVerifiedHistory && (
-                <Notice tone="info">
-                    {t("No verified real historical records are available yet. Forecasts are hidden; the figures below come only from live grievances and officer accounts.")}
-                </Notice>
-            )}
-
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {summaryCards.map((item) => (
                     <Card key={item.label}>
