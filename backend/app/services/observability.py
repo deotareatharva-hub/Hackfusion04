@@ -84,11 +84,12 @@ def observe_step(
 
     try:
         yield observation
-    except BaseException:
-        import sys
-
+    except BaseException as exc:
+        # Do not forward exception messages or stack locals: third-party errors
+        # can accidentally include prompt fragments or other request content.
+        safe_update(observation, output={"status": "error", "error_type": type(exc).__name__})
         try:
-            manager.__exit__(*sys.exc_info())
+            manager.__exit__(None, None, None)
         except Exception:
             logger.warning("Could not close failed Langfuse observation '%s'.", name, exc_info=True)
         raise
