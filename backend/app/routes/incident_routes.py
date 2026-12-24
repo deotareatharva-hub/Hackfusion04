@@ -8,7 +8,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,7 @@ from app.models.incident import Incident, IncidentEvent, IncidentGrievance
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.user import User
 from app.models.user_security import StaffInvitation
-from app.models.workflow import GrievanceSupporter, Notification, Resolution
+from app.models.workflow import GrievanceSupporter, Notification, Resolution, ResolutionPhoto
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
 from app.services.grievance_email_events import queue_grievance_status_email_event
 from app.services.incident_impact import calculate_incident_impact, detect_safety_signal
@@ -782,6 +782,71 @@ def start_shared_incident_work(
     for event_id in email_event_ids:
         background_tasks.add_task(dispatch_automation_event, event_id)
     return {"success": True, "incident_id": incident.id, "incident_code": incident.incident_code, "grievance_count": len(work), "status": incident.status}
+
+
+@router.post("/{incident_id}/photos")
+def upload_shared_incident_photo(
+    incident_id: int,
+    photo_type: str = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "officer":
+        raise HTTPException(status_code=403, detail="Only the assigned officer can upload shared incident evidence.")
+    incident = _get_incident(db, incident_id)
+    work = _assigned_incident_work(db, incident, current_user)
+    if not all(resolution.status == "in_progress" for _, resolution in work):
+        raise HTTPException(status_code=409, detail="Start the shared incident before uploading evidence.")
+    photo_type = photo_type.strip().lower()
+    if photo_type not in {"before", "after"}:
+        raise HTTPException(status_code=422, detail="Photo type must be before or after.")
+    allowed_types = {"image/jpeg", "image/png", "image/webp"}
+    if file.content_type not in allowed_types:
+        raise HTTPException(status_code=415, detail="Upload a JPG, PNG, or WEBP image.")
+    file_data = file.file.read(5 * 1024 * 1024 + 1)
+    if not file_data or len(file_data) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Each proof photo must be 5 MB or smaller.")
+    valid_signature = (
+        (file.content_type == "image/jpeg" and file_data.startswith(b"\xff\xd8\xff"))
+        or (file.content_type == "image/png" and file_data.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (file.content_type == "image/webp" and len(file_data) >= 12 and file_data[:4] == b"RIFF" and file_data[8:12] == b"WEBP")
+    )
+    if not valid_signature:
+        raise HTTPException(status_code=415, detail="The uploaded file does not contain a valid JPG, PNG, or WEBP image.")
+    safe_name = os.path.basename(file.filename or f"{photo_type}.jpg")[:255]
+    now = datetime.now(timezone.utc)
+    for _, resolution in work:
+        photo = db.query(ResolutionPhoto).filter(
+            ResolutionPhoto.resolution_id == resolution.id,
+            ResolutionPhoto.photo_type == photo_type,
+        ).first()
+        if photo is None:
+            db.add(ResolutionPhoto(
+                resolution_id=resolution.id,
+                photo_type=photo_type,
+                file_name=safe_name,
+                content_type=file.content_type,
+                file_size=len(file_data),
+                file_data=file_data,
+                uploaded_by_user_id=current_user.id,
+                uploaded_at=now,
+            ))
+        else:
+            photo.file_name = safe_name
+            photo.content_type = file.content_type
+            photo.file_size = len(file_data)
+            photo.file_data = file_data
+            photo.uploaded_by_user_id = current_user.id
+            photo.uploaded_at = now
+    db.commit()
+    return {
+        "success": True,
+        "incident_id": incident.id,
+        "photo_type": photo_type,
+        "linked_grievance_count": len(work),
+        "file_name": safe_name,
+    }
 
 
 @router.post("/{incident_id}/complete")
