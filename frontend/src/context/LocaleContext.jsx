@@ -517,7 +517,22 @@ const CATALOG = {
         "filtered from": "में से फ़िल्टर की गईं",
         "Unable to load data": "डेटा लोड नहीं हो सका",
         "No grievances are waiting in your queue. Shared incidents are shown above.": "आपकी कार्यसूची में कोई शिकायत प्रतीक्षा में नहीं है। साझा घटनाएँ ऊपर दिखाई गई हैं।",
-        "Select": "चुनें"
+        "Select": "चुनें",
+        "Incident overview could not be loaded:": "घटना का सारांश लोड नहीं हो सका:",
+        "priority": "प्राथमिकता",
+        "open": "खुला",
+        "submitted": "दर्ज",
+        "in progress": "प्रगति पर",
+        "under review": "समीक्षाधीन",
+        "resolved": "हल किया गया",
+        "closed": "बंद",
+        "Affected people": "प्रभावित लोग",
+        "Report growth": "रिपोर्टों में वृद्धि",
+        "Geographic spread": "भौगोलिक विस्तार",
+        "Service criticality": "सेवा की गंभीरता",
+        "SLA and duration": "SLA और अवधि",
+        "Evidence availability": "प्रमाण की उपलब्धता",
+        "Nothing here yet": "अभी यहाँ कुछ नहीं है"
     },
     "mr": {
         "Language": "भाषा",
@@ -1026,7 +1041,22 @@ const CATALOG = {
         "Showing": "दाखवत आहोत",
         "filtered from": "यांमधून फिल्टर केलेले",
         "Unable to load data": "माहिती लोड करता आली नाही",
-        "No grievances are waiting in your queue. Shared incidents are shown above.": "तुमच्या कामांच्या यादीत तक्रारी प्रतीक्षेत नाहीत. सामायिक घटना वर दाखवल्या आहेत."
+        "No grievances are waiting in your queue. Shared incidents are shown above.": "तुमच्या कामांच्या यादीत तक्रारी प्रतीक्षेत नाहीत. सामायिक घटना वर दाखवल्या आहेत.",
+        "Incident overview could not be loaded:": "घटनेचा आढावा लोड करता आला नाही:",
+        "priority": "प्राधान्य",
+        "open": "उघडे",
+        "submitted": "नोंदवले",
+        "in progress": "प्रगतीपथावर",
+        "under review": "पुनरावलोकन सुरू",
+        "resolved": "निराकरण झाले",
+        "closed": "बंद",
+        "Affected people": "प्रभावित लोक",
+        "Report growth": "अहवालांमधील वाढ",
+        "Geographic spread": "भौगोलिक विस्तार",
+        "Service criticality": "सेवेचे गांभीर्य",
+        "SLA and duration": "SLA आणि कालावधी",
+        "Evidence availability": "पुराव्याची उपलब्धता",
+        "Nothing here yet": "अद्याप येथे काहीही नाही"
     }
 };
 export function translate(language, key) {
