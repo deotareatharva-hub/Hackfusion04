@@ -4,8 +4,10 @@ import GrievanceListPanel from "../../components/grievance/GrievanceListPanel";
 import QueueScopeNotice from "../../components/grievance/QueueScopeNotice";
 import useOfficerQueue from "../../hooks/useOfficerQueue";
 import IncidentOverview from "../../components/incident/IncidentOverview";
+import { useLocale } from "../../context/LocaleContext";
 
 function AssignedGrievances() {
+    const { t } = useLocale();
     const { queue, categories, loading, error, reload, ...scope } = useOfficerQueue();
     const [incidents, setIncidents] = useState([]);
     const groupedGrievanceIds = useMemo(
@@ -19,7 +21,7 @@ function AssignedGrievances() {
 
     return (
         <>
-            <PageHeader title="Assigned Work" subtitle="Review shared incidents once, while keeping each citizen grievance reference available for individual updates." />
+            <PageHeader title={t("Assigned Work")} subtitle={t("Review shared incidents once, while keeping each citizen grievance reference available for individual updates.")} />
             <IncidentOverview scope="officer" linkBasePath="/officer/grievances" onIncidentsLoaded={setIncidents} />
             <QueueScopeNotice department={scope.department} scoped={scope.scoped} allDepartments={scope.allDepartments} setAllDepartments={scope.setAllDepartments} />
             <GrievanceListPanel
@@ -30,7 +32,7 @@ function AssignedGrievances() {
                 onRetry={reload}
                 basePath="/officer/grievances"
                 showPriority
-                emptyMessage="No standalone grievances are waiting in your queue. Shared incidents are shown above."
+                emptyMessage={t("No standalone grievances are waiting in your queue. Shared incidents are shown above.")}
             />
         </>
     );
