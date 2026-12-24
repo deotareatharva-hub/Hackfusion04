@@ -34,6 +34,8 @@ class PredictiveIntelligenceTests(unittest.TestCase):
         self.assertTrue(_is_verified_real_history_origin("VERIFIED_REAL_IMPORT"))
         self.assertFalse(_is_verified_real_history_origin("SYNTHETIC_DEMO"))
         self.assertFalse(_is_verified_real_history_origin("MOCK_DATA"))
+        self.assertFalse(_is_verified_real_history_origin("NOT_REAL"))
+        self.assertFalse(_is_verified_real_history_origin("UNVERIFIED_IMPORT"))
         self.assertFalse(_is_verified_real_history_origin(None))
         self.assertFalse(_is_verified_real_history_origin(""))
 
