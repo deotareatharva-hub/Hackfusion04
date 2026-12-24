@@ -38,6 +38,7 @@ def grievance_pipeline(state: dict) -> dict:
         state,
         lambda s: {
             "status": s.get("historical_retrieval_status", "unavailable"),
+            "error_type": s.get("historical_retrieval_error_type"),
             "retrieved_count": len(s.get("similar_grievances", [])),
             "matches": [
                 {
