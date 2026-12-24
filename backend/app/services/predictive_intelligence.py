@@ -501,7 +501,7 @@ def build_department_workload_forecast(
     Historical completions use the trailing-365-day resolution-date rate.
     Live active cases and current officer registrations are measured separately.
     This is a planning baseline, not a calibrated ML probability or a capacity
-    guarantee; synthetic/stale history is explicitly labelled in the response.
+    guarantee. Only rows with explicit verified real-data provenance are eligible.
     """
     now = _utc(now or datetime.now(timezone.utc))
     today = now.date()
