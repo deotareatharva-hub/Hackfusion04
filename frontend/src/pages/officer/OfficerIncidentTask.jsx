@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, Play, Users } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, Play, Upload, Users } from "lucide-react";
 import api from "../../services/api";
 import PageHeader from "../../components/common/PageHeader";
 import Card from "../../components/common/Card";
@@ -18,6 +18,7 @@ function OfficerIncidentTask() {
     const [message, setMessage] = useState("");
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [uploadingType, setUploadingType] = useState("");
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
 
@@ -45,6 +46,21 @@ function OfficerIncidentTask() {
             await reload();
         } catch (err) { setError(getErrorMessage(err)); }
         finally { setSaving(false); }
+    };
+
+    const uploadPhoto = async (photoType, file) => {
+        if (!file) return;
+        setUploadingType(photoType); setError(""); setSuccess("");
+        try {
+            const formData = new FormData();
+            formData.append("photo_type", photoType);
+            formData.append("file", file);
+            const response = await api.post(`/api/incidents/${id}/photos`, formData, {
+                headers: { "Content-Type": "multipart/form-data" },
+            });
+            setSuccess(`${photoType === "before" ? "Before-work" : "After-work"} photo shared across ${response.data.linked_grievance_count} linked grievance(s).`);
+        } catch (err) { setError(getErrorMessage(err)); }
+        finally { setUploadingType(""); }
     };
 
     const submitCompletion = async (event) => {
@@ -119,6 +135,29 @@ function OfficerIncidentTask() {
             {canStart && (
                 <Card title="Start the shared field task" subtitle="Starting here updates every linked grievance together.">
                     <Button icon={Play} onClick={startWork} loading={saving}>Start shared work</Button>
+                </Card>
+            )}
+            {canComplete && (
+                <Card title="Shared work evidence" subtitle="Upload each before/after photo once. The same evidence will be attached to every linked citizen grievance.">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {["before", "after"].map((photoType) => (
+                            <label key={photoType} className="flex cursor-pointer items-center gap-3 rounded-xl border border-beige p-4 transition hover:bg-cream/60">
+                                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sage/10 text-sage"><Camera size={19} /></span>
+                                <span className="min-w-0 flex-1">
+                                    <span className="block text-sm font-semibold capitalize text-slate-800">{photoType}-work photo</span>
+                                    <span className="mt-0.5 block text-xs text-slate-500">JPG, PNG or WEBP · up to 5 MB</span>
+                                </span>
+                                <span className="text-xs font-semibold text-sage">{uploadingType === photoType ? "Uploading…" : "Choose"}</span>
+                                <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    className="hidden"
+                                    disabled={Boolean(uploadingType) || saving}
+                                    onChange={(event) => uploadPhoto(photoType, event.target.files?.[0])}
+                                />
+                            </label>
+                        ))}
+                    </div>
                 </Card>
             )}
             {canComplete && (
