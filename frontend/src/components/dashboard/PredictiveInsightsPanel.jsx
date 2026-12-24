@@ -65,7 +65,9 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                             { label: "Active cases analyzed", value: data.summary.active_cases_analyzed, icon: Activity },
                             { label: "High-risk cases", value: data.summary.high_risk_count, icon: AlertTriangle },
                             { label: "SLA breaches", value: data.summary.breached_count, icon: Clock3 },
-                            { label: "Recurring patterns", value: data.summary.recurring_pattern_count, icon: MapPin },
+                            ...(data.historical_data?.available
+                                ? [{ label: "Recurring patterns", value: data.summary.recurring_pattern_count, icon: MapPin }]
+                                : []),
                         ].map((item) => (
                             <Card key={item.label}>
                                 <div className="flex items-center gap-3">
@@ -75,7 +77,14 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                             </Card>
                         ))}
                     </div>
-                    {data.warnings?.map((warning) => <Notice key={warning} tone="warn">{warning}</Notice>)}
+                    {data.warnings?.filter((warning) => !warning.includes("No verified real historical records")).map((warning) => (
+                        <Notice key={warning} tone="warn">{t(warning)}</Notice>
+                    ))}
+                    {!data.historical_data?.available && (
+                        <Notice tone="info">
+                            {t("Historical trend, recurrence and bottleneck metrics are hidden until verified real history is available. Live grievance, SLA and officer data remain available.")}
+                        </Notice>
+                    )}
                     <DepartmentWorkloadForecast forecast={data.workload_forecast} />
                     <OfficerPerformancePanel performance={data.officer_performance} />
                     <PriorityEscalationPanel insights={data.priority_escalation} />
@@ -105,7 +114,8 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                                 </div>
                             )}
                         </Card>
-                        <Card title={t("Recurring locality problems")} subtitle={t("Resolved and open history across 30/90-day windows")}>
+                        {data.historical_data?.available && (
+                        <Card title={t("Recurring locality problems")} subtitle={t("Verified real history across 30/90-day windows")}>
                             {data.recurring_patterns.length === 0 ? (
                                 <p className="text-sm text-slate-500">{t("No locality/category recurrence threshold is currently met.")}</p>
                             ) : (
@@ -125,8 +135,9 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                                 </div>
                             )}
                         </Card>
+                        )}
                     </div>
-                    <Card title={t("Department bottlenecks")} subtitle={t("Historical P75 resolution times and SLA breach evidence")}>
+                    {data.historical_data?.available && <Card title={t("Department bottlenecks")} subtitle={t("Historical P75 resolution times and SLA breach evidence")}>
                         {data.bottlenecks.length === 0 ? (
                             <p className="text-sm text-slate-500">{t("No department/category cohort has enough records to display a bottleneck.")}</p>
                         ) : (
@@ -149,7 +160,7 @@ function PredictiveInsightsPanel({ scope = "department" }) {
                                 </table>
                             </div>
                         )}
-                    </Card>
+                    </Card>}
                 </>
             )}
         </section>
