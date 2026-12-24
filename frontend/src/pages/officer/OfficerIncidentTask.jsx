@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { ArrowLeft, Camera, CheckCircle2, Play, Upload, Users } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, Play, Users } from "lucide-react";
 import api from "../../services/api";
 import PageHeader from "../../components/common/PageHeader";
 import Card from "../../components/common/Card";
