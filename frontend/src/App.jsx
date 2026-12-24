@@ -29,6 +29,7 @@ import OfficerDashboard from "./pages/officer/OfficerDashboard";
 import AssignedGrievances from "./pages/officer/AssignedGrievances";
 import UpdateStatus from "./pages/officer/UpdateStatus";
 import ResolutionManagement from "./pages/officer/ResolutionManagement";
+import OfficerIncidentTask from "./pages/officer/OfficerIncidentTask";
 
 import AdminDashboard from "./pages/admin/AdminDashboard";
 import ManageUsers from "./pages/admin/ManageUsers";
@@ -95,6 +96,7 @@ function App() {
                                 <Route element={<DashboardLayout />}>
                                     <Route path="/officer" element={<OfficerDashboard />} />
                                     <Route path="/officer/grievances" element={<AssignedGrievances />} />
+                                    <Route path="/officer/incidents/:id" element={<OfficerIncidentTask />} />
                                     <Route path="/officer/grievances/:id" element={<GrievanceDetails />} />
                                     <Route path="/officer/grievances/:id/update" element={<UpdateStatus />} />
                                     <Route path="/officer/resolutions" element={<ResolutionManagement />} />
