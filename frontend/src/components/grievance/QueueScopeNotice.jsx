@@ -11,7 +11,7 @@ function QueueScopeNotice({ department, scoped, allDepartments, setAllDepartment
                     {scoped ? (
                         <>{t("Showing grievances routed to ")}<strong>{department}</strong>{t(" by category policy.")}</>
                     ) : (
-                        <>{t("Showing grievances from ")}<strong>all departments</strong>.</>
+                        <>{t("Showing grievances from ")}<strong>{t("all departments")}</strong>.</>
                     )}{" "}
                     {t("Officer assignment isn’t returned by the backend yet, so department routing is used instead.")}{" "}
                     <button
