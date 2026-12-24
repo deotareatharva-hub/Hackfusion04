@@ -1,6 +1,8 @@
-"""Retrieve privacy-safe historical precedents as supporting evidence only."""
+"""Retrieve privacy-safe, verified-real historical precedents as supporting evidence only."""
 import logging
 from collections import Counter
+
+from app.services.history_provenance import verified_real_history_filter
 
 from app.ai.embeddings import EMBEDDING_MODEL, embed_text
 from app.ai.state import GrievanceState
@@ -78,6 +80,7 @@ def historical_retriever(state: GrievanceState, db=None, top_k: int = DEFAULT_TO
                 GrievanceHistory.embedding.isnot(None),
                 GrievanceHistory.sensitive.is_(False),
                 GrievanceHistory.identity_hiding.is_(False),
+                verified_real_history_filter(GrievanceHistory.data_origin),
             )
             .order_by(distance)
             .limit(max(1, min(int(top_k), 10)))
@@ -110,6 +113,7 @@ def historical_retriever(state: GrievanceState, db=None, top_k: int = DEFAULT_TO
                 "similarity_percent": round(score * 100, 1),
                 "evidence_rationale": _rationale(case, score, query_category),
                 "is_supporting_evidence_only": True,
+                "verified_real_source": True,
             })
 
         state["similar_grievances"] = matches
