@@ -14,6 +14,7 @@ import { formatGrievanceId } from "../../utils/format";
 function DepartmentIncomingGrievances() {
     const [grievances, setGrievances] = useState([]);
     const [officers, setOfficers] = useState([]);
+    const [incidents, setIncidents] = useState([]);
     const [categories, setCategories] = useState([]);
     const [selected, setSelected] = useState({});
     const [loading, setLoading] = useState(true);
@@ -24,8 +25,14 @@ function DepartmentIncomingGrievances() {
     const reload = useCallback(async () => {
         setLoading(true); setError("");
         try {
-            const [g, o, c] = await Promise.all([api.get("/api/grievances/"), api.get("/api/workflow/officers"), getCategories()]);
+            const [g, o, c, i] = await Promise.all([
+                api.get("/api/grievances/"),
+                api.get("/api/workflow/officers"),
+                getCategories(),
+                api.get("/api/incidents/").catch(() => ({ data: [] })),
+            ]);
             setGrievances(g.data || []); setOfficers(o.data || []); setCategories(c || []);
+            setIncidents(Array.isArray(i.data) ? i.data : []);
             setSelected((current) => {
                 const next = { ...current };
                 const first = (o.data || []).find((item) => item.eligible_for_assignment);
@@ -41,6 +48,14 @@ function DepartmentIncomingGrievances() {
     const categoryMap = useMemo(() => Object.fromEntries(categories.map((c) => [c.category_code, c])), [categories]);
     const officerMap = useMemo(() => Object.fromEntries(officers.map((o) => [o.user_id, o])), [officers]);
     const available = officers.filter((o) => o.eligible_for_assignment);
+    const incidentByGrievance = useMemo(
+        () => Object.fromEntries(
+            incidents.flatMap((incident) =>
+                (incident.grievances || []).map((grievance) => [grievance.id, incident])
+            )
+        ),
+        [incidents]
+    );
     const rows = grievances.filter((g) => ["submitted", "assigned"].includes(g.status));
 
     const assign = async (grievance) => {
@@ -82,6 +97,15 @@ function DepartmentIncomingGrievances() {
                                 <p><b>Officer:</b> {assigned?.full_name || "Not assigned"}</p><p><b>Category:</b> {category?.subcategory || "—"}</p>
                             </div>
                             {g.is_sensitive && <Notice tone="warn">Sensitive grievance — follow category policy and identity-protection requirements.</Notice>}
+                            {incidentByGrievance[g.id] && (
+                                <Notice tone="info">
+                                    This report is part of shared incident <b>{incidentByGrievance[g.id].incident_code}</b> with {incidentByGrievance[g.id].grievance_count || incidentByGrievance[g.id].grievances?.length || 1} linked report(s). Assign the officer once from Shared Incidents to keep the group together.
+                                    <div className="mt-2">
+                                        <Button size="sm" variant="secondary" to="/department-admin/incidents">Manage shared incident</Button>
+                                    </div>
+                                </Notice>
+                            )}
+                            {!incidentByGrievance[g.id] && (
                             <div className="flex flex-col gap-3 border-t border-beige pt-4 sm:flex-row sm:items-end">
                                 <label className="flex-1 text-xs font-semibold text-slate-700">Assign to an available officer
                                     <select value={selected[g.id] || ""} onChange={(e) => setSelected((v) => ({ ...v, [g.id]: e.target.value }))} disabled={!available.length} className="mt-2 w-full rounded-xl border border-beige bg-white px-3 py-3 text-sm font-normal">
@@ -91,6 +115,7 @@ function DepartmentIncomingGrievances() {
                                 </label>
                                 <Button icon={UserCheck} onClick={() => assign(g)} loading={assigningId === g.id} disabled={!selected[g.id] || !available.length}>{g.status === "assigned" ? "Reassign officer" : "Assign officer"}</Button>
                             </div>
+                            )}
                         </Card>;
                     })}
                 </div>
