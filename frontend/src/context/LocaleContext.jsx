@@ -406,7 +406,11 @@ const CATALOG = {
         "Refresh inbox": "इनबॉक्स रीफ़्रेश करें",
         "Clear filters": "फ़िल्टर साफ़ करें",
         "Notifications refresh automatically every 20 seconds while this page is open.": "यह पृष्ठ खुला रहने पर सूचनाएँ हर 20 सेकंड में अपने आप रीफ़्रेश होती हैं।",
-        "Each notification stays linked to its grievance. Open the case to review its details and current progress.": "हर सूचना अपनी शिकायत से जुड़ी रहती है। विवरण और वर्तमान प्रगति देखने के लिए मामला खोलें।"
+        "Each notification stays linked to its grievance. Open the case to review its details and current progress.": "हर सूचना अपनी शिकायत से जुड़ी रहती है। विवरण और वर्तमान प्रगति देखने के लिए मामला खोलें।",
+        "Updates about assignments, case progress and deadlines will appear here.": "कार्य आवंटन, मामलों की प्रगति और समय-सीमा से जुड़े अपडेट यहाँ दिखाई देंगे।",
+        "From your queue": "आपकी कार्यसूची से",
+        "For your department": "आपके विभाग के लिए",
+        "Across the platform": "पूरे प्लेटफ़ॉर्म से"
     },
     "mr": {
         "Language": "भाषा",
@@ -805,7 +809,11 @@ const CATALOG = {
         "Refresh inbox": "इनबॉक्स रिफ्रेश करा",
         "Clear filters": "फिल्टर साफ करा",
         "Notifications refresh automatically every 20 seconds while this page is open.": "हे पृष्ठ उघडे असताना सूचना दर 20 सेकंदांनी आपोआप रिफ्रेश होतात.",
-        "Each notification stays linked to its grievance. Open the case to review its details and current progress.": "प्रत्येक सूचना तिच्या तक्रारीशी जोडलेली राहते. तपशील आणि सध्याची प्रगती पाहण्यासाठी प्रकरण उघडा."
+        "Each notification stays linked to its grievance. Open the case to review its details and current progress.": "प्रत्येक सूचना तिच्या तक्रारीशी जोडलेली राहते. तपशील आणि सध्याची प्रगती पाहण्यासाठी प्रकरण उघडा.",
+        "Updates about assignments, case progress and deadlines will appear here.": "कामाचे वाटप, प्रकरणांची प्रगती आणि मुदतींबद्दलची अद्यतने येथे दिसतील.",
+        "From your queue": "तुमच्या कामाच्या यादीतून",
+        "For your department": "तुमच्या विभागासाठी",
+        "Across the platform": "संपूर्ण प्लॅटफॉर्मवरील"
     }
 };
 export function translate(language, key) {
