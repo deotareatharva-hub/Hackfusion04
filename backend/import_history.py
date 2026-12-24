@@ -45,50 +45,50 @@ def import_history():
             )
 
         for row in rows:
-                grievance = db.query(GrievanceHistory).filter(
-                    GrievanceHistory.grievance_code == row["grievance_id"]
-                ).first()
+            grievance = db.query(GrievanceHistory).filter(
+                GrievanceHistory.grievance_code == row["grievance_id"]
+            ).first()
 
-                if grievance is None:
-                    grievance = GrievanceHistory(
-                        grievance_code=row["grievance_id"]
-                    )
-                    db.add(grievance)
-                    imported += 1
-                else:
-                    updated += 1
+            if grievance is None:
+                grievance = GrievanceHistory(
+                    grievance_code=row["grievance_id"]
+                )
+                db.add(grievance)
+                imported += 1
+            else:
+                updated += 1
 
-                grievance.complaint_text = row["complaint_text"]
-                grievance.category_code = row["category_id"]
-                grievance.category = row["category"]
-                grievance.subcategory = row["subcategory"]
-                grievance.department_code = row["department_id"]
+            grievance.complaint_text = row["complaint_text"]
+            grievance.category_code = row["category_id"]
+            grievance.category = row["category"]
+            grievance.subcategory = row["subcategory"]
+            grievance.department_code = row["department_id"]
 
-                grievance.broad_location_taluka = row["broad_location_taluka"]
-                grievance.broad_location_locality = row["broad_location_locality"]
+            grievance.broad_location_taluka = row["broad_location_taluka"]
+            grievance.broad_location_locality = row["broad_location_locality"]
 
-                grievance.submission_date = parse_date(row["submission_date"])
-                grievance.resolution_date = parse_date(row["resolution_date"])
+            grievance.submission_date = parse_date(row["submission_date"])
+            grievance.resolution_date = parse_date(row["resolution_date"])
 
-                grievance.status = row["status"]
-                grievance.resolution_text = row["resolution_text"]
-                grievance.citizen_feedback = row["citizen_feedback"]
+            grievance.status = row["status"]
+            grievance.resolution_text = row["resolution_text"]
+            grievance.citizen_feedback = row["citizen_feedback"]
 
-                grievance.priority = row["priority"]
-                grievance.sla_days = int(row["sla_days"]) if row["sla_days"] else None
+            grievance.priority = row["priority"]
+            grievance.sla_days = int(row["sla_days"]) if row["sla_days"] else None
 
-                grievance.sensitive = to_bool(row["sensitive"])
-                grievance.identity_hiding = to_bool(row["identity_hiding"])
+            grievance.sensitive = to_bool(row["sensitive"])
+            grievance.identity_hiding = to_bool(row["identity_hiding"])
 
-                grievance.resolution_actor = row["resolution_actor"]
-                grievance.ai_auto_closed = to_bool(row["ai_auto_closed"])
-                grievance.data_origin = row["data_origin"]
+            grievance.resolution_actor = row["resolution_actor"]
+            grievance.ai_auto_closed = to_bool(row["ai_auto_closed"])
+            grievance.data_origin = row["data_origin"]
 
-                # CSV imports may change complaint text or privacy flags. Clear
-                # stale vectors so the explicit backfill job regenerates only
-                # privacy-eligible records from the latest source data.
-                grievance.embedding = None
-                grievance.embedding_model = None
+            # CSV imports may change complaint text or privacy flags. Clear
+            # stale vectors so the explicit backfill job regenerates only
+            # privacy-eligible records from the latest source data.
+            grievance.embedding = None
+            grievance.embedding_model = None
 
         db.commit()
 
