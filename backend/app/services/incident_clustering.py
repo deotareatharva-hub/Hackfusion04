@@ -180,6 +180,24 @@ def _lexical_similarity(
     )
 
 
+def _city_lexical_similarity(
+    left_title: str | None,
+    left_description: str | None,
+    right_title: str | None,
+    right_description: str | None,
+) -> float:
+    """Strict short-text comparison used only for exact same-city/category matches."""
+    left_text = _normalize_issue_text(_grievance_text(left_title, left_description))
+    right_text = _normalize_issue_text(_grievance_text(right_title, right_description))
+    if not left_text or not right_text:
+        return 0.0
+    return round(
+        0.35 * fuzz.ratio(left_text, right_text)
+        + 0.65 * fuzz.token_set_ratio(left_text, right_text),
+        4,
+    )
+
+
 def _aware_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
@@ -298,11 +316,20 @@ def _find_standalone_matches(
             similarity_component = semantic_score
             match_method = "semantic_" + base_method
         else:
-            lexical_score = _lexical_similarity(
-                grievance.title,
-                grievance.description,
-                candidate.title,
-                candidate.description,
+            lexical_score = (
+                _city_lexical_similarity(
+                    grievance.title,
+                    grievance.description,
+                    candidate.title,
+                    candidate.description,
+                )
+                if base_method == "city_time" else
+                _lexical_similarity(
+                    grievance.title,
+                    grievance.description,
+                    candidate.title,
+                    candidate.description,
+                )
             )
             required_lexical_score = (
                 MIN_CITY_LEXICAL_SIMILARITY if base_method == "city_time"
@@ -582,11 +609,20 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
                 continue
             similarity_component = semantic_score
         else:
-            lexical_score = _lexical_similarity(
-                grievance.title,
-                grievance.description,
-                incident.title,
-                incident.summary,
+            lexical_score = (
+                _city_lexical_similarity(
+                    grievance.title,
+                    grievance.description,
+                    incident.title,
+                    incident.summary,
+                )
+                if match_method == "semantic_city_time" else
+                _lexical_similarity(
+                    grievance.title,
+                    grievance.description,
+                    incident.title,
+                    incident.summary,
+                )
             )
             required_lexical_score = (
                 MIN_CITY_LEXICAL_SIMILARITY if match_method == "semantic_city_time"
