@@ -1,4 +1,4 @@
-"""One-time/backfill job: create dense embeddings for Mock Grievance History.
+"""Backfill dense embeddings for privacy-eligible, verified-real history only.
 
 Run from the backend directory after the pgvector migration:
     python embed_history.py
@@ -9,6 +9,7 @@ import os
 from app.ai.embeddings import EMBEDDING_MODEL, embed_texts
 from app.database import SessionLocal
 from app.models.grievance_history import GrievanceHistory
+from app.services.history_provenance import verified_real_history_filter
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 BATCH_SIZE = max(1, min(int(os.getenv("HISTORY_EMBEDDING_BATCH_SIZE", "20")), 50))
@@ -35,6 +36,7 @@ def backfill_embeddings() -> tuple[int, int]:
             GrievanceHistory.embedding.is_(None),
             GrievanceHistory.sensitive.is_(False),
             GrievanceHistory.identity_hiding.is_(False),
+            verified_real_history_filter(GrievanceHistory.data_origin),
         ).count()
         logging.info("Historical records awaiting embeddings: %s", total)
         while True:
@@ -44,6 +46,7 @@ def backfill_embeddings() -> tuple[int, int]:
                     GrievanceHistory.embedding.is_(None),
                     GrievanceHistory.sensitive.is_(False),
                     GrievanceHistory.identity_hiding.is_(False),
+                    verified_real_history_filter(GrievanceHistory.data_origin),
                 )
                 .order_by(GrievanceHistory.id)
                 .limit(BATCH_SIZE)
@@ -67,7 +70,8 @@ def backfill_embeddings() -> tuple[int, int]:
 
         skipped = db.query(GrievanceHistory).filter(
             (GrievanceHistory.sensitive.is_(True)) |
-            (GrievanceHistory.identity_hiding.is_(True))
+            (GrievanceHistory.identity_hiding.is_(True)) |
+            (~verified_real_history_filter(GrievanceHistory.data_origin))
         ).count()
         return embedded, skipped
     except Exception:
@@ -79,4 +83,4 @@ def backfill_embeddings() -> tuple[int, int]:
 
 if __name__ == "__main__":
     count, skipped_count = backfill_embeddings()
-    print(f"Embedded {count} historical records; excluded {skipped_count} protected records.")
+    print(f"Embedded {count} verified-real historical records; excluded {skipped_count} protected or unverified records.")
