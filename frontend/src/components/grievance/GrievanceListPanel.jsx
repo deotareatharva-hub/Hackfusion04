@@ -11,6 +11,7 @@ import { PriorityBadge, SensitiveBadge, StatusBadge } from "../common/StatusBadg
 import { PAGE_SIZE } from "../../config/constants";
 import { formatDate, formatGrievanceId } from "../../utils/format";
 import { getStatusMeta } from "../../utils/status";
+import { useLocale } from "../../context/LocaleContext";
 
 // Shared searchable / filterable grievance table used by citizen, officer and admin.
 function GrievanceListPanel({
@@ -27,6 +28,7 @@ function GrievanceListPanel({
     emptyMessage = "No grievances to show yet.",
 }) {
     const navigate = useNavigate();
+    const { t } = useLocale();
     const [search, setSearch] = useState("");
     const [status, setStatus] = useState("");
     const [category, setCategory] = useState("");
@@ -34,7 +36,7 @@ function GrievanceListPanel({
 
     const statusOptions = useMemo(() => {
         const keys = [...new Set(grievances.map((g) => g.statusKey))];
-        return keys.map((k) => ({ value: k, label: getStatusMeta(k).label }));
+        return keys.map((k) => ({ value: k, label: t(getStatusMeta(k).label) }));
     }, [grievances]);
 
     const categoryOptions = useMemo(() => {
@@ -64,7 +66,7 @@ function GrievanceListPanel({
         { key: "id", header: "ID", render: (g) => <span className="font-semibold text-sage">{formatGrievanceId(g.id)}</span> },
         {
             key: "title",
-            header: "Title",
+            header: t("Title"),
             className: "max-w-xs",
             render: (g) => (
                 <div>
@@ -73,13 +75,13 @@ function GrievanceListPanel({
                 </div>
             ),
         },
-        { key: "categoryName", header: "Category", render: (g) => <span className="text-slate-600">{g.categoryName}</span> },
+        { key: "categoryName", header: t("Category"), render: (g) => <span className="text-slate-600">{g.categoryName}</span> },
         ...(showDepartment
-            ? [{ key: "departmentName", header: "Department", render: (g) => <span className="text-slate-600">{g.departmentName}</span> }]
+            ? [{ key: "departmentName", header: t("Department"), render: (g) => <span className="text-slate-600">{g.departmentName}</span> }]
             : []),
-        ...(showPriority ? [{ key: "priority", header: "Priority", render: (g) => <PriorityBadge priority={g.priority} /> }] : []),
-        { key: "date", header: "Date", render: (g) => <span className="whitespace-nowrap text-slate-600">{formatDate(g.created_at, "—")}</span> },
-        { key: "status", header: "Status", render: (g) => <StatusBadge status={g.status} /> },
+        ...(showPriority ? [{ key: "priority", header: t("Priority"), render: (g) => <PriorityBadge priority={g.priority} /> }] : []),
+        { key: "date", header: t("Date"), render: (g) => <span className="whitespace-nowrap text-slate-600">{formatDate(g.created_at, "—")}</span> },
+        { key: "status", header: t("Status"), render: (g) => <StatusBadge status={g.status} /> },
     ];
 
     return (
@@ -94,16 +96,16 @@ function GrievanceListPanel({
                             setSearch(e.target.value);
                             resetPaging();
                         }}
-                        placeholder="Search by ID, title, description or location"
-                        aria-label="Search grievances"
+                        placeholder={t("Search by ID, title, description or location")}
+                        aria-label={t("Search grievances")}
                         className="w-full rounded-xl border border-beige bg-white py-3 pl-11 pr-4 text-sm outline-none transition focus:border-sage focus:ring-2 focus:ring-sage/20"
                     />
                 </div>
                 <div className="w-full sm:w-44">
                     <Select
-                        aria-label="Filter by status"
+                        aria-label={t("Filter by status")}
                         value={status}
-                        placeholder="All statuses"
+                        placeholder={t("All statuses")}
                         options={statusOptions}
                         onChange={(e) => {
                             setStatus(e.target.value);
@@ -113,9 +115,9 @@ function GrievanceListPanel({
                 </div>
                 <div className="w-full sm:w-56">
                     <Select
-                        aria-label="Filter by category"
+                        aria-label={t("Filter by category")}
                         value={category}
-                        placeholder="All categories"
+                        placeholder={t("All categories")}
                         options={categoryOptions}
                         onChange={(e) => {
                             setCategory(e.target.value);
@@ -127,27 +129,27 @@ function GrievanceListPanel({
             </div>
 
             {loading ? (
-                <LoadingState message="Loading grievances…" />
+                <LoadingState message={t("Loading grievances…")} />
             ) : error ? (
                 <ErrorState message={error} onRetry={onRetry} />
             ) : !grievances.length ? (
-                <EmptyState icon={FileText} title="No grievances found" message={emptyMessage} action={emptyAction} />
+                <EmptyState icon={FileText} title={t("No grievances found")} message={emptyMessage} action={emptyAction} />
             ) : (
                 <>
                     <DataTable
                         columns={columns}
                         rows={filtered.slice(0, visible)}
                         onRowClick={(g) => navigate(`${basePath}/${g.id}`)}
-                        emptyMessage="No grievances match your search or filters."
+                        emptyMessage={t("No grievances match your search or filters.")}
                     />
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-beige/70 px-5 py-4 text-xs text-slate-500">
                         <span>
-                            Showing {Math.min(visible, filtered.length)} of {filtered.length}
-                            {hasFilters && ` (filtered from ${grievances.length})`}
+                            {t("Showing")} {Math.min(visible, filtered.length)} {t("of")} {filtered.length}
+                            {hasFilters && ` (${t("filtered from")} ${grievances.length})`}
                         </span>
                         {filtered.length > visible && (
                             <Button variant="secondary" size="sm" onClick={() => setVisible((v) => v + PAGE_SIZE)}>
-                                Show more
+                                {t("Show more")}
                             </Button>
                         )}
                     </div>
