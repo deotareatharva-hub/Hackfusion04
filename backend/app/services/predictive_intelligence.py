@@ -42,11 +42,24 @@ def _privacy_eligible(row):
     return not bool(getattr(row, "sensitive", False)) and not bool(getattr(row, "identity_hiding", False))
 
 
+def _is_verified_real_history_origin(value):
+    """Accept only history records with explicit real/production provenance."""
+    origin = str(value or "").strip().lower()
+    if not origin:
+        return False
+    blocked_markers = ("synthetic", "demo", "mock", "fixture", "sample", "seed")
+    trusted_markers = ("real", "live", "production", "verified")
+    return (
+        any(marker in origin for marker in trusted_markers)
+        and not any(marker in origin for marker in blocked_markers)
+    )
+
+
 def build_historical_benchmarks(history_rows):
     """Aggregate completed privacy-eligible history at multiple cohort levels."""
     groups = defaultdict(list)
     for row in history_rows:
-        if not _privacy_eligible(row):
+        if not _privacy_eligible(row) or not _is_verified_real_history_origin(getattr(row, "data_origin", None)):
             continue
         if (getattr(row, "status", "") or "").strip().lower() not in TERMINAL_HISTORY_STATUSES:
             continue
@@ -65,7 +78,6 @@ def build_historical_benchmarks(history_rows):
             "duration": float(duration),
             "sla": float(sla),
             "breached": duration > int(sla),
-            "origin": getattr(row, "data_origin", None) or "",
         }
         groups[("all",)].append(record)
         if category:
@@ -79,14 +91,12 @@ def build_historical_benchmarks(history_rows):
     for key, rows in groups.items():
         durations = [r["duration"] for r in rows]
         slas = [r["sla"] for r in rows]
-        origins = [r["origin"].strip().lower() for r in rows if r["origin"]]
         result[key] = {
             "sample_size": len(rows),
             "median_resolution_days": round(float(median(durations)), 2),
             "p75_resolution_days": round(_percentile(durations, 0.75), 2),
             "median_sla_days": round(float(median(slas)), 2),
             "breach_rate": round(sum(r["breached"] for r in rows) / len(rows), 4),
-            "synthetic_only": bool(origins) and all("synthetic" in x or "demo" in x for x in origins),
         }
     return result
 
@@ -172,7 +182,7 @@ def detect_recurring_patterns(history_rows, today=None):
     today = today or date.today()
     groups = defaultdict(list)
     for row in history_rows:
-        if not _privacy_eligible(row):
+        if not _privacy_eligible(row) or not _is_verified_real_history_origin(getattr(row, "data_origin", None)):
             continue
         submitted, category = getattr(row, "submission_date", None), getattr(row, "category_code", None)
         if not submitted or not category:
@@ -193,8 +203,6 @@ def detect_recurring_patterns(history_rows, today=None):
         n90 = len(rows)
         if n30 < 3 and n90 < 5:
             continue
-        origins = [(getattr(r, "data_origin", None) or "").strip().lower() for r in rows if getattr(r, "data_origin", None)]
-        demo = bool(origins) and all("synthetic" in x or "demo" in x for x in origins)
         patterns.append({
             "category_code": category_code,
             "category": next((getattr(r, "category", None) for r in rows if getattr(r, "category", None)), category_code),
@@ -206,7 +214,7 @@ def detect_recurring_patterns(history_rows, today=None):
             "first_report_date": min(r.submission_date for r in rows).isoformat(),
             "latest_report_date": max(r.submission_date for r in rows).isoformat(),
             "risk_level": "high" if n30 >= 5 or n90 >= 10 else "moderate",
-            "data_quality": "synthetic_demo" if demo else "historical",
+            "data_quality": "verified_historical",
         })
     patterns.sort(key=lambda x: (x["reports_30_days"], x["reports_90_days"]), reverse=True)
     return patterns[:20]
@@ -230,7 +238,7 @@ def build_bottleneck_insights(benchmarks, departments_by_code=None):
             "median_sla_days": stats["median_sla_days"],
             "breach_rate": stats["breach_rate"] if n >= MIN_RELIABLE_SAMPLE else None,
             "evidence_quality": "sufficient_history" if n >= MIN_RELIABLE_SAMPLE else "limited_sample",
-            "data_quality": "synthetic_demo" if stats["synthetic_only"] else "historical",
+            "data_quality": "verified_historical",
         })
     results.sort(key=lambda x: (
         x["breach_rate"] if x["breach_rate"] is not None else -1,
@@ -240,11 +248,16 @@ def build_bottleneck_insights(benchmarks, departments_by_code=None):
 
 
 def _load_history(db):
-    return db.query(GrievanceHistory).filter(
+    """Load only privacy-eligible history with explicit real-data provenance."""
+    candidates = db.query(GrievanceHistory).filter(
         GrievanceHistory.submission_date.isnot(None),
         GrievanceHistory.sensitive.is_(False),
         GrievanceHistory.identity_hiding.is_(False),
     ).all()
+    return [
+        row for row in candidates
+        if _is_verified_real_history_origin(getattr(row, "data_origin", None))
+    ]
 
 
 def _collect_live_predictions(db, benchmarks, now, department_id=None, persist_snapshots=False):
@@ -503,7 +516,7 @@ def build_department_workload_forecast(
 
     history_by_department = defaultdict(list)
     for row in history_rows:
-        if not _privacy_eligible(row):
+        if not _privacy_eligible(row) or not _is_verified_real_history_origin(getattr(row, "data_origin", None)):
             continue
         department_code = getattr(row, "department_code", None)
         submitted = getattr(row, "submission_date", None)
@@ -558,14 +571,6 @@ def build_department_workload_forecast(
         )
 
         sample_size = len(rows)
-        origins = {
-            (getattr(row, "data_origin", None) or "").strip().lower()
-            for row in rows
-            if getattr(row, "data_origin", None)
-        }
-        synthetic_only = bool(origins) and all(
-            "synthetic" in origin or "demo" in origin for origin in origins
-        )
         latest_submission = max(
             (row.submission_date for row in rows if row.submission_date),
             default=None,
@@ -629,14 +634,6 @@ def build_department_workload_forecast(
 
         if not sample_size:
             data_quality = "insufficient_history"
-            warnings.add(
-                f"{department.name}: no eligible historical submissions in the last 365 days; demand forecast is unavailable."
-            )
-        elif synthetic_only:
-            data_quality = "synthetic_demo"
-            warnings.add(
-                "Historical workload records are synthetic/demo data. Forecasts are illustrative and must not drive real staffing decisions."
-            )
         elif history_age_days is not None and history_age_days > STALE_WORKLOAD_HISTORY_DAYS:
             data_quality = "stale_history"
             warnings.add(
@@ -701,6 +698,15 @@ def build_department_workload_forecast(
         item["projected_active_cases_30d"] for item in forecasts
         if item["projected_active_cases_30d"] is not None
     ]
+
+    if not any(history_by_department.values()):
+        warnings.add(
+            "No verified real historical records are available. Historical forecasts are unavailable; live workload counts remain available."
+        )
+    elif any(not history_by_department.get(item.department_code) for item in selected_departments):
+        warnings.add(
+            "Some departments do not yet have verified real historical submissions for a forecast."
+        )
 
     return {
         "generated_at": now.isoformat(),
@@ -1088,15 +1094,23 @@ def get_predictive_dashboard(db, department_id=None, now=None):
         recurring = [x for x in recurring if x["department_code"] == code]
 
     completed_count = (benchmarks.get(("all",)) or {}).get("sample_size", 0)
-    origins = {(getattr(x, "data_origin", None) or "").strip().lower() for x in history if getattr(x, "data_origin", None)}
     warnings = ["Risk scores are rules-based prioritisation indicators, not calibrated probabilities."]
-    if origins and all("synthetic" in x or "demo" in x for x in origins):
-        warnings.append("Historical data contains synthetic demonstration records. Treat department rates and recurrence patterns as pilot insights, not measured real-world performance.")
-    if completed_count < MIN_RELIABLE_SAMPLE:
-        warnings.append("Too few completed historical cases exist for reliable cohort statistics; scores rely mainly on remaining SLA time.")
+    if not history:
+        warnings.append(
+            "No verified real historical records are available. Historical trends and forecasts are hidden; live grievance and SLA signals remain active."
+        )
+    elif completed_count < MIN_RELIABLE_SAMPLE:
+        warnings.append(
+            "The verified historical sample is too small for reliable cohort statistics; risk scores rely mainly on live SLA timing."
+        )
 
     return {
         "generated_at": now.isoformat(),
+        "historical_data": {
+            "available": bool(history),
+            "verified_record_count": len(history),
+            "completed_record_count": completed_count,
+        },
         "summary": {
             "active_cases_analyzed": len(risks),
             "high_risk_count": sum(x["risk_level"] == "high" for x in risks),
