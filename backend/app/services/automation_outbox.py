@@ -1,10 +1,9 @@
-"""Durable, encrypted automation-event delivery to n8n."""
+"""Durable, encrypted automation-event delivery with confirmed email receipts."""
 
 import json
 import logging
 import os
-import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import httpx
@@ -14,6 +13,11 @@ from app.database import SessionLocal
 from app.models.workflow import AutomationOutbox
 
 logger = logging.getLogger(__name__)
+
+MAX_DISPATCH_ATTEMPTS = 6
+RETRY_DELAYS_SECONDS = (60, 300, 900, 1800, 3600)
+RECEIPT_TIMEOUT = timedelta(minutes=15)
+DISPATCH_TIMEOUT = timedelta(minutes=20)
 
 
 def _fernet() -> Fernet:
@@ -31,6 +35,45 @@ def _fernet() -> Fernet:
         return Fernet(key.encode("utf-8"))
     except Exception as exc:
         raise RuntimeError("The automation encryption key must be a valid Fernet key.") from exc
+
+
+def retry_delay_for_attempt(attempt_count: int) -> timedelta:
+    """Return bounded exponential backoff for the next dispatch attempt."""
+    index = max(0, min(max(1, attempt_count) - 1, len(RETRY_DELAYS_SECONDS) - 1))
+    return timedelta(seconds=RETRY_DELAYS_SECONDS[index])
+
+
+def apply_delivery_receipt(
+    event,
+    outcome: str,
+    delivery_attempt_id: str,
+    error: str | None = None,
+    now=None,
+) -> bool:
+    """Apply an idempotent receipt only for the active delivery attempt."""
+    now = now or datetime.now(timezone.utc)
+    if not delivery_attempt_id or delivery_attempt_id != event.delivery_attempt_id:
+        return False
+
+    if outcome == "sent":
+        event.status = "delivered"
+        event.delivered_at = now
+        event.next_attempt_at = None
+        event.last_error = None
+        return True
+
+    # A late failure callback must never undo a confirmed successful delivery.
+    if event.status == "delivered":
+        return False
+
+    event.last_error = (error or "The email provider reported a send failure.")[:1000]
+    if event.attempt_count >= MAX_DISPATCH_ATTEMPTS:
+        event.status = "failed"
+        event.next_attempt_at = None
+    else:
+        event.status = "pending"
+        event.next_attempt_at = now + retry_delay_for_attempt(event.attempt_count)
+    return True
 
 
 def queue_automation_event(db, event_type: str, data: dict) -> AutomationOutbox:
@@ -56,62 +99,143 @@ def queue_automation_event(db, event_type: str, data: dict) -> AutomationOutbox:
     return event
 
 
+def _schedule_dispatch_retry(event, error: str, now) -> None:
+    event.last_error = error[:1000]
+    if event.attempt_count >= MAX_DISPATCH_ATTEMPTS:
+        event.status = "failed"
+        event.next_attempt_at = None
+    else:
+        event.status = "pending"
+        event.next_attempt_at = now + retry_delay_for_attempt(event.attempt_count)
+
+
 def dispatch_automation_event(event_id: str) -> None:
-    """Deliver an outbox event to the protected n8n production webhook with retries."""
+    """Send an event to n8n; n8n later reports the actual email result."""
     webhook_url = os.getenv("N8N_WEBHOOK_URL", "").strip()
     webhook_secret = os.getenv("N8N_WEBHOOK_SECRET", "")
 
-    if not webhook_url or not webhook_secret:
-        with SessionLocal() as db:
-            event = db.query(AutomationOutbox).filter(
-                AutomationOutbox.event_id == event_id
-            ).first()
-            if event and event.status != "delivered":
-                event.last_error = "N8N_WEBHOOK_URL or N8N_WEBHOOK_SECRET is not configured."
-                db.commit()
-        return
+    with SessionLocal() as db:
+        event = (
+            db.query(AutomationOutbox)
+            .filter(AutomationOutbox.event_id == event_id)
+            .with_for_update()
+            .first()
+        )
+        if not event or event.status in {"delivered", "failed", "legacy_acknowledged"}:
+            return
+        if event.status != "pending":
+            return
 
-    for attempt in range(3):
+        now = datetime.now(timezone.utc)
+        if event.next_attempt_at and event.next_attempt_at > now:
+            return
+        if not webhook_url or not webhook_secret:
+            event.last_error = "N8N_WEBHOOK_URL or N8N_WEBHOOK_SECRET is not configured."
+            event.next_attempt_at = now + timedelta(minutes=5)
+            db.commit()
+            return
+
+        event.status = "dispatching"
+        event.attempt_count += 1
+        event.delivery_attempt_id = str(uuid4())
+        event.next_attempt_at = now + DISPATCH_TIMEOUT
+        try:
+            payload = json.loads(
+                _fernet().decrypt(event.payload_encrypted.encode("ascii")).decode("utf-8")
+            )
+            payload["delivery_attempt_id"] = event.delivery_attempt_id
+        except (InvalidToken, ValueError, RuntimeError) as exc:
+            event.status = "failed"
+            event.next_attempt_at = None
+            event.last_error = (
+                f"Unable to decrypt or serialize automation event: {type(exc).__name__}"
+            )[:1000]
+            db.commit()
+            logger.exception("Automation event %s could not be decrypted.", event_id)
+            return
+        db.commit()
+
+    try:
+        response = httpx.post(
+            webhook_url,
+            json=payload,
+            headers={"X-GrievSathi-Secret": webhook_secret},
+            timeout=httpx.Timeout(20.0, connect=10.0),
+        )
+        response.raise_for_status()
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        # A connection failure means n8n could not be reached, so retry is safe.
         with SessionLocal() as db:
-            event = db.query(AutomationOutbox).filter(
-                AutomationOutbox.event_id == event_id
-            ).first()
-            if not event or event.status == "delivered":
-                return
-            try:
-                payload = json.loads(
-                    _fernet().decrypt(event.payload_encrypted.encode("ascii")).decode("utf-8")
+            event = (
+                db.query(AutomationOutbox)
+                .filter(AutomationOutbox.event_id == event_id)
+                .with_for_update()
+                .first()
+            )
+            if event and event.status == "dispatching":
+                _schedule_dispatch_retry(
+                    event,
+                    f"{type(exc).__name__}: {str(exc)}",
+                    datetime.now(timezone.utc),
                 )
-                response = httpx.post(
-                    webhook_url,
-                    json=payload,
-                    headers={"X-GrievSathi-Secret": webhook_secret},
-                    timeout=15.0,
-                )
-                response.raise_for_status()
-                event.status = "delivered"
-                event.delivered_at = datetime.now(timezone.utc)
-                event.last_error = None
-                event.attempt_count += 1
                 db.commit()
-                return
-            except (InvalidToken, ValueError) as exc:
-                event.attempt_count += 1
+        logger.warning("Automation event %s could not connect to n8n: %s", event_id, exc)
+        return
+    except Exception as exc:
+        # After request transmission, an acknowledgement failure is ambiguous:
+        # n8n may have accepted the event. Require manual review to avoid duplicates.
+        with SessionLocal() as db:
+            event = (
+                db.query(AutomationOutbox)
+                .filter(AutomationOutbox.event_id == event_id)
+                .with_for_update()
+                .first()
+            )
+            if event and event.status == "dispatching":
+                event.status = "delivery_unknown"
+                event.next_attempt_at = None
                 event.last_error = (
-                    f"Unable to decrypt or serialize automation event: {type(exc).__name__}"
+                    f"n8n acknowledgement was ambiguous: {type(exc).__name__}: {str(exc)}"
                 )[:1000]
                 db.commit()
-                logger.exception("Automation event %s could not be decrypted.", event_id)
-                return
-            except Exception as exc:
-                event.attempt_count += 1
-                event.last_error = f"{type(exc).__name__}: {str(exc)}"[:1000]
-                db.commit()
-                logger.warning(
-                    "Automation event %s delivery attempt %s failed: %s",
-                    event_id,
-                    attempt + 1,
-                    exc,
-                )
-        if attempt < 2:
-            time.sleep(2 ** attempt)
+        logger.warning("Automation event %s has ambiguous n8n delivery: %s", event_id, exc)
+        return
+
+    with SessionLocal() as db:
+        event = (
+            db.query(AutomationOutbox)
+            .filter(AutomationOutbox.event_id == event_id)
+            .with_for_update()
+            .first()
+        )
+        # A fast receipt may already have marked the event delivered or pending.
+        if event and event.status == "dispatching":
+            now = datetime.now(timezone.utc)
+            event.status = "dispatched"
+            event.dispatched_at = now
+            event.next_attempt_at = now + RECEIPT_TIMEOUT
+            event.last_error = "Awaiting n8n confirmation that the email was sent."
+            db.commit()
+
+
+def reconcile_stale_automation_events(db, now=None) -> int:
+    """Flag missing receipts for review instead of blindly resending an ambiguous email."""
+    now = now or datetime.now(timezone.utc)
+    stale_events = (
+        db.query(AutomationOutbox)
+        .filter(
+            AutomationOutbox.status.in_(["dispatching", "dispatched"]),
+            AutomationOutbox.next_attempt_at.is_not(None),
+            AutomationOutbox.next_attempt_at <= now,
+        )
+        .limit(100)
+        .all()
+    )
+    for event in stale_events:
+        event.status = "delivery_unknown"
+        event.next_attempt_at = None
+        event.last_error = (
+            "No n8n email-delivery receipt was received before the confirmation deadline. "
+            "Check the n8n execution before requesting a manual retry."
+        )
+    return len(stale_events)
