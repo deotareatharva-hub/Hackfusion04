@@ -8,7 +8,6 @@ import { LoadingState } from "../../components/common/Loading";
 import { ErrorState } from "../../components/common/States";
 import { StatusBadge } from "../../components/common/StatusBadge";
 import StatCard from "../../components/dashboard/StatCard";
-import PredictiveInsightsPanel from "../../components/dashboard/PredictiveInsightsPanel";
 import BarChart from "../../components/charts/BarChart";
 import DonutChart from "../../components/charts/DonutChart";
 import useGrievanceData from "../../hooks/useGrievanceData";
@@ -85,8 +84,6 @@ function AdminDashboard() {
                     <BarChart data={byCategory} color="#A1BC98" emptyMessage="No grievances submitted yet." />
                 </Card>
             </div>
-
-            <PredictiveInsightsPanel scope="admin" />
 
             <div className="grid gap-6 lg:grid-cols-6">
                 <Card className="lg:col-span-2" title={t("SLA Performance")} icon={Timer}>
