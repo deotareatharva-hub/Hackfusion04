@@ -21,6 +21,12 @@ class FakeQuery:
     def filter(self, *_args, **_kwargs):
         return self
 
+    def order_by(self, *_args, **_kwargs):
+        return self
+
+    def limit(self, *_args, **_kwargs):
+        return self
+
     def first(self):
         if self.model is GrievanceCategory:
             return self.category
@@ -144,11 +150,11 @@ class GrievanceSubmissionRouteTests(unittest.TestCase):
         notices = [item for item in db.added if isinstance(item, Notification)]
         self.assertEqual([item.user_id for item in notices], [200, 201, 10])
         self.assertEqual(notices[-1].type, "status")
-        self.assertIn("specific locality/address", notices[-1].message.lower())
-        self.assertEqual(result.incident_clustering["status"], "skipped")
+        self.assertIn("grievance #123 has been recorded", notices[-1].message.lower())
+        self.assertEqual(result.incident_clustering["status"], "created")
         self.assertTrue(db.committed)
         self.assertIn('incident_clustering', result.ai_review_data)
-        self.assertEqual(result.ai_review_data['incident_clustering']['reason'], 'missing_or_insufficient_address')
+        self.assertEqual(result.ai_review_data['incident_clustering']['status'], 'created')
 
     def test_sensitive_ai_grievance_goes_to_system_admin_without_department(self):
         state = {
