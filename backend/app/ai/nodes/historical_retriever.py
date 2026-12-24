@@ -64,6 +64,7 @@ def historical_retriever(state: GrievanceState, db=None, top_k: int = DEFAULT_TO
         "sensitivity, routing, review, or closure."
     )
     state["historical_retrieval_status"] = "unavailable"
+    state.pop("historical_retrieval_error_type", None)
 
     if len(text) < 10:
         state["historical_retrieval_status"] = "skipped_insufficient_text"
@@ -133,6 +134,8 @@ def historical_retriever(state: GrievanceState, db=None, top_k: int = DEFAULT_TO
         logger.warning("Historical case retrieval unavailable: %s", type(exc).__name__)
         state["similar_grievances"] = []
         state["historical_retrieval_status"] = "unavailable"
+        # Record only the exception class; never expose provider/database messages.
+        state["historical_retrieval_error_type"] = type(exc).__name__
         state["historical_retrieval_error"] = (
             "Historical evidence could not be loaded; the normal intake and policy workflow continues."
         )
