@@ -27,7 +27,7 @@ export function ErrorState({ message, onRetry }) {
             <p className="mt-1 max-w-md text-xs leading-5 text-slate-500">{message}</p>
             {onRetry && (
                 <Button variant="secondary" size="sm" className="mt-5" onClick={onRetry}>
-                    Try again
+                    {t("Try again")}
                 </Button>
             )}
         </div>
