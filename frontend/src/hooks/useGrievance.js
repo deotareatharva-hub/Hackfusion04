@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getGrievance } from "../services/grievanceService";
 import { getCategories } from "../services/categoryService";
+import { useAuth } from "../context/AuthContext";
 import {
     applyOverride,
     subscribeOverrides,
@@ -11,6 +12,7 @@ import { getErrorMessage } from "../utils/errors";
 // Loads ONE grievance (REAL GET /api/grievances/{id}) + category policy.
 // `id` may be null (nothing to load yet).
 export default function useGrievance(id) {
+    const { user } = useAuth();
     const [raw, setRaw] = useState(null);
     const [categories, setCategories] = useState([]);
     const [state, setState] = useState({ id: null, error: "", notFound: false });
@@ -44,9 +46,11 @@ export default function useGrievance(id) {
 
     const grievance = useMemo(() => {
         if (!raw) return null;
-        return enrichGrievance(applyOverride(raw), buildCategoryMap(categories));
+        // System Admin must always see the backend record, never browser-local demo overrides.
+        const source = user?.role === "system_admin" ? raw : applyOverride(raw);
+        return enrichGrievance(source, buildCategoryMap(categories));
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [raw, categories, overrideTick]);
+    }, [raw, categories, overrideTick, user?.role]);
 
     // Loading = an id was requested and its result hasn't arrived yet.
     const loading = id != null && state.id !== id;
