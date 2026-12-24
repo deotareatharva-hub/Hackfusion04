@@ -1,24 +1,23 @@
 """Shared provenance checks for historical records used in production views and AI retrieval."""
-from sqlalchemy import and_, or_
+from sqlalchemy import func
 
 
-TRUSTED_ORIGIN_MARKERS = ("real", "live", "production", "verified")
-BLOCKED_ORIGIN_MARKERS = ("synthetic", "demo", "mock", "fixture", "sample", "seed")
+# Unknown/legacy origins are deliberately excluded. Add a value only when its
+# source has been verified as real production data.
+TRUSTED_ORIGIN_VALUES = frozenset({
+    "live_production",
+    "verified_real_import",
+    "real_production",
+    "production",
+})
 
 
 def is_verified_real_history_origin(value):
-    """Return true only when a record explicitly identifies a real source."""
+    """Return true only for an explicitly approved real-data origin value."""
     origin = str(value or "").strip().lower()
-    if not origin:
-        return False
-    return (
-        any(marker in origin for marker in TRUSTED_ORIGIN_MARKERS)
-        and not any(marker in origin for marker in BLOCKED_ORIGIN_MARKERS)
-    )
+    return origin in TRUSTED_ORIGIN_VALUES
 
 
 def verified_real_history_filter(column):
-    """SQLAlchemy predicate so unverified rows are excluded before ranking/limits."""
-    trusted = or_(*(column.ilike(f"%{marker}%") for marker in TRUSTED_ORIGIN_MARKERS))
-    blocked = tuple(~column.ilike(f"%{marker}%") for marker in BLOCKED_ORIGIN_MARKERS)
-    return and_(column.isnot(None), trusted, *blocked)
+    """SQLAlchemy predicate to exclude synthetic/unverified rows before ranking."""
+    return func.lower(column).in_(TRUSTED_ORIGIN_VALUES)
