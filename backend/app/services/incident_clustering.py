@@ -31,6 +31,8 @@ MAX_DISTANCE_METERS = 1_000.0
 MIN_SEMANTIC_SIMILARITY = 0.72
 MIN_ADDRESS_SIMILARITY = 82.0
 MIN_ADDRESS_TOKENS = 3
+MIN_CITY_SEMANTIC_SIMILARITY = 0.90
+MIN_CITY_LEXICAL_SIMILARITY = 92.0
 MIN_LEXICAL_SIMILARITY = 72.0
 MIN_SHARED_CONTENT_TOKENS = 3
 MIN_SHARED_TOKEN_RATIO = 0.35
@@ -259,13 +261,25 @@ def _find_standalone_matches(
             address_similarity = None
             base_method = "geo_time"
         else:
-            address_similarity = _address_similarity(
-                grievance.location, candidate.location
-            )
-            if address_similarity < MIN_ADDRESS_SIMILARITY:
-                continue
+            city_level = len(_normalize_address(grievance.location).split()) < MIN_ADDRESS_TOKENS
+            if city_level:
+                same_city = (
+                    bool(_normalize_address(grievance.location))
+                    and _normalize_address(grievance.location) == _normalize_address(candidate.location)
+                    and grievance.category_code == candidate.category_code
+                )
+                if not same_city:
+                    continue
+                address_similarity = 100.0
+                base_method = "city_time"
+            else:
+                address_similarity = _address_similarity(
+                    grievance.location, candidate.location
+                )
+                if address_similarity < MIN_ADDRESS_SIMILARITY:
+                    continue
+                base_method = "address_time"
             distance = None
-            base_method = "address_time"
 
         candidate_vector = (
             _valid_vector(candidate.incident_embedding)
@@ -275,7 +289,11 @@ def _find_standalone_matches(
         lexical_score = None
         if grievance_vector is not None and candidate_vector is not None:
             semantic_score = _cosine_similarity(grievance_vector, candidate_vector)
-            if semantic_score < MIN_SEMANTIC_SIMILARITY:
+            required_semantic_score = (
+                MIN_CITY_SEMANTIC_SIMILARITY if base_method == "city_time"
+                else MIN_SEMANTIC_SIMILARITY
+            )
+            if semantic_score < required_semantic_score:
                 continue
             similarity_component = semantic_score
             match_method = "semantic_" + base_method
@@ -286,7 +304,11 @@ def _find_standalone_matches(
                 candidate.title,
                 candidate.description,
             )
-            if lexical_score < MIN_LEXICAL_SIMILARITY:
+            required_lexical_score = (
+                MIN_CITY_LEXICAL_SIMILARITY if base_method == "city_time"
+                else MIN_LEXICAL_SIMILARITY
+            )
+            if lexical_score < required_lexical_score:
                 continue
             similarity_component = lexical_score / 100.0
             match_method = "lexical_" + base_method
@@ -395,7 +417,7 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
 
     has_gps = _safe_coordinates(grievance.latitude, grievance.longitude)
     normalized_address = _normalize_address(grievance.location)
-    if not has_gps and len(normalized_address.split()) < MIN_ADDRESS_TOKENS:
+    if not has_gps and not normalized_address:
         return _skip("missing_or_insufficient_address")
 
     text = _grievance_text(grievance.title, grievance.description)
@@ -484,15 +506,26 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
             address_similarity = None
             match_method = "semantic_geo_time"
         else:
-            # Address matching is the fallback only when at least one side has
-            # no usable GPS coordinates. It needs a strong, specific locality match.
-            address_similarity = _address_similarity(
-                grievance.location, incident.location_label
-            )
-            if address_similarity < MIN_ADDRESS_SIMILARITY:
-                continue
+            # City-only locations are allowed only for exact same-city,
+            # same-category candidates and a much stricter text threshold.
+            city_level = len(normalized_address.split()) < MIN_ADDRESS_TOKENS
+            if city_level:
+                same_city = (
+                    normalized_address == _normalize_address(incident.location_label)
+                    and grievance.category_code == incident.category_code
+                )
+                if not same_city:
+                    continue
+                address_similarity = 100.0
+                match_method = "semantic_city_time"
+            else:
+                address_similarity = _address_similarity(
+                    grievance.location, incident.location_label
+                )
+                if address_similarity < MIN_ADDRESS_SIMILARITY:
+                    continue
+                match_method = "semantic_address_time"
             distance = None
-            match_method = "semantic_address_time"
 
         nearby.append((
             incident, distance, address_similarity, delta_seconds, match_method
@@ -541,7 +574,11 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
 
         if grievance_vector is not None and incident_vector is not None:
             semantic_score = _cosine_similarity(grievance_vector, incident_vector)
-            if semantic_score < MIN_SEMANTIC_SIMILARITY:
+            required_semantic_score = (
+                MIN_CITY_SEMANTIC_SIMILARITY if match_method == "semantic_city_time"
+                else MIN_SEMANTIC_SIMILARITY
+            )
+            if semantic_score < required_semantic_score:
                 continue
             similarity_component = semantic_score
         else:
@@ -551,7 +588,11 @@ def cluster_grievance(db: Session, grievance: Grievance) -> dict:
                 incident.title,
                 incident.summary,
             )
-            if lexical_score < MIN_LEXICAL_SIMILARITY:
+            required_lexical_score = (
+                MIN_CITY_LEXICAL_SIMILARITY if match_method == "semantic_city_time"
+                else MIN_LEXICAL_SIMILARITY
+            )
+            if lexical_score < required_lexical_score:
                 continue
             selected_match_method = "lexical_" + match_method.replace("semantic_", "", 1)
             similarity_component = lexical_score / 100.0
