@@ -82,7 +82,7 @@ function IncidentOverview({
     const assignIncident = async (incident) => {
         const officerId = Number(selectedOfficer[incident.id] || officers[0]?.user_id);
         if (!officerId) {
-            setAssignmentError("Select an available officer first.");
+            setAssignmentError(t("Select an available officer first."));
             return;
         }
 
@@ -96,8 +96,8 @@ function IncidentOverview({
             const result = response.data;
             setAssignmentMessage(
                 result.already_assigned
-                    ? `${incident.incident_code} is already assigned to ${result.officer_name}.`
-                    : `${incident.incident_code} assigned to ${result.officer_name} across ${result.assigned_grievance_count} individual report(s). ${result.activation_required ? "An officer activation email has been queued." : "The assignment email has been queued."}`
+                    ? `${incident.incident_code} ${t("is already assigned to")} ${result.officer_name}.`
+                    : `${incident.incident_code} ${t("assigned to")} ${result.officer_name} ${t("across")} ${result.assigned_grievance_count} ${t("individual report(s).")} ${result.activation_required ? t("An officer activation email has been queued.") : t("The assignment email has been queued.")}`
             );
             await reload();
             onAssignmentComplete?.();
@@ -164,12 +164,12 @@ function IncidentOverview({
                                                 {t(priority)} {t("priority")}
                                             </span>
                                             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold capitalize text-slate-600">
-                                                {(incident.status || "open").replaceAll("_", " ")}
+                                                {t((incident.status || "open").replaceAll("_", " "))}
                                             </span>
                                         </div>
                                         <h3 className="mt-2 text-base font-semibold text-slate-800">{incident.title}</h3>
                                         <p className="mt-1 text-xs text-slate-500">
-                                            {incident.category_name || incident.category_code || "Uncategorised"}
+                                            {incident.category_name || incident.category_code || t("Uncategorised")}
                                             {incident.department_name ? ` · ${incident.department_name}` : ""}
                                         </p>
                                     </div>
@@ -229,10 +229,10 @@ function IncidentOverview({
                                         {incident.assignment_status === "unassigned"
                                             ? t("No linked report assigned yet")
                                             : incident.assignment_status === "partially_assigned"
-                                                ? `Partially assigned: ${incident.assigned_grievance_count || 0}/${reportCount} reports · ${assignedNames.join(", ")}`
+                                                ? `${t("Partially assigned:")} ${incident.assigned_grievance_count || 0}/${reportCount} ${t("reports ·")} ${assignedNames.join(", ")}`
                                                 : incident.assignment_status === "multiple_officers"
                                                     ? t("Linked reports are assigned to multiple officers")
-                                                    : `All linked reports assigned to: ${assignedNames[0] || "one officer"}`}
+                                                    : `${t("All linked reports assigned to:")} ${assignedNames[0] || t("one officer")}`}
                                     </span>
                                 </div>
 
@@ -251,8 +251,8 @@ function IncidentOverview({
                                 <details className="mt-4 border-t border-beige pt-3">
                                     <summary className="cursor-pointer text-sm font-semibold text-sage">
                                         {isOfficerView && ownReportCount !== reportCount
-                                            ? `View ${ownReportCount} of ${reportCount} references assigned to you`
-                                            : `View ${reportCount} citizen reference(s)`}
+                                            ? `${t("View")} ${ownReportCount} ${t("of")} ${reportCount} ${t("references assigned to you")}`
+                                            : `${t("View")} ${reportCount} ${t("citizen reference(s)")}`}
                                     </summary>
                                     <div className="mt-3 space-y-2">
                                         {(incident.grievances || []).map((grievance) => (
@@ -264,10 +264,10 @@ function IncidentOverview({
                                                 <span className="min-w-0">
                                                     <span className="block text-xs font-semibold text-sage">{formatGrievanceId(grievance.id)}</span>
                                                     <span className="mt-0.5 block truncate text-sm font-medium text-slate-700">
-                                                        {grievance.is_sensitive ? "Sensitive grievance (details protected)" : grievance.title}
+                                                        {grievance.is_sensitive ? t("Sensitive grievance (details protected)") : grievance.title}
                                                     </span>
                                                 </span>
-                                                <span className="text-xs text-slate-500">{(grievance.status || "submitted").replaceAll("_", " ")}</span>
+                                                <span className="text-xs text-slate-500">{t((grievance.status || "submitted").replaceAll("_", " "))}</span>
                                             </Link>
                                         ))}
                                     </div>
@@ -275,8 +275,8 @@ function IncidentOverview({
 
                                 <div className="mt-3 flex flex-wrap gap-2">
                                     {Object.entries(incident.impact_components || {}).map(([key, value]) => (
-                                        <span key={key} title={COMPONENT_LABELS[key] || key} className="rounded-full bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
-                                            {COMPONENT_LABELS[key] || key}: <strong className="tabular-nums">{value}</strong>
+                                        <span key={key} title={t(COMPONENT_LABELS[key] || key)} className="rounded-full bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+                                            {t(COMPONENT_LABELS[key] || key)}: <strong className="tabular-nums">{value}</strong>
                                         </span>
                                     ))}
                                 </div>
@@ -284,7 +284,7 @@ function IncidentOverview({
                                     <div className="mt-4 flex flex-col gap-3 border-t border-beige pt-4 sm:flex-row sm:items-end">
                                         <div className="min-w-0 flex-1">
                                             <label className="mb-2 block text-xs font-semibold text-slate-700">
-                                                Assign this shared incident to one officer
+                                                {t("Assign this shared incident to one officer")}
                                             </label>
                                             <select
                                                 value={selectedOfficer[incident.id] || (officers[0]?.user_id ? String(officers[0].user_id) : "")}
@@ -295,12 +295,12 @@ function IncidentOverview({
                                                 disabled={!officers.length || assigningId === incident.id}
                                                 className="w-full rounded-xl border border-beige bg-white px-3 py-3 text-sm outline-none focus:border-sage disabled:bg-slate-50"
                                             >
-                                                <option value="">Select an available officer</option>
+                                                <option value="">{t("Select an available officer")}</option>
                                                 {officers.map((officer) => (
                                                     <option key={officer.user_id} value={officer.user_id}>
                                                         {officer.full_name} · {officer.account_status === "pending_activation"
-                                                            ? "Pending activation — email on assignment"
-                                                            : `${officer.active_task_count || 0} active report(s)`}
+                                                            ? t("Pending activation — email on assignment")
+                                                            : `${officer.active_task_count || 0} ${t("active report(s)")}`}
                                                     </option>
                                                 ))}
                                             </select>
@@ -311,17 +311,17 @@ function IncidentOverview({
                                             loading={assigningId === incident.id}
                                             disabled={!officers.length || assigningId === incident.id}
                                         >
-                                            {incident.assignment_status === "unassigned" ? "Assign incident" : "Reassign incident"}
+                                            {incident.assignment_status === "unassigned" ? t("Assign incident") : t("Reassign incident")}
                                         </Button>
                                     </div>
                                 )}
                                 {scope === "department" && incident.can_assign && !officers.length && (
                                     <p className="mt-3 text-xs text-amber-700">
-                                        No eligible officers are currently available in this department.
+                                        {t("No eligible officers are currently available in this department.")}
                                     </p>
                                 )}
                                 <p className="mt-3 text-[11px] leading-5 text-slate-400">
-                                    Priority is recalculated from linked reports, distinct citizens, report growth, location spread, service criticality, SLA pressure and evidence. It is a staff triage aid.
+                                    {t("Priority is recalculated from linked reports, distinct citizens, report growth, location spread, service criticality, SLA pressure and evidence. It is a staff triage aid.")}
                                 </p>
                             </article>
                         );
