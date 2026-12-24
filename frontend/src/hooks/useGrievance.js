@@ -1,22 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { getGrievance } from "../services/grievanceService";
 import { getCategories } from "../services/categoryService";
-import { useAuth } from "../context/AuthContext";
 import {
-    applyOverride,
-    subscribeOverrides,
-} from "../services/mock/demoStatusService";
-import { buildCategoryMap, enrichGrievance } from "../utils/grievance";
+    buildCategoryMap,
+    enrichGrievance,
+} from "../utils/grievance";
 import { getErrorMessage } from "../utils/errors";
 
-// Loads ONE grievance (REAL GET /api/grievances/{id}) + category policy.
-// `id` may be null (nothing to load yet).
+// A grievance detail is always rendered from the backend record.
+// Browser-local demo overrides are deliberately not applied to live records.
 export default function useGrievance(id) {
-    const { user } = useAuth();
     const [raw, setRaw] = useState(null);
     const [categories, setCategories] = useState([]);
     const [state, setState] = useState({ id: null, error: "", notFound: false });
-    const [overrideTick, setOverrideTick] = useState(0);
 
     useEffect(() => {
         if (id == null) return undefined;
@@ -42,17 +38,11 @@ export default function useGrievance(id) {
         };
     }, [id]);
 
-    useEffect(() => subscribeOverrides(() => setOverrideTick((t) => t + 1)), []);
-
     const grievance = useMemo(() => {
         if (!raw) return null;
-        // System Admin must always see the backend record, never browser-local demo overrides.
-        const source = user?.role === "system_admin" ? raw : applyOverride(raw);
-        return enrichGrievance(source, buildCategoryMap(categories));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [raw, categories, overrideTick, user?.role]);
+        return enrichGrievance(raw, buildCategoryMap(categories));
+    }, [raw, categories]);
 
-    // Loading = an id was requested and its result hasn't arrived yet.
     const loading = id != null && state.id !== id;
 
     return {
