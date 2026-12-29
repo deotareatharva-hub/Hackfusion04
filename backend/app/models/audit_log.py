@@ -10,6 +10,13 @@ class AuditLog(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
+    task_id = Column(
+        Integer,
+        ForeignKey("grievance_tasks.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     grievance_id = Column(
         Integer,
         ForeignKey("grievances.id"),
