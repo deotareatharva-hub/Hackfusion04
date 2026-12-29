@@ -201,6 +201,12 @@ class MultiDepartmentImpactTests(unittest.TestCase):
             )["source"],
             "official_category",
         )
+        primary_impact = next(
+            item for item in state["multi_department_impacts"]
+            if item["department_code"] == "WTR"
+        )
+        self.assertEqual(primary_impact["category_code"], "C003")
+        self.assertIsNone(primary_impact["evidence"])
 
     def test_single_department_case_is_not_flagged_as_multi_department(self):
         result = self.valid_model_result()
