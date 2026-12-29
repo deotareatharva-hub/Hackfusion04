@@ -19,3 +19,4 @@ from app.models.user_security import (
 from app.models.workflow import AutomationOutbox, GrievanceSupporter, Notification, Resolution, ResolutionPhoto
 from app.models.grievance_attachment import GrievanceAttachment
 from app.models.sla_risk_alert import SlaRiskAlert
+from app.models.workflow import CommunityPost, CommunityFeedback
