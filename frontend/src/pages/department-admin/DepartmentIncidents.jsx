@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import api from "../../services/api";
 import IncidentOverview from "../../components/incident/IncidentOverview";
+import GrievanceMap from "../../components/incident/GrievanceMap";
 
 function DepartmentIncidents() {
     const [officers, setOfficers] = useState([]);
@@ -27,6 +28,7 @@ function DepartmentIncidents() {
                     Coordinate reports linked to the same public issue, assign one officer to the shared task, and approve its common resolution.
                 </p>
             </div>
+            <GrievanceMap scope="department" grievancePath="/department-admin/grievances" />
             <IncidentOverview
                 scope="department"
                 linkBasePath="/department-admin/grievances"
