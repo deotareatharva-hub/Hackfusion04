@@ -113,3 +113,32 @@ class AutomationOutbox(Base):
     dispatched_at = Column(DateTime(timezone=True), nullable=True)
     next_attempt_at = Column(DateTime(timezone=True), nullable=True)
     delivery_attempt_id = Column(String(36), nullable=True)
+
+
+class CommunityPost(Base):
+    """A verified public update created only after department approval."""
+    __tablename__ = "community_posts"
+
+    id = Column(Integer, primary_key=True)
+    resolution_id = Column(Integer, ForeignKey("resolutions.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    grievance_id = Column(Integer, ForeignKey("grievances.id", ondelete="CASCADE"), nullable=False, index=True)
+    published_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    message = Column(Text, nullable=False)
+    is_hidden = Column(Boolean, nullable=False, default=False, server_default="false")
+    published_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class CommunityFeedback(Base):
+    """One current helpful/not-satisfactory vote per citizen and post."""
+    __tablename__ = "community_feedback"
+    __table_args__ = (
+        UniqueConstraint("post_id", "citizen_id", name="uq_community_feedback_post_citizen"),
+        CheckConstraint("vote IN ('helpful', 'not_satisfactory')", name="ck_community_feedback_vote"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    post_id = Column(Integer, ForeignKey("community_posts.id", ondelete="CASCADE"), nullable=False, index=True)
+    citizen_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    vote = Column(String(30), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
