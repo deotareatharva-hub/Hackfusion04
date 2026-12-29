@@ -368,10 +368,18 @@ function GuidedGrievanceWizard({
         // Chrome can return an empty voice list during the first render.
         // Wait briefly for voiceschanged before speaking so Marathi voices
         // loaded asynchronously are not missed.
-        if (synthesis.getVoices().length > 0) {
+        const hasMatchingVoice = () => synthesis.getVoices().some((voice) => {
+            const voiceLanguage = voice.lang?.toLowerCase() || "";
+            return voiceLanguage === language.toLowerCase()
+                || voiceLanguage.startsWith(languageCode + "-")
+                || voiceLanguage === languageCode;
+        });
+
+        if (hasMatchingVoice()) {
             startSpeaking();
         } else {
             const handleVoicesChanged = () => {
+                if (!hasMatchingVoice()) return;
                 synthesis.removeEventListener?.("voiceschanged", handleVoicesChanged);
                 startSpeaking();
             };
