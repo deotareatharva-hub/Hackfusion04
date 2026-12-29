@@ -38,14 +38,26 @@ export function NotificationProvider({ children }) {
     useEffect(() => {
         loadNotifications();
         if (!user?.id) return undefined;
-        const interval = window.setInterval(loadNotifications, 20000);
-        return () => window.clearInterval(interval);
+
+        const refreshWhenVisible = () => {
+            if (document.visibilityState === "visible") loadNotifications();
+        };
+        const interval = window.setInterval(refreshWhenVisible, 20000);
+        document.addEventListener("visibilitychange", refreshWhenVisible);
+        window.addEventListener("focus", refreshWhenVisible);
+
+        return () => {
+            window.clearInterval(interval);
+            document.removeEventListener("visibilitychange", refreshWhenVisible);
+            window.removeEventListener("focus", refreshWhenVisible);
+        };
     }, [loadNotifications, user?.id]);
 
     const markRead = useCallback(async (id) => {
         try {
             await api.patch(`/api/notifications/${id}/read`);
             setNotifications((items) => items.map((item) => item.id === id ? { ...item, read: true } : item));
+            setError("");
         } catch {
             setError("Unable to update this notification.");
         }
@@ -55,6 +67,7 @@ export function NotificationProvider({ children }) {
         try {
             await api.post("/api/notifications/read-all");
             setNotifications((items) => items.map((item) => ({ ...item, read: true })));
+            setError("");
         } catch {
             setError("Unable to mark notifications as read.");
         }
