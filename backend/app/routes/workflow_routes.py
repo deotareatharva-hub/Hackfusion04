@@ -19,7 +19,7 @@ from app.models.grievance import Grievance
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.user import User
 from app.models.user_security import StaffInvitation
-from app.models.workflow import AutomationOutbox, GrievanceSupporter, Notification, Resolution, ResolutionPhoto
+from app.models.workflow import AutomationOutbox, CommunityPost, GrievanceSupporter, Notification, Resolution, ResolutionPhoto
 from app.models.grievance_attachment import GrievanceAttachment
 from app.models.incident import Incident, IncidentGrievance
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
@@ -890,6 +890,28 @@ def approve_resolution(
     resolution.department_review_note = data.review_note.strip() if data.review_note else None
     resolution.status = "awaiting_citizen"
     grievance.status = "awaiting_citizen"
+
+    # Publish the officer's verified completion message to the local feed only
+    # after this department approval. Sensitive/identity-hidden reports and
+    # records without citizen-consented GPS coordinates never enter the feed.
+    if (
+        grievance.latitude is not None
+        and grievance.longitude is not None
+        and not grievance.is_sensitive
+        and not grievance.identity_hiding
+        and resolution.resolution_message
+    ):
+        existing_post = db.query(CommunityPost).filter(
+            CommunityPost.resolution_id == resolution.id
+        ).first()
+        if existing_post is None:
+            db.add(CommunityPost(
+                resolution_id=resolution.id,
+                grievance_id=grievance.id,
+                published_by_user_id=current_user.id,
+                message=resolution.resolution_message.strip(),
+            ))
+
     _notify_grievance_citizens(db, grievance, "resolution", "Resolution ready for your confirmation",
             f"The department approved the officer's completion evidence for grievance #{grievance.id}. Review the message and photos.")
     email_event = queue_grievance_status_email_event(
