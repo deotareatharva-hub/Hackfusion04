@@ -23,6 +23,7 @@ from app.models.incident import Incident
 from app.models.workflow import GrievanceSupporter, Notification
 from app.services.incident_clustering import cluster_grievance
 from app.services.incident_notifications import notify_incident_citizens
+from app.services.human_review_triage import score_human_review_item
 from app.services.automation_outbox import dispatch_automation_event
 from app.services.grievance_email_events import queue_grievance_submission_email_event
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
@@ -463,12 +464,36 @@ def create_grievance(
         new_grievance.ai_review_data = {**review_data}
         flag_modified(new_grievance, "ai_review_data")
         if requires_review:
+            triage = score_human_review_item(
+                new_grievance,
+                category=category,
+                now=datetime.now(timezone.utc),
+            )
+            if triage["triage_band"] == "P0":
+                review_title = "P0 critical grievance requires immediate review"
+            elif triage["triage_band"] == "P1":
+                review_title = "P1 urgent grievance requires same-day review"
+            else:
+                review_title = "Grievance requires human review"
+            reasons = "; ".join(triage.get("priority_reasons", [])[:3])
+            handling = (
+                " Protected/identity-safe handling is required."
+                if triage.get("sensitivity_level") == "protected"
+                else ""
+            )
+            review_message = (
+                f"Grievance #{new_grievance.id} is waiting in the Human Review Centre. "
+                f"Triage: {triage['triage_band']} ({triage['triage_score']}/100). "
+                f"{reasons}{handling}"
+            )[:1000]
             admins = db.query(SystemAdmin.user_id).all()
             for (admin_user_id,) in admins:
                 db.add(Notification(
-                    user_id=admin_user_id, grievance_id=new_grievance.id,
-                    type="review", title="Grievance requires human review",
-                    message=f"Grievance #{new_grievance.id} is waiting in the Human Review Centre.",
+                    user_id=admin_user_id,
+                    grievance_id=new_grievance.id,
+                    type="review",
+                    title=review_title,
+                    message=review_message,
                 ))
         else:
             admins = db.query(DepartmentAdmin.user_id).filter(
