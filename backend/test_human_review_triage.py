@@ -40,15 +40,16 @@ def test_public_safety_and_vulnerable_people_raise_priority():
     item = grievance(
         title="Anganwadi drinking water contamination",
         description="Children at the Anganwadi may be drinking contaminated water.",
+        sla_due_at=now + timedelta(hours=24),
         ai_review_data={"policy_flags": ["PUBLIC_SAFETY_RISK"]},
     )
 
     result = score_human_review_item(item, now=now)
 
     assert result["triage_score"] >= 70
-    assert result["triage_band"] in {"P0", "P1"}
+    assert result["triage_band"] == "P1"
     assert result["vulnerable_groups"] == ["Children"]
-    assert result["sla_state"] == "due_within_7d"
+    assert result["sla_state"] == "due_within_24h"
 
 
 def test_breached_sla_adds_maximum_sla_pressure():
@@ -62,7 +63,7 @@ def test_breached_sla_adds_maximum_sla_pressure():
     result = score_human_review_item(item, now=now)
 
     assert result["sla_state"] == "breached"
-    assert result["sla_pressure"] == 25 if "sla_pressure" in result else result["score_breakdown"]["sla_pressure"] == 25
+    assert result["score_breakdown"]["sla_pressure"] == 25
     assert result["triage_score"] >= 40
 
 
