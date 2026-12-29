@@ -12,6 +12,7 @@ from app.ai.pipeline import grievance_pipeline
 from app.ai.nodes.intake import intake_agent
 from app.ai.nodes.civic_relevance import civic_relevance_gate
 from app.ai.nodes.policy import policy_agent
+from app.ai.nodes.multi_department_impact import multi_department_impact_agent
 from app.ai.nodes.historical_retriever import historical_retriever
 from app.database import get_db
 from app.dependencies import get_current_user
@@ -85,7 +86,39 @@ def _run_historical_retriever(state: dict, db: Session) -> dict:
         return result
 
 
+def _run_multi_department_impact_agent(state: dict) -> dict:
+    """Analyse affected services before the authoritative policy guard runs."""
+    with observe_step(
+        "Multi-Department Impact Detection",
+        input_data={
+            "title_length": len(str(state.get("title", ""))),
+            "description_length": len(str(state.get("description", ""))),
+            "category_code": state.get("category_code"),
+        },
+        metadata={
+            "component": "multi_department_impact_detection",
+            "decision_authority": "human_review_required",
+        },
+        as_type="agent",
+    ) as observation:
+        result = multi_department_impact_agent(state)
+        safe_update(observation, output={
+            "status": result.get("multi_department_detection_status"),
+            "department_codes": [
+                item.get("department_code")
+                for item in result.get("multi_department_impacts", [])
+            ],
+            "impact_count": len(result.get("multi_department_impacts", [])),
+            "suggested_dependency_count": len(
+                result.get("multi_department_suggested_dependencies", [])
+            ),
+            "is_multi_department": result.get("is_multi_department"),
+        })
+        return result
+
+
 def _run_policy_agent(state: dict) -> dict:
+    state = _run_multi_department_impact_agent(state)
     with observe_step(
         "Policy Agent",
         input_data={"category_code": state.get("category_code"), "confidence": state.get("confidence")},
@@ -373,6 +406,12 @@ def create_grievance(
         "category_match_details": state.get("category_match_details", {}),
         "policy_flags": state.get("policy_flags", []),
         "human_review_reason": state.get("human_review_reason", ""),
+        "is_multi_department": state.get("is_multi_department"),
+        "multi_department_detection_status": state.get("multi_department_detection_status", "unavailable"),
+        "multi_department_detection_error": state.get("multi_department_detection_error", ""),
+        "multi_department_impacts": state.get("multi_department_impacts", []),
+        "multi_department_suggested_dependencies": state.get("multi_department_suggested_dependencies", []),
+        "multi_department_ai_provider": state.get("multi_department_ai_provider", ""),
         "auto_resolution_allowed": bool(state.get("auto_resolution_allowed", False)),
         "policy_decision": state.get("policy_decision", "HUMAN_REVIEW"),
         "policy_version": state.get("policy_version", "category-master-v1"),
