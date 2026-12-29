@@ -226,7 +226,6 @@ function DepartmentTaskCard({
 function DepartmentTaskWorkspace() {
     const { user } = useAuth();
     const isDepartmentAdmin = user?.role === "department_admin";
-    const isOfficer = user?.role === "officer";
 
     const [tasks, setTasks] = useState([]);
     const [officers, setOfficers] = useState([]);
