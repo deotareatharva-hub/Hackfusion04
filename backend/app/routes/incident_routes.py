@@ -120,6 +120,67 @@ def _incident_scope(db: Session, current_user: User):
     raise HTTPException(status_code=403, detail="This role cannot access the incident work queue.")
 
 
+@router.get("/map")
+def list_grievance_map_markers(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return GPS grievance markers only to the responsible department or assigned officer."""
+    if current_user.role == "department_admin":
+        profile = db.query(DepartmentAdmin).filter(
+            DepartmentAdmin.user_id == current_user.id
+        ).first()
+        if not profile:
+            raise HTTPException(status_code=403, detail="Department admin profile is missing.")
+        query = db.query(Grievance).filter(Grievance.department_id == profile.department_id)
+    elif current_user.role == "officer":
+        profile = db.query(Officer).filter(Officer.user_id == current_user.id).first()
+        if not profile:
+            raise HTTPException(status_code=403, detail="Officer profile is missing.")
+        query = db.query(Grievance).filter(Grievance.assigned_officer_id == current_user.id)
+    else:
+        raise HTTPException(status_code=403, detail="This role cannot access the grievance map.")
+
+    now = datetime.now(timezone.utc)
+    rows = query.filter(
+        Grievance.latitude.isnot(None),
+        Grievance.longitude.isnot(None),
+    ).order_by(Grievance.created_at.desc()).limit(1000).all()
+
+    markers = []
+    for grievance in rows:
+        # Do not expose precise locations for sensitive or identity-hidden reports.
+        if grievance.is_sensitive or grievance.identity_hiding:
+            continue
+
+        status = (grievance.status or "submitted").lower()
+        if status in {"resolved", "closed"}:
+            resolved_at = _as_utc(grievance.updated_at)
+            if resolved_at is None or (now - resolved_at).total_seconds() > 60:
+                continue
+            marker_status = "resolved"
+        elif status in {"assigned", "in_progress", "awaiting_department", "awaiting_citizen"}:
+            marker_status = "in_progress"
+        else:
+            marker_status = "pending"
+
+        markers.append({
+            "id": grievance.id,
+            "reference": f"GRV-{grievance.id:06d}",
+            "title": grievance.title,
+            "status": status,
+            "marker_status": marker_status,
+            "latitude": float(grievance.latitude),
+            "longitude": float(grievance.longitude),
+            "location": grievance.location,
+            "created_at": grievance.created_at,
+            "updated_at": grievance.updated_at,
+            "assigned_officer_id": grievance.assigned_officer_id,
+        })
+
+    return {"markers": markers, "green_marker_retention_seconds": 60}
+
+
 @router.get("/")
 def list_incidents(
     db: Session = Depends(get_db),
