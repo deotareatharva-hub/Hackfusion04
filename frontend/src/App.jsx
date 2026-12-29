@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { LocaleProvider } from "./context/LocaleContext";
 import { NotificationProvider } from "./context/NotificationContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import { ROLE_HOME } from "./config/constants";
 
 import DashboardLayout from "./components/layout/DashboardLayout";
@@ -55,6 +56,7 @@ function LegacySubmitRedirect() {
 
 function App() {
     return (
+        <ThemeProvider>
         <AuthProvider>
             <LocaleProvider>
                 <NotificationProvider>
@@ -127,6 +129,7 @@ function App() {
                 </NotificationProvider>
             </LocaleProvider>
         </AuthProvider>
+        </ThemeProvider>
     );
 }
 
