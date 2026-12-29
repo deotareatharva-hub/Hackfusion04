@@ -35,6 +35,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/grievances", tags=["Grievances"])
 
 
+class GrievanceReviewResponseRequest(BaseModel):
+    response: str = Field(min_length=10, max_length=3000)
+
+
 def _check_civic_relevance(state: dict, db: Session) -> dict:
     """Run the scope gate before intake, classification, or grievance creation."""
     try:
@@ -672,6 +676,124 @@ def get_grievance(grievance_id: int, db: Session = Depends(get_db), current_user
 
 class NaturalIntakeRequest(BaseModel):
     complaint: str = Field(min_length=10, max_length=10000)
+
+
+def _citizen_can_access_review_request(db: Session, grievance: Grievance, current_user: User) -> bool:
+    if current_user.role != "citizen":
+        return False
+    if grievance.citizen_id == current_user.id:
+        return True
+    return db.query(GrievanceSupporter.id).filter(
+        GrievanceSupporter.grievance_id == grievance.id,
+        GrievanceSupporter.citizen_id == current_user.id,
+    ).first() is not None
+
+
+def _latest_review_information_request(grievance: Grievance):
+    history = list(grievance.review_history or [])
+    for index in range(len(history) - 1, -1, -1):
+        event = history[index]
+        if isinstance(event, dict) and event.get("action") == "information_requested":
+            return history, index, event
+    return history, None, None
+
+
+@router.get("/{grievance_id}/review-information")
+def get_review_information_request(
+    grievance_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    grievance = db.query(Grievance).filter(Grievance.id == grievance_id).first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="Grievance not found.")
+    if not _citizen_can_access_review_request(db, grievance, current_user):
+        raise HTTPException(status_code=404, detail="Grievance not found.")
+
+    _, _, event = _latest_review_information_request(grievance)
+    if not event:
+        return {"requested": False, "pending": False}
+
+    metadata = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
+    response = metadata.get("response")
+    return {
+        "requested": True,
+        "pending": not bool(response),
+        "request_note": metadata.get("request_note"),
+        "requested_at": metadata.get("requested_at") or event.get("occurred_at"),
+        "response": response,
+        "responded_at": metadata.get("responded_at"),
+    }
+
+
+@router.post("/{grievance_id}/review-response")
+def submit_review_information_response(
+    grievance_id: int,
+    payload: GrievanceReviewResponseRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    grievance = db.query(Grievance).filter(Grievance.id == grievance_id).with_for_update().first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="Grievance not found.")
+    if not _citizen_can_access_review_request(db, grievance, current_user):
+        raise HTTPException(status_code=404, detail="Grievance not found.")
+    if grievance.status != "pending_review":
+        raise HTTPException(status_code=409, detail="This grievance is no longer waiting for human review.")
+
+    history, request_index, request_event = _latest_review_information_request(grievance)
+    if request_event is None:
+        raise HTTPException(status_code=409, detail="There is no open request for additional information.")
+    metadata = request_event.get("metadata") if isinstance(request_event.get("metadata"), dict) else {}
+    if metadata.get("response"):
+        raise HTTPException(status_code=409, detail="A response has already been submitted for this request.")
+
+    response_text = payload.response.strip()
+    if len(response_text) < 10:
+        raise HTTPException(status_code=422, detail="Please provide at least 10 characters of useful information.")
+    now = datetime.now(timezone.utc)
+    updated_event = dict(request_event)
+    updated_metadata = dict(metadata)
+    updated_metadata.update({
+        "response": response_text,
+        "responded_at": now.isoformat(),
+        "responded_by_user_id": current_user.id,
+    })
+    updated_event["metadata"] = updated_metadata
+    history[request_index] = updated_event
+    history.append({
+        "action": "information_responded",
+        "actor_user_id": current_user.id,
+        "actor_name": current_user.full_name,
+        "occurred_at": now.isoformat(),
+        "metadata": {"response_length": len(response_text)},
+    })
+    grievance.review_history = history[-100:]
+    grievance.review_stage = "claimed" if grievance.review_assigned_to_user_id else "queued"
+
+    recipients = set()
+    if grievance.review_assigned_to_user_id:
+        recipients.add(grievance.review_assigned_to_user_id)
+    else:
+        recipients.update(
+            user_id for (user_id,) in db.query(SystemAdmin.user_id).all()
+        )
+    for recipient_id in recipients:
+        db.add(Notification(
+            user_id=recipient_id,
+            grievance_id=grievance.id,
+            type="review",
+            title="Citizen responded to your information request",
+            message=f"The citizen submitted additional information for grievance #{grievance.id}. Reopen the Human Review Centre to continue the review.",
+        ))
+
+    db.commit()
+    return {
+        "success": True,
+        "message": "Your additional information has been sent to the review team.",
+        "review_stage": grievance.review_stage,
+        "responded_at": now.isoformat(),
+    }
 
 
 @router.post("/intake/draft")
