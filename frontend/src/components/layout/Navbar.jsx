@@ -1,10 +1,12 @@
-import { Link, useLocation } from "react-router-dom";
+import { useCallback, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { Bell, Menu } from "lucide-react";
 import { getPageTitle } from "../../config/navigation";
 import { ROLE_LABEL } from "../../config/constants";
 import { useAuth } from "../../context/AuthContext";
 import { useNotifications } from "../../context/NotificationContext";
 import { useLocale, LanguageSwitcher } from "../../context/LocaleContext";
+import NotificationBellPanel from "./NotificationBellPanel";
 
 const WELCOME = {
     citizen: "Welcome to your citizen portal",
@@ -23,6 +25,8 @@ const NOTIFICATION_HOME = {
 function Navbar({ setSidebarOpen }) {
     const { user } = useAuth();
     const { unreadCount } = useNotifications();
+    const [notificationsOpen, setNotificationsOpen] = useState(false);
+    const closeNotifications = useCallback(() => setNotificationsOpen(false), []);
     const { pathname } = useLocation();
     const { t } = useLocale();
 
@@ -45,18 +49,21 @@ function Navbar({ setSidebarOpen }) {
 
             <div className="flex items-center gap-2 sm:gap-4">
                 <LanguageSwitcher />
-                <Link
-                    to={NOTIFICATION_HOME[user.role] || "/"}
-                    aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
+                <button
+                    type="button"
+                    onClick={() => setNotificationsOpen(true)}
+                    aria-label={`Open notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
+                    aria-haspopup="dialog"
+                    aria-expanded={notificationsOpen}
                     className="relative rounded-full bg-white p-2.5 text-sage shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 active:scale-95"
                 >
                     <Bell size={19} />
                     {unreadCount > 0 && (
                         <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-                            {unreadCount}
+                            {unreadCount > 99 ? "99+" : unreadCount}
                         </span>
                     )}
-                </Link>
+                </button>
 
                 <div className="flex items-center gap-3 border-l border-beige pl-4">
                     <div className="hidden text-right sm:block">
@@ -69,6 +76,7 @@ function Navbar({ setSidebarOpen }) {
                     </div>
                 </div>
             </div>
+            <NotificationBellPanel open={notificationsOpen} onClose={closeNotifications} />
         </header>
     );
 }
