@@ -482,12 +482,17 @@ function HumanReviewCentre() {
                                                                     {typeof impact.confidence === "number" ? `${Math.round(impact.confidence * 100)}% confidence` : "Confidence unavailable"}
                                                                 </span>
                                                             </div>
-                                                            {impact.evidence && (
+                                                            {impact.source === "official_category" ? (
+                                                                <div className="mt-3 rounded-md bg-slate-50 p-2.5">
+                                                                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Official category basis</p>
+                                                                    <p className="mt-1 text-xs leading-5 text-slate-700">{impact.category_code || "Verified category"} · Primary service selected for this grievance</p>
+                                                                </div>
+                                                            ) : impact.evidence ? (
                                                                 <div className="mt-3 rounded-md bg-slate-50 p-2.5">
                                                                     <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Evidence in complaint</p>
                                                                     <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-700">“{impact.evidence}”</p>
                                                                 </div>
-                                                            )}
+                                                            ) : null}
                                                             <p className="mt-3 text-xs font-semibold text-slate-500">Suggested work</p>
                                                             <p className="mt-1 text-sm leading-5 text-slate-700">{impact.work_summary}</p>
                                                         </article>
