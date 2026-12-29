@@ -129,7 +129,7 @@ const COPY = {
         voice: "Speak your answer", stop: "Stop speaking", listening: "Listening… speak now.", speechUnavailable: "Voice input is not available in this browser. Please type your answer.",
         speakQuestion: "Hear this question", stopQuestion: "Stop question", microphone: "Microphone", optional: "Optional", required: "Required",
         gpsDenied: "Location permission was not granted. You can type your location.", gpsFailed: "Could not get your location. You can type it instead.",
-        errorIssue: "Please describe what happened in at least a few words.", errorWho: "Please choose who is affected.", errorWhere: "Please enter at least your area or village/city.", errorWhen: "Please tell us approximately when it started.",
+        errorIssue: "Please describe what happened in at least a few words.", errorWho: "Please choose who is affected.", errorWhere: "Please select your state, district and taluka, then enter your area.", errorWhen: "Please tell us approximately when it started.",
         noPhoto: "No photo added. You can continue without evidence.", submitNote: "Your grievance will be submitted only after you press the final button.",
         step: "Step", of: "of", people: "people", remove: "Remove", location: "Location", categoryAuto: "GrievSathi will identify the category", edit: "Go back and edit"
     },
@@ -199,7 +199,7 @@ const COPY = {
         voice: "बोलकर जवाब दें", stop: "बोलना बंद करें", listening: "सुन रहे हैं… अब बोलें।", speechUnavailable: "इस ब्राउज़र में आवाज से लिखना उपलब्ध नहीं है। कृपया टाइप करें।",
         speakQuestion: "सवाल सुनें", stopQuestion: "सवाल रोकें", microphone: "माइक्रोफोन", optional: "वैकल्पिक", required: "जरूरी",
         gpsDenied: "लोकेशन की अनुमति नहीं मिली। आप जगह का नाम लिख सकते हैं।", gpsFailed: "लोकेशन नहीं मिल सकी। आप जगह का नाम लिख सकते हैं।",
-        errorIssue: "कृपया कुछ शब्दों में बताएं कि क्या हुआ।", errorWho: "कृपया बताएं कि कौन प्रभावित है।", errorWhere: "कृपया कम से कम इलाका या गांव/शहर भरें।", errorWhen: "कृपया बताएं कि समस्या कब शुरू हुई।",
+        errorIssue: "कृपया कुछ शब्दों में बताएं कि क्या हुआ।", errorWho: "कृपया बताएं कि कौन प्रभावित है।", errorWhere: "कृपया राज्य, जिला और तालुका चुनें, फिर अपना इलाका भरें।", errorWhen: "कृपया बताएं कि समस्या कब शुरू हुई।",
         noPhoto: "कोई फोटो नहीं जोड़ी गई। आप बिना फोटो के आगे बढ़ सकते हैं।",
         submitNote: "अंतिम बटन दबाने के बाद ही शिकायत जमा होगी।", step: "चरण", of: "में से", people: "लोग", remove: "हटाएं", location: "जगह", categoryAuto: "GrievSathi श्रेणी पहचानेगा", edit: "वापस जाकर बदलें"
     },
@@ -269,7 +269,7 @@ const COPY = {
         voice: "बोलून उत्तर द्या", stop: "बोलणे थांबवा", listening: "ऐकत आहोत… आता बोला.", speechUnavailable: "या ब्राउझरमध्ये आवाजाद्वारे उत्तर देणे उपलब्ध नाही. कृपया टाइप करा.",
         speakQuestion: "प्रश्न ऐका", stopQuestion: "प्रश्न थांबवा", microphone: "मायक्रोफोन", optional: "ऐच्छिक", required: "आवश्यक",
         gpsDenied: "स्थानाची परवानगी मिळाली नाही. तुम्ही ठिकाण लिहू शकता.", gpsFailed: "स्थान मिळवता आले नाही. तुम्ही ठिकाण लिहू शकता.",
-        errorIssue: "कृपया काय घडले ते काही शब्दांत सांगा.", errorWho: "कोण प्रभावित आहे ते निवडा.", errorWhere: "कृपया किमान परिसर किंवा गाव/शहर भरा.", errorWhen: "समस्या कधी सुरू झाली ते सांगा.",
+        errorIssue: "कृपया काय घडले ते काही शब्दांत सांगा.", errorWho: "कोण प्रभावित आहे ते निवडा.", errorWhere: "कृपया राज्य, जिल्हा आणि तालुका निवडा, नंतर आपला परिसर भरा.", errorWhen: "समस्या कधी सुरू झाली ते सांगा.",
         noPhoto: "फोटो जोडलेला नाही. फोटोशिवाय पुढे जाऊ शकता.", submitNote: "शेवटचे बटण दाबल्यानंतरच तक्रार जमा होईल.", step: "टप्पा", of: "पैकी", people: "लोक", remove: "काढा", location: "ठिकाण", categoryAuto: "GrievSathi श्रेणी ओळखेल", edit: "मागे जाऊन बदला"
     }
 };
@@ -389,6 +389,7 @@ function GuidedGrievanceWizard({
             setLocationDistricts([]);
             setLocationCities([]);
             setLocationTalukas([]);
+            setLocationLoading((current) => ({ ...current, districts: false, cities: false, talukas: false }));
             return;
         }
         let cancelled = false;
@@ -405,6 +406,7 @@ function GuidedGrievanceWizard({
         if (!answers.district) {
             setLocationCities([]);
             setLocationTalukas([]);
+            setLocationLoading((current) => ({ ...current, cities: false, talukas: false }));
             return;
         }
         let cancelled = false;
@@ -619,7 +621,7 @@ function GuidedGrievanceWizard({
             setFormError(c.errorWho);
             return;
         }
-        if (step === 2 && locationText.length < 3) {
+        if (step === 2 && (!answers.state || !answers.district || !answers.taluka || !answers.area.trim())) {
             setFormError(c.errorWhere);
             return;
         }
