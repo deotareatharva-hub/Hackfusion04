@@ -38,5 +38,5 @@ def test_only_the_latest_transfer_from_target_department_is_considered():
     assert not handoff_loop_detected(
         history,
         target_department_id=4,
-        current_progress_revision=2,
+        current_progress_revision=3,
     )
