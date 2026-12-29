@@ -364,6 +364,15 @@ def create_grievance_task(
         owning_department_id = _department_for_admin(db, current_user)
         if department.id != owning_department_id:
             raise HTTPException(status_code=403, detail="Department admins can create tasks only for their own department.")
+        already_owns_task = db.query(GrievanceTask.id).filter(
+            GrievanceTask.grievance_id == grievance_id,
+            GrievanceTask.department_id == owning_department_id,
+        ).first() is not None
+        if grievance.department_id != owning_department_id and not already_owns_task:
+            raise HTTPException(
+                status_code=403,
+                detail="Your department must be the grievance's current owner or already own a linked task before adding another task.",
+            )
 
     if len(set(data.dependency_task_ids)) != len(data.dependency_task_ids):
         raise HTTPException(status_code=422, detail="A prerequisite task may be included only once.")
@@ -376,6 +385,13 @@ def create_grievance_task(
         ).all()
         if len(prerequisites) != len(data.dependency_task_ids):
             raise HTTPException(status_code=422, detail="Every prerequisite must belong to this grievance.")
+    if current_user.role == "department_admin" and any(
+        item.department_id != department.id for item in prerequisites
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only a system admin can create cross-department task dependencies.",
+        )
     if data.assigned_officer_id:
         _valid_officer(db, data.assigned_officer_id, department.id)
 
@@ -453,6 +469,11 @@ def add_task_dependency(
     elif current_user.role != "system_admin":
         raise HTTPException(status_code=403, detail="Only a system admin or authorized department admin can change dependencies.")
 
+    # Serialize graph edits for this grievance so two concurrent requests
+    # cannot independently pass cycle validation and create a combined cycle.
+    db.query(Grievance.id).filter(
+        Grievance.id == task.grievance_id
+    ).with_for_update().first()
     if task.grievance_id != prerequisite.grievance_id:
         raise HTTPException(status_code=422, detail="Dependencies must belong to the same parent grievance.")
     if task.status not in {"ready", "blocked"} or task.progress_revision > 0:
