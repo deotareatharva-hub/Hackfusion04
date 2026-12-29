@@ -16,6 +16,7 @@ import { getSlaInfo } from "../../utils/sla";
 import { getStatusMeta, normalizePriority } from "../../utils/status";
 import { formatGrievanceId } from "../../utils/format";
 import IncidentOverview from "../../components/incident/IncidentOverview";
+import GrievanceMap from "../../components/incident/GrievanceMap";
 import { useLocale } from "../../context/LocaleContext";
 
 function OfficerDashboard() {
@@ -56,6 +57,7 @@ function OfficerDashboard() {
             </div>
 
             <OfficerAvailabilityCard />
+            <GrievanceMap scope="officer" grievancePath="/officer/grievances" />
             <OfficerPerformancePanel personal />
             <IncidentOverview scope="officer" linkBasePath="/officer/grievances" onIncidentsLoaded={setIncidents} />
 
