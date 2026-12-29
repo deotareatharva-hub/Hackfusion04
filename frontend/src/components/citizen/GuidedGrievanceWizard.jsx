@@ -98,7 +98,7 @@ const COPY = {
         village: "Village / city", villagePlaceholder: "Example: Khamgaon",
         taluka: "Taluka (if known)", talukaPlaceholder: "Example: Khamgaon",
         district: "District (if known)", districtPlaceholder: "Example: Buldhana",
-        landmark: "Nearby landmark (optional)", landmarkPlaceholder: "Example: Near the government school",
+        landmark: "Nearest landmark", landmarkPlaceholder: "Example: Near the government school or bus stand",
         gps: "Use my current location", gpsAdded: "GPS location added", gpsHelp: "GPS is optional. You can type the location instead.",
         whenTitle: "When did it start?", whenHint: "An approximate time is enough if you do not know the exact date.",
         duration: "Since when?", durationPlaceholder: "Example: Since Monday morning / for the last 3 days",
@@ -129,7 +129,7 @@ const COPY = {
         voice: "Speak your answer", stop: "Stop speaking", listening: "Listening… speak now.", speechUnavailable: "Voice input is not available in this browser. Please type your answer.",
         speakQuestion: "Hear this question", stopQuestion: "Stop question", microphone: "Microphone", optional: "Optional", required: "Required",
         gpsDenied: "Location permission was not granted. You can type your location.", gpsFailed: "Could not get your location. You can type it instead.",
-        errorIssue: "Please describe what happened in at least a few words.", errorWho: "Please choose who is affected.", errorWhere: "Please select your state, district and taluka, then enter your area.", errorWhen: "Please tell us approximately when it started.",
+        errorIssue: "Please describe what happened in at least a few words.", errorWho: "Please choose who is affected.", errorWhere: "Please select your state, district and taluka, enter your area, and provide the nearest landmark.", errorWhen: "Please tell us approximately when it started.",
         noPhoto: "No photo added. You can continue without evidence.", submitNote: "Your grievance will be submitted only after you press the final button.",
         step: "Step", of: "of", people: "people", remove: "Remove", location: "Location", categoryAuto: "GrievSathi will identify the category", edit: "Go back and edit"
     },
@@ -168,7 +168,7 @@ const COPY = {
         village: "गांव / शहर", villagePlaceholder: "उदाहरण: खामगांव",
         taluka: "तालुका (यदि पता हो)", talukaPlaceholder: "उदाहरण: खामगांव",
         district: "जिला (यदि पता हो)", districtPlaceholder: "उदाहरण: बुलढाणा",
-        landmark: "नजदीकी पहचान (वैकल्पिक)", landmarkPlaceholder: "उदाहरण: सरकारी स्कूल के पास",
+        landmark: "नजदीकी पहचान / लैंडमार्क", landmarkPlaceholder: "उदाहरण: सरकारी स्कूल या बस स्टैंड के पास",
         gps: "मेरी वर्तमान लोकेशन लें", gpsAdded: "GPS लोकेशन जोड़ दी गई", gpsHelp: "GPS देना जरूरी नहीं है। आप जगह का नाम लिख सकते हैं।",
         whenTitle: "समस्या कब शुरू हुई?", whenHint: "सही तारीख पता न हो तो अनुमानित समय बताएं।",
         duration: "कब से?", durationPlaceholder: "उदाहरण: सोमवार सुबह से / पिछले 3 दिनों से",
@@ -199,7 +199,7 @@ const COPY = {
         voice: "बोलकर जवाब दें", stop: "बोलना बंद करें", listening: "सुन रहे हैं… अब बोलें।", speechUnavailable: "इस ब्राउज़र में आवाज से लिखना उपलब्ध नहीं है। कृपया टाइप करें।",
         speakQuestion: "सवाल सुनें", stopQuestion: "सवाल रोकें", microphone: "माइक्रोफोन", optional: "वैकल्पिक", required: "जरूरी",
         gpsDenied: "लोकेशन की अनुमति नहीं मिली। आप जगह का नाम लिख सकते हैं।", gpsFailed: "लोकेशन नहीं मिल सकी। आप जगह का नाम लिख सकते हैं।",
-        errorIssue: "कृपया कुछ शब्दों में बताएं कि क्या हुआ।", errorWho: "कृपया बताएं कि कौन प्रभावित है।", errorWhere: "कृपया राज्य, जिला और तालुका चुनें, फिर अपना इलाका भरें।", errorWhen: "कृपया बताएं कि समस्या कब शुरू हुई।",
+        errorIssue: "कृपया कुछ शब्दों में बताएं कि क्या हुआ।", errorWho: "कृपया बताएं कि कौन प्रभावित है।", errorWhere: "कृपया राज्य, जिला और तालुका चुनें, अपना इलाका और नजदीकी पहचान भरें।", errorWhen: "कृपया बताएं कि समस्या कब शुरू हुई।",
         noPhoto: "कोई फोटो नहीं जोड़ी गई। आप बिना फोटो के आगे बढ़ सकते हैं।",
         submitNote: "अंतिम बटन दबाने के बाद ही शिकायत जमा होगी।", step: "चरण", of: "में से", people: "लोग", remove: "हटाएं", location: "जगह", categoryAuto: "GrievSathi श्रेणी पहचानेगा", edit: "वापस जाकर बदलें"
     },
@@ -238,7 +238,7 @@ const COPY = {
         village: "गाव / शहर", villagePlaceholder: "उदा. खामगाव",
         taluka: "तालुका (माहित असल्यास)", talukaPlaceholder: "उदा. खामगाव",
         district: "जिल्हा (माहित असल्यास)", districtPlaceholder: "उदा. बुलढाणा",
-        landmark: "जवळची खूण (ऐच्छिक)", landmarkPlaceholder: "उदा. सरकारी शाळेजवळ",
+        landmark: "जवळची खूण / लँडमार्क", landmarkPlaceholder: "उदा. सरकारी शाळा किंवा बस स्थानकाजवळ",
         gps: "माझे सध्याचे स्थान वापरा", gpsAdded: "GPS स्थान जोडले", gpsHelp: "GPS देणे ऐच्छिक आहे. तुम्ही ठिकाणाचे नाव लिहू शकता.",
         whenTitle: "समस्या कधी सुरू झाली?", whenHint: "अचूक तारीख माहीत नसल्यास अंदाजे वेळ सांगा.",
         duration: "कधीपासून?", durationPlaceholder: "उदा. सोमवार सकाळपासून / गेल्या ३ दिवसांपासून",
@@ -269,7 +269,7 @@ const COPY = {
         voice: "बोलून उत्तर द्या", stop: "बोलणे थांबवा", listening: "ऐकत आहोत… आता बोला.", speechUnavailable: "या ब्राउझरमध्ये आवाजाद्वारे उत्तर देणे उपलब्ध नाही. कृपया टाइप करा.",
         speakQuestion: "प्रश्न ऐका", stopQuestion: "प्रश्न थांबवा", microphone: "मायक्रोफोन", optional: "ऐच्छिक", required: "आवश्यक",
         gpsDenied: "स्थानाची परवानगी मिळाली नाही. तुम्ही ठिकाण लिहू शकता.", gpsFailed: "स्थान मिळवता आले नाही. तुम्ही ठिकाण लिहू शकता.",
-        errorIssue: "कृपया काय घडले ते काही शब्दांत सांगा.", errorWho: "कोण प्रभावित आहे ते निवडा.", errorWhere: "कृपया राज्य, जिल्हा आणि तालुका निवडा, नंतर आपला परिसर भरा.", errorWhen: "समस्या कधी सुरू झाली ते सांगा.",
+        errorIssue: "कृपया काय घडले ते काही शब्दांत सांगा.", errorWho: "कोण प्रभावित आहे ते निवडा.", errorWhere: "कृपया राज्य, जिल्हा आणि तालुका निवडा, परिसर आणि जवळची खूण भरा.", errorWhen: "समस्या कधी सुरू झाली ते सांगा.",
         noPhoto: "फोटो जोडलेला नाही. फोटोशिवाय पुढे जाऊ शकता.", submitNote: "शेवटचे बटण दाबल्यानंतरच तक्रार जमा होईल.", step: "टप्पा", of: "पैकी", people: "लोक", remove: "काढा", location: "ठिकाण", categoryAuto: "GrievSathi श्रेणी ओळखेल", edit: "मागे जाऊन बदला"
     }
 };
@@ -622,7 +622,7 @@ function GuidedGrievanceWizard({
             setFormError(c.errorWho);
             return;
         }
-        if (step === 2 && (!answers.state || !answers.district || !answers.taluka || !answers.area.trim())) {
+        if (step === 2 && (!answers.state || !answers.district || !answers.taluka || !answers.area.trim() || !answers.landmark.trim())) {
             setFormError(c.errorWhere);
             return;
         }
@@ -943,9 +943,9 @@ function GuidedGrievanceWizard({
                                 </SectionField>
                             </div>
                             <div className="sm:col-span-2">
-                                <SectionField label={c.landmark}>
+                                <SectionField label={c.landmark} required hint={languageKey === "mr" ? "जवळची ओळखण्याजोगी जागा लिहा, जेणेकरून अधिकारी ठिकाण सहज शोधू शकतील." : languageKey === "hi" ? "ऐसी नजदीकी जगह लिखें जिससे अधिकारी स्थान आसानी से पहचान सकें।" : "Enter a nearby identifiable place so officers can locate the grievance accurately."}>
                                     <div className="flex gap-2">
-                                        <input aria-label={c.landmark} maxLength={120} value={answers.landmark} onChange={(event) => updateAnswer("landmark", event.target.value)} placeholder={c.landmarkPlaceholder} className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10" />
+                                        <input aria-label={c.landmark} maxLength={150} value={answers.landmark} onChange={(event) => updateAnswer("landmark", event.target.value)} placeholder={c.landmarkPlaceholder} required aria-required="true" className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10" />
                                         <VoiceButton active={listeningField === "landmark"} onClick={() => startVoiceInput("landmark")} label={c.voice} />
                                     </div>
                                 </SectionField>
