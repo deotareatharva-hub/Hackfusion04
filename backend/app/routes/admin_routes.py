@@ -27,6 +27,7 @@ from app.models.workflow import Notification
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
 from app.services.grievance_email_events import queue_grievance_status_email_event
 from app.services.incident_clustering import cluster_grievance
+from app.services.human_review_triage import score_human_review_item
 
 
 router = APIRouter(prefix="/api/admin", tags=["System Administration"])
@@ -405,6 +406,20 @@ class GrievanceReviewRequest(BaseModel):
     category_code: str | None = None
     priority: str | None = None
     note: str | None = Field(default=None, max_length=2000)
+    priority_override_reason: str | None = Field(default=None, max_length=2000)
+
+
+def _append_review_history(grievance: Grievance, actor: User, action: str, metadata: dict | None = None):
+    history = list(grievance.review_history or [])
+    history.append({
+        "action": action,
+        "actor_user_id": actor.id,
+        "actor_name": actor.full_name,
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "metadata": metadata or {},
+    })
+    # Bound the audit payload while retaining the latest complete review events.
+    grievance.review_history = history[-100:]
 
 
 @router.get("/grievances/review-queue")
@@ -412,12 +427,34 @@ def list_grievance_review_queue(
     db: Session = Depends(get_db),
     system_admin: User = Depends(require_system_admin),
 ):
-    """List cases held for System Admin review, including agent evidence."""
+    """Return a risk-ranked review queue with separate urgency and privacy signals."""
+    now = datetime.now(timezone.utc)
     grievances = db.query(Grievance).filter(
         Grievance.status == "pending_review"
-    ).order_by(Grievance.created_at.asc()).all()
-    return [
-        {
+    ).all()
+
+    category_codes = {item.category_code for item in grievances if item.category_code}
+    categories = db.query(GrievanceCategory).filter(
+        GrievanceCategory.category_code.in_(category_codes)
+    ).all() if category_codes else []
+    category_by_code = {item.category_code: item for item in categories}
+
+    reviewer_ids = {
+        item.review_assigned_to_user_id
+        for item in grievances
+        if item.review_assigned_to_user_id is not None
+    }
+    reviewers = db.query(User).filter(User.id.in_(reviewer_ids)).all() if reviewer_ids else []
+    reviewer_names = {item.id: item.full_name for item in reviewers}
+
+    result = []
+    for item in grievances:
+        triage = score_human_review_item(
+            item,
+            category=category_by_code.get(item.category_code),
+            now=now,
+        )
+        result.append({
             "id": item.id,
             "citizen_id": item.citizen_id,
             "title": item.title,
@@ -427,11 +464,90 @@ def list_grievance_review_queue(
             "priority": item.priority,
             "is_sensitive": item.is_sensitive,
             "identity_hiding": item.identity_hiding,
+            "requires_human_review": item.requires_human_review,
             "ai_review_data": item.ai_review_data or {},
             "created_at": item.created_at,
-        }
-        for item in grievances
-    ]
+            "review_assigned_to_user_id": item.review_assigned_to_user_id,
+            "review_assigned_to_name": reviewer_names.get(item.review_assigned_to_user_id),
+            "review_assigned_at": item.review_assigned_at,
+            "review_stage": item.review_stage or "queued",
+            "review_history": (item.review_history or [])[-10:],
+            **triage,
+        })
+
+    # Priority band first, then score, then the earliest SLA deadline, then oldest.
+    band_order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3, "P4": 4}
+    def sort_key(row):
+        remaining = row.get("sla_remaining_hours")
+        return (
+            band_order.get(row.get("triage_band"), 5),
+            -row.get("triage_score", 0),
+            remaining if remaining is not None else float("inf"),
+            row.get("created_at") or datetime.max.replace(tzinfo=timezone.utc),
+        )
+    result.sort(key=sort_key)
+    return result
+
+
+@router.post("/grievances/{grievance_id}/claim-review")
+def claim_grievance_review(
+    grievance_id: int,
+    db: Session = Depends(get_db),
+    system_admin: User = Depends(require_system_admin),
+):
+    """Atomically assign a pending review item to the current System Admin."""
+    grievance = db.query(Grievance).filter(
+        Grievance.id == grievance_id,
+        Grievance.status == "pending_review",
+    ).with_for_update().first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="Pending review grievance not found.")
+    if grievance.review_assigned_to_user_id not in (None, system_admin.id):
+        reviewer = db.query(User).filter(
+            User.id == grievance.review_assigned_to_user_id
+        ).first()
+        raise HTTPException(
+            status_code=409,
+            detail=f"This grievance is already being reviewed by {reviewer.full_name if reviewer else 'another System Admin'}.",
+        )
+
+    now = datetime.now(timezone.utc)
+    if grievance.review_assigned_to_user_id is None:
+        grievance.review_assigned_to_user_id = system_admin.id
+        grievance.review_assigned_at = now
+        grievance.review_stage = "claimed"
+        _append_review_history(grievance, system_admin, "claimed")
+        db.commit()
+    return {
+        "success": True,
+        "review_assigned_to_user_id": grievance.review_assigned_to_user_id,
+        "review_assigned_to_name": system_admin.full_name,
+        "review_stage": grievance.review_stage,
+    }
+
+
+@router.post("/grievances/{grievance_id}/release-review")
+def release_grievance_review(
+    grievance_id: int,
+    db: Session = Depends(get_db),
+    system_admin: User = Depends(require_system_admin),
+):
+    """Release a claimed review item back to the shared queue."""
+    grievance = db.query(Grievance).filter(
+        Grievance.id == grievance_id,
+        Grievance.status == "pending_review",
+    ).with_for_update().first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="Pending review grievance not found.")
+    if grievance.review_assigned_to_user_id != system_admin.id:
+        raise HTTPException(status_code=403, detail="Only the assigned reviewer can release this grievance.")
+
+    _append_review_history(grievance, system_admin, "released")
+    grievance.review_assigned_to_user_id = None
+    grievance.review_assigned_at = None
+    grievance.review_stage = "queued"
+    db.commit()
+    return {"success": True, "review_stage": "queued"}
 
 
 @router.post("/grievances/{grievance_id}/review")
@@ -450,30 +566,48 @@ def review_grievance(
     grievance = db.query(Grievance).filter(
         Grievance.id == grievance_id,
         Grievance.status == "pending_review",
-    ).first()
+    ).with_for_update().first()
     if not grievance:
         raise HTTPException(status_code=404, detail="Pending review grievance not found.")
+    if grievance.review_assigned_to_user_id != system_admin.id:
+        raise HTTPException(
+            status_code=409,
+            detail="Claim this grievance before completing its review. This prevents duplicate decisions.",
+        )
 
     previous_grievance_status = grievance.status
     try:
+        category = None
         if action == "approve":
             if not payload.category_code:
-                raise HTTPException(status_code=422, detail="Select an official category before approval.")
+                raise HTTPException(status_code=422, detail="Select the correct official category before approval.")
             category = db.query(GrievanceCategory).filter(
                 GrievanceCategory.category_code == payload.category_code.strip().upper()
             ).first()
             if not category:
                 raise HTTPException(status_code=422, detail="The selected category is not in the official category master.")
 
+            recommended = score_human_review_item(
+                grievance, category=category, now=datetime.now(timezone.utc)
+            )["recommended_priority"]
+            selected_priority = payload.priority or recommended
+            if selected_priority not in {"low", "medium", "high", "urgent", "critical"}:
+                raise HTTPException(status_code=422, detail="Priority must be low, medium, high, urgent, or critical.")
+            if selected_priority != recommended and not (payload.priority_override_reason or "").strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail="Explain why you are overriding the recommended priority.",
+                )
+
             grievance.category_code = category.category_code
             grievance.department_id = category.responsible_department_id
-            # Use the approved category SLA from the original submission timestamp.
+            # Start the official resolution SLA from the original submission timestamp.
             sla_start = grievance.created_at or datetime.now(timezone.utc)
             grievance.sla_days_snapshot = int(category.sla_days)
             grievance.sla_due_at = sla_start + timedelta(days=int(category.sla_days))
-            grievance.priority = payload.priority or category.default_priority
-            if grievance.priority not in {"low", "medium", "high", "urgent"}:
-                raise HTTPException(status_code=422, detail="Priority must be low, medium, high, or urgent.")
+            grievance.priority = selected_priority
+            if selected_priority == "critical":
+                grievance.priority = "urgent"
             grievance.status = "submitted"
             grievance.requires_human_review = False
             grievance.is_sensitive = bool(grievance.is_sensitive or category.sensitive)
@@ -498,15 +632,27 @@ def review_grievance(
 
         grievance.reviewed_by_user_id = system_admin.id
         grievance.reviewed_at = datetime.now(timezone.utc)
+        grievance.review_stage = "completed"
         if action == "approve":
             grievance.review_note = (payload.note or "").strip() or None
+        _append_review_history(
+            grievance,
+            system_admin,
+            "approved" if action == "approve" else "rejected",
+            {
+                "category_code": grievance.category_code,
+                "priority": grievance.priority,
+                "priority_override_reason": (payload.priority_override_reason or "").strip() or None,
+                "review_note": (payload.note or "").strip() or None,
+            },
+        )
         email_event = queue_grievance_status_email_event(
             db, grievance, previous_grievance_status, grievance.status
         )
         db.commit()
         if action == "approve":
-            # Human approval is the explicit gate that permits a previously
-            # sensitive grievance to participate in incident grouping.
+            # Human approval remains the explicit gate for clustering a reviewed
+            # sensitive grievance. Clustering failure must not undo routing.
             try:
                 clustering_result = cluster_grievance(
                     db, grievance, allow_reviewed_sensitive=True
@@ -517,8 +663,6 @@ def review_grievance(
                 db.commit()
             except Exception:
                 db.rollback()
-                # Routing approval must remain successful even if embeddings or
-                # incident grouping are temporarily unavailable.
                 clustering_result = {"status": "failed"}
         else:
             clustering_result = None
