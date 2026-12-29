@@ -52,7 +52,7 @@ function OfficerDashboard() {
     return (
         <div className="space-y-6">
             <div>
-                <h1 className="text-2xl font-bold">{t("Welcome")}, {user.fullName}</h1>
+                <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">{t("Welcome")}, {user.fullName}</h1><Button to="/officer/tasks" variant="secondary" size="sm">{t("Department tasks")}</Button></div>
                 <p className="mt-1 text-sm text-slate-500">{t("Here is what needs your attention.")}</p>
             </div>
 
