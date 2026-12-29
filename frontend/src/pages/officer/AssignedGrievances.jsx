@@ -4,6 +4,7 @@ import GrievanceListPanel from "../../components/grievance/GrievanceListPanel";
 import QueueScopeNotice from "../../components/grievance/QueueScopeNotice";
 import useOfficerQueue from "../../hooks/useOfficerQueue";
 import IncidentOverview from "../../components/incident/IncidentOverview";
+import GrievanceMap from "../../components/incident/GrievanceMap";
 import { useLocale } from "../../context/LocaleContext";
 
 function AssignedGrievances() {
@@ -22,6 +23,7 @@ function AssignedGrievances() {
     return (
         <>
             <PageHeader title={t("Assigned Work")} subtitle={t("Review shared incidents once, while keeping each citizen grievance reference available for individual updates.")} />
+            <GrievanceMap scope="officer" grievancePath="/officer/grievances" />
             <IncidentOverview scope="officer" linkBasePath="/officer/grievances" onIncidentsLoaded={setIncidents} />
             <QueueScopeNotice department={scope.department} scoped={scope.scoped} allDepartments={scope.allDepartments} setAllDepartments={scope.setAllDepartments} />
             <GrievanceListPanel
