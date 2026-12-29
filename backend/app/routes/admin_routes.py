@@ -479,11 +479,18 @@ def list_grievance_review_queue(
     band_order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3, "P4": 4}
     def sort_key(row):
         remaining = row.get("sla_remaining_hours")
+        created_at = row.get("created_at")
+        if created_at is None:
+            created_timestamp = float("inf")
+        else:
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            created_timestamp = created_at.timestamp()
         return (
             band_order.get(row.get("triage_band"), 5),
             -row.get("triage_score", 0),
             remaining if remaining is not None else float("inf"),
-            row.get("created_at") or datetime.max.replace(tzinfo=timezone.utc),
+            created_timestamp,
         )
     result.sort(key=sort_key)
     return result
