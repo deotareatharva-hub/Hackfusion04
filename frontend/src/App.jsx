@@ -26,6 +26,7 @@ import DepartmentOfficers from "./pages/department-admin/DepartmentOfficers";
 import DepartmentIncidents from "./pages/department-admin/DepartmentIncidents";
 import DepartmentInsights from "./pages/department-admin/DepartmentInsights";
 import DepartmentResolutionApprovals from "./pages/department-admin/DepartmentResolutionApprovals";
+import DepartmentTaskWorkspace from "./pages/shared/DepartmentTaskWorkspace";
 
 import OfficerDashboard from "./pages/officer/OfficerDashboard";
 import AssignedGrievances from "./pages/officer/AssignedGrievances";
@@ -41,6 +42,7 @@ import AllGrievances from "./pages/admin/AllGrievances";
 import Analytics from "./pages/admin/Analytics";
 import AIWorkflow from "./pages/admin/AIWorkflow";
 import HumanReviewCentre from "./pages/admin/HumanReviewCentre";
+import DepartmentCoordination from "./pages/admin/DepartmentCoordination";
 
 import GrievanceDetails from "./pages/shared/GrievanceDetails";
 import Notifications from "./pages/shared/Notifications";
@@ -91,6 +93,7 @@ function App() {
                                     <Route path="/department-admin/officers" element={<DepartmentOfficers />} />
                                     <Route path="/department-admin/insights" element={<DepartmentInsights />} />
                                     <Route path="/department-admin/approvals" element={<DepartmentResolutionApprovals />} />
+                                    <Route path="/department-admin/tasks" element={<DepartmentTaskWorkspace />} />
                                     <Route path="/department-admin/grievances/:id" element={<GrievanceDetails />} />
                                     <Route path="/department-admin/notifications" element={<Notifications />} />
                                 </Route>
@@ -104,6 +107,7 @@ function App() {
                                     <Route path="/officer/grievances/:id" element={<GrievanceDetails />} />
                                     <Route path="/officer/grievances/:id/update" element={<UpdateStatus />} />
                                     <Route path="/officer/resolutions" element={<ResolutionManagement />} />
+                                    <Route path="/officer/tasks" element={<DepartmentTaskWorkspace />} />
                                     <Route path="/officer/notifications" element={<Notifications />} />
                                 </Route>
                             </Route>
@@ -113,6 +117,7 @@ function App() {
                                     <Route path="/admin" element={<AdminDashboard />} />
                                     <Route path="/admin/grievances" element={<AllGrievances />} />
                                     <Route path="/admin/review" element={<HumanReviewCentre />} />
+                                    <Route path="/admin/coordination" element={<DepartmentCoordination />} />
                                     <Route path="/admin/grievances/:id" element={<GrievanceDetails />} />
                                     <Route path="/admin/users" element={<ManageUsers />} />
                                     <Route path="/admin/departments" element={<ManageDepartments />} />
