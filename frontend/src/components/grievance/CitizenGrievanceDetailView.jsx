@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import {
     ArrowRight, BadgeCheck, Building2, CalendarDays, Check,
     Circle, Clock3, FileImage, FileText, MapPin, RefreshCw,
-    ShieldCheck, Timer, UserRound, XCircle,
+    Send, ShieldCheck, Timer, UserRound, XCircle,
 } from "lucide-react";
 import api from "../../services/api";
 import Notice from "../common/Notice";
@@ -68,7 +68,7 @@ function MetaItem({ icon: Icon, label, value, helper }) {
 function getStatusMessage(status, resolution, grievance) {
     const key = normalizeStatus(status);
     if (key === "pending_review") {
-        return "Your grievance is receiving an additional check from the GrievSathi review team. You do not need to do anything right now.";
+        return "Your grievance is receiving an additional check from the GrievSathi review team. If the reviewer needs more details, a request will appear on this page.";
     }
     if (key === "submitted") {
         return "Your grievance has been received. The responsible department will assign it to an officer.";
@@ -211,14 +211,21 @@ function CitizenGrievanceDetailView({ grievance }) {
     const [loadingDetails, setLoadingDetails] = useState(true);
     const [detailsError, setDetailsError] = useState("");
     const [attachmentError, setAttachmentError] = useState("");
+    const [reviewInformation, setReviewInformation] = useState(null);
+    const [reviewInformationError, setReviewInformationError] = useState("");
+    const [reviewResponse, setReviewResponse] = useState("");
+    const [submittingReviewResponse, setSubmittingReviewResponse] = useState(false);
+    const [reviewResponseMessage, setReviewResponseMessage] = useState("");
 
     const loadDetails = useCallback(async (silent = false) => {
         if (!silent) setLoadingDetails(true);
         setDetailsError("");
         setAttachmentError("");
+        setReviewInformationError("");
         const results = await Promise.allSettled([
             api.get("/api/workflow/grievances/" + grievance.id + "/resolution"),
             api.get("/api/workflow/grievances/" + grievance.id + "/attachments"),
+            api.get("/api/grievances/" + grievance.id + "/review-information"),
         ]);
 
         if (results[0].status === "fulfilled") {
@@ -232,6 +239,12 @@ function CitizenGrievanceDetailView({ grievance }) {
         } else {
             setAttachmentError(getErrorMessage(results[1].reason));
         }
+
+        if (results[2].status === "fulfilled") {
+            setReviewInformation(results[2].value.data || null);
+        } else {
+            setReviewInformationError(getErrorMessage(results[2].reason));
+        }
         if (!silent) setLoadingDetails(false);
     }, [grievance.id]);
 
@@ -240,6 +253,36 @@ function CitizenGrievanceDetailView({ grievance }) {
         const interval = window.setInterval(() => loadDetails(true), 30000);
         return () => window.clearInterval(interval);
     }, [loadDetails]);
+
+    const submitReviewResponse = async (event) => {
+        event.preventDefault();
+        const responseText = reviewResponse.trim();
+        if (responseText.length < 10) {
+            setReviewInformationError("Please provide at least 10 characters of useful information.");
+            return;
+        }
+        setSubmittingReviewResponse(true);
+        setReviewInformationError("");
+        setReviewResponseMessage("");
+        try {
+            const result = await api.post("/api/grievances/" + grievance.id + "/review-response", {
+                response: responseText,
+            });
+            setReviewInformation((current) => ({
+                ...(current || {}),
+                requested: true,
+                pending: false,
+                response: responseText,
+                responded_at: result.data.responded_at,
+            }));
+            setReviewResponse("");
+            setReviewResponseMessage(result.data.message || "Your response was sent to the review team.");
+        } catch (err) {
+            setReviewInformationError(getErrorMessage(err));
+        } finally {
+            setSubmittingReviewResponse(false);
+        }
+    };
 
     const key = normalizeStatus(grievance.status);
     const statusMessage = getStatusMessage(grievance.status, resolution, grievance);
@@ -284,6 +327,60 @@ function CitizenGrievanceDetailView({ grievance }) {
                 <Notice tone="warn" title="Sensitive grievance">
                     This complaint is being handled under additional privacy and review rules.
                 </Notice>
+            )}
+
+            {reviewInformationError && <Notice tone="error">{reviewInformationError}</Notice>}
+            {reviewResponseMessage && <Notice tone="success">{reviewResponseMessage}</Notice>}
+            {reviewInformation?.requested && (
+                <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-sm sm:p-6">
+                    <div className="flex items-start gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+                            <FileText size={19} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                            <h2 className="text-base font-bold text-amber-950">Additional information requested</h2>
+                            <p className="mt-1 text-xs leading-5 text-amber-900/75">
+                                The System Admin needs the information below to continue reviewing your grievance.
+                            </p>
+                            <div className="mt-3 rounded-xl border border-amber-200 bg-white/80 p-3 text-sm leading-6 text-slate-700">
+                                {reviewInformation.request_note}
+                            </div>
+                            {reviewInformation.pending ? (
+                                <form onSubmit={submitReviewResponse} className="mt-4 space-y-3">
+                                    <label className="block text-sm font-semibold text-slate-800">
+                                        Your response
+                                        <textarea
+                                            value={reviewResponse}
+                                            onChange={(event) => setReviewResponse(event.target.value)}
+                                            minLength={10}
+                                            maxLength={3000}
+                                            rows={4}
+                                            required
+                                            placeholder="Please provide the requested details. Avoid sharing passwords or unrelated sensitive information."
+                                            className="mt-1 w-full rounded-xl border border-amber-200 bg-white px-3 py-3 text-sm font-normal text-slate-700 outline-none transition focus:border-amber-400 focus:ring-4 focus:ring-amber-100"
+                                        />
+                                    </label>
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <p className="text-[11px] text-amber-900/70">Your response will be visible to the authorized review team.</p>
+                                        <button
+                                            type="submit"
+                                            disabled={submittingReviewResponse || reviewResponse.trim().length < 10}
+                                            className="inline-flex items-center gap-2 rounded-xl bg-amber-800 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-900 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            <Send size={15} /> {submittingReviewResponse ? "Sending…" : "Send response"}
+                                        </button>
+                                    </div>
+                                </form>
+                            ) : (
+                                <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                                    <p className="text-xs font-bold text-emerald-800">Your response has been sent</p>
+                                    <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">{reviewInformation.response}</p>
+                                    {reviewInformation.responded_at && <p className="mt-2 text-[11px] text-slate-500">Sent {formatDateTime(reviewInformation.responded_at)}</p>}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </section>
             )}
 
             <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
