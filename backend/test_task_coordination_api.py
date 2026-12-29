@@ -419,9 +419,21 @@ class DepartmentTaskApiIntegrationTests(unittest.TestCase):
             json={"completion_note": "The damaged pipe has been repaired and tested."},
         )
         self.assertEqual(completion.status_code, 200, completion.text)
-        self.assertEqual(completion.json()["status"], "completed")
+        self.assertEqual(completion.json()["status"], "awaiting_department")
+        self.assertEqual(completion.json()["released_dependent_task_ids"], [])
+
+        still_blocked = self.client.get(f"/api/coordination/tasks/{road_task['id']}")
+        self.assertEqual(still_blocked.json()["status"], "blocked")
+
+        self._act_as("water_admin")
+        approval = self.client.post(
+            f"/api/coordination/tasks/{pipe_task['id']}/approve",
+            json={"review_note": "Repair and pressure test verified."},
+        )
+        self.assertEqual(approval.status_code, 200, approval.text)
+        self.assertEqual(approval.json()["status"], "completed")
         self.assertEqual(
-            completion.json()["released_dependent_task_ids"],
+            approval.json()["released_dependent_task_ids"],
             [road_task["id"]],
         )
 
@@ -433,6 +445,91 @@ class DepartmentTaskApiIntegrationTests(unittest.TestCase):
             self.assertEqual(stored_road_task.status, "ready")
             # Departmental tasks must not create extra parent Resolution rows.
             self.assertEqual(db.query(Resolution).count(), 0)
+        finally:
+            db.close()
+
+    def test_department_admin_can_request_rework_and_approve_resubmission(self):
+        task = self._create_task(
+            department_id=self.water_department_id,
+            title="Repair the damaged water connection",
+            officer_id=self.water_officer_id,
+        )
+
+        self._act_as("water_officer")
+        progress = self.client.post(
+            f"/api/coordination/tasks/{task['id']}/progress",
+            json={"note": "Isolated the damaged connection and began repairs."},
+        )
+        self.assertEqual(progress.status_code, 200, progress.text)
+        submitted = self.client.post(
+            f"/api/coordination/tasks/{task['id']}/complete",
+            json={"completion_note": "The connection was repaired and pressure tested."},
+        )
+        self.assertEqual(submitted.status_code, 200, submitted.text)
+        self.assertEqual(submitted.json()["status"], "awaiting_department")
+
+        self._act_as("system_admin")
+        forbidden_approval = self.client.post(
+            f"/api/coordination/tasks/{task['id']}/approve",
+            json={"review_note": "Not the owning department."},
+        )
+        self.assertEqual(forbidden_approval.status_code, 403)
+
+        self._act_as("roads_admin")
+        wrong_department = self.client.post(
+            f"/api/coordination/tasks/{task['id']}/approve",
+            json={"review_note": "Not owned by Roads."},
+        )
+        self.assertEqual(wrong_department.status_code, 404)
+
+        self._act_as("water_admin")
+        rework = self.client.post(
+            f"/api/coordination/tasks/{task['id']}/request-rework",
+            json={"review_note": "Attach a clear post-repair inspection record."},
+        )
+        self.assertEqual(rework.status_code, 200, rework.text)
+        self.assertEqual(rework.json()["status"], "rework_required")
+        self.assertEqual(
+            rework.json()["department_review_note"],
+            "Attach a clear post-repair inspection record.",
+        )
+
+        self._act_as("water_officer")
+        revised_progress = self.client.post(
+            f"/api/coordination/tasks/{task['id']}/progress",
+            json={"note": "Added the requested inspection and photo evidence."},
+        )
+        self.assertEqual(revised_progress.status_code, 200, revised_progress.text)
+        self.assertEqual(revised_progress.json()["status"], "in_progress")
+        resubmitted = self.client.post(
+            f"/api/coordination/tasks/{task['id']}/complete",
+            json={"completion_note": "Inspection record attached and repair retested."},
+        )
+        self.assertEqual(resubmitted.status_code, 200, resubmitted.text)
+        self.assertEqual(resubmitted.json()["status"], "awaiting_department")
+
+        self._act_as("water_admin")
+        approved = self.client.post(
+            f"/api/coordination/tasks/{task['id']}/approve",
+            json={"review_note": "Revised inspection evidence verified."},
+        )
+        self.assertEqual(approved.status_code, 200, approved.text)
+        self.assertEqual(approved.json()["status"], "completed")
+        self.assertEqual(approved.json()["completed_by_user_id"], self.water_officer_id)
+        self.assertEqual(
+            approved.json()["department_reviewed_by_user_id"],
+            self.actors["water_admin"].id,
+        )
+
+        db = self.SessionLocal()
+        try:
+            events = db.query(AuditLog.action).filter(
+                AuditLog.task_id == task["id"]
+            ).order_by(AuditLog.id).all()
+            actions = [action for (action,) in events]
+            self.assertIn("task_completion_submitted", actions)
+            self.assertIn("task_rework_requested", actions)
+            self.assertIn("task_department_approved", actions)
         finally:
             db.close()
 
