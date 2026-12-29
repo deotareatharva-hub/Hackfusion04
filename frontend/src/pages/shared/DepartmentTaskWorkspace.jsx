@@ -115,9 +115,9 @@ function DepartmentTaskCard({
                 <Notice tone="warn" className="mt-3">{task.transfer_locked_reason}</Notice>
             )}
 
-            {isOfficer && task.status === "rework_required" && (
+            {isOfficer && task.department_review_note && ["rework_required", "in_progress"].includes(task.status) && (
                 <Notice tone="warn" title="Department requested rework" className="mt-3">
-                    {task.department_review_note || "Review the department's feedback, update the work and submit completion again."}
+                    {task.department_review_note}
                 </Notice>
             )}
 
@@ -417,7 +417,7 @@ function DepartmentTaskWorkspace() {
                 evidence: [],
             });
             updateTaskValue(setCompletionNotes, task.id, "");
-            setMessage(`Task #${task.id} completion submitted. Its dependent tasks are refreshed automatically.`);
+            setMessage(`Task #${task.id} was submitted for department approval. Dependent tasks unlock only after approval.`);
             await load();
         } catch (err) {
             const message = getErrorMessage(err);
