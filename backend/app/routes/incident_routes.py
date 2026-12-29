@@ -316,6 +316,20 @@ def list_incidents(
             resolution_stage = "mixed"
         else:
             resolution_stage = "not_started"
+
+        # Shared Incidents is the active coordination queue. Once the officer
+        # submits completion, the individual grievances move to Resolution
+        # Approvals (and later citizen confirmation); do not keep the same work
+        # visible as an active incident at the same time.
+        if resolution_stage in {
+            "awaiting_department",
+            "mixed_department_review",
+            "awaiting_citizen",
+            "citizen_feedback",
+            "resolved",
+        }:
+            continue
+
         can_assign = (
             (incident.status or "").lower() not in {"resolved", "closed"}
             and all(not g.requires_human_review and (g.status or "").lower() in {"submitted", "assigned"} for g in all_grievances)
