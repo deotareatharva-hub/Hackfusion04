@@ -15,13 +15,6 @@ const WELCOME = {
     system_admin: "System administration console",
 };
 
-const NOTIFICATION_HOME = {
-    citizen: "/citizen/notifications",
-    department_admin: "/department-admin/notifications",
-    officer: "/officer/notifications",
-    system_admin: "/admin/notifications",
-};
-
 function Navbar({ setSidebarOpen }) {
     const { user } = useAuth();
     const { unreadCount } = useNotifications();
