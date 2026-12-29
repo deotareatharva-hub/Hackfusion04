@@ -16,6 +16,7 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.department import Department
 from app.models.grievance import Grievance
+from app.models.task_coordination import GrievanceTask
 from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.user import User
 from app.models.user_security import StaffInvitation
@@ -121,6 +122,28 @@ def _get_resolution(db: Session, grievance_id: int) -> Resolution:
     if not resolution:
         raise HTTPException(status_code=404, detail="No officer has been assigned to this grievance yet.")
     return resolution
+
+
+def _require_department_tasks_completed(db: Session, grievance_id: int) -> None:
+    """Prevent the existing single-resolution workflow bypassing required sub-tasks."""
+    pending_ids = [
+        task_id
+        for (task_id,) in db.query(GrievanceTask.id).filter(
+            GrievanceTask.grievance_id == grievance_id,
+            GrievanceTask.required_for_closure.is_(True),
+            GrievanceTask.status != "completed",
+        ).order_by(GrievanceTask.id).all()
+    ]
+    if pending_ids:
+        preview = ", ".join(str(task_id) for task_id in pending_ids[:10])
+        suffix = "…" if len(pending_ids) > 10 else ""
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This grievance cannot proceed to resolution until all required "
+                f"departmental tasks are completed. Pending task IDs: {preview}{suffix}"
+            ),
+        )
 
 
 def _can_access_grievance(db: Session, user: User, grievance: Grievance) -> bool:
@@ -844,6 +867,7 @@ def complete_resolution(
     previous_grievance_status = grievance.status
     if resolution.status != "in_progress" or not resolution.start_at:
         raise HTTPException(status_code=409, detail="Start the task before submitting completion.")
+    _require_department_tasks_completed(db, grievance.id)
     resolution.resolution_message = data.resolution_message.strip()
     resolution.completed_at = datetime.now(timezone.utc)
     resolution.completed_by_user_id = current_user.id
@@ -885,6 +909,7 @@ def approve_resolution(
     previous_grievance_status = grievance.status
     if resolution.status != "awaiting_department":
         raise HTTPException(status_code=409, detail="This resolution is not waiting for department approval.")
+    _require_department_tasks_completed(db, grievance.id)
     resolution.department_approved_at = datetime.now(timezone.utc)
     resolution.department_approved_by_user_id = current_user.id
     resolution.department_review_note = data.review_note.strip() if data.review_note else None
@@ -946,6 +971,7 @@ def confirm_resolution(
     previous_grievance_status = grievance.status
     if resolution.status != "awaiting_citizen":
         raise HTTPException(status_code=409, detail="This grievance is not waiting for citizen confirmation.")
+    _require_department_tasks_completed(db, grievance.id)
     resolution.status = "resolved"
     resolution.citizen_confirmed_at = datetime.now(timezone.utc)
     resolution.citizen_confirmed_by_user_id = current_user.id
