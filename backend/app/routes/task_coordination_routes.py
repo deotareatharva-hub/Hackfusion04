@@ -1,0 +1,839 @@
+"""Department task coordination APIs.
+
+The parent grievance remains the citizen-facing case. These endpoints manage
+its independent departmental work items without creating extra Resolution rows.
+"""
+
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.dependencies import get_current_user
+from app.models.audit_log import AuditLog
+from app.models.department import Department
+from app.models.grievance import Grievance
+from app.models.role_profiles import DepartmentAdmin, Officer
+from app.models.task_coordination import (
+    GrievanceTask,
+    TaskDependency,
+    TaskEscalation,
+    TaskTransferHistory,
+)
+from app.models.user import User
+from app.models.workflow import Notification
+from app.schemas.task_coordination import (
+    GrievanceTaskCreate,
+    TaskAssignmentRequest,
+    TaskCompletionRequest,
+    TaskDependencyCreate,
+    TaskEscalationDecisionRequest,
+    TaskProgressRequest,
+    TaskTransferRequest,
+)
+from app.services.task_coordination import (
+    dependency_would_create_cycle,
+    handoff_loop_detected,
+)
+
+
+router = APIRouter(prefix="/api/coordination", tags=["Department task coordination"])
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _department_for_admin(db: Session, user: User) -> int:
+    profile = db.query(DepartmentAdmin).filter(
+        DepartmentAdmin.user_id == user.id
+    ).first()
+    if not profile:
+        raise HTTPException(status_code=403, detail="Department admin profile is missing.")
+    return profile.department_id
+
+
+def _get_task(db: Session, task_id: int, *, lock: bool = False) -> GrievanceTask:
+    query = db.query(GrievanceTask).filter(GrievanceTask.id == task_id)
+    if lock:
+        query = query.with_for_update()
+    task = query.first()
+    if not task:
+        raise HTTPException(status_code=404, detail="Department task not found.")
+    return task
+
+
+def _get_department(db: Session, department_id: int) -> Department:
+    department = db.query(Department).filter(
+        Department.id == department_id,
+        Department.is_active.is_(True),
+    ).first()
+    if not department:
+        raise HTTPException(status_code=404, detail="Active department not found.")
+    return department
+
+
+def _require_task_access(db: Session, user: User, task: GrievanceTask) -> None:
+    if user.role == "system_admin":
+        return
+    if user.role == "department_admin":
+        if task.department_id == _department_for_admin(db, user):
+            return
+        raise HTTPException(status_code=404, detail="Department task not found.")
+    if user.role == "officer" and task.assigned_officer_id == user.id:
+        return
+    raise HTTPException(status_code=403, detail="You are not authorized to access this department task.")
+
+
+def _valid_officer(db: Session, officer_id: int, department_id: int) -> User:
+    row = (
+        db.query(User, Officer)
+        .join(Officer, Officer.user_id == User.id)
+        .filter(
+            User.id == officer_id,
+            User.role == "officer",
+            User.is_active.is_(True),
+            Officer.department_id == department_id,
+            Officer.activation_pending.is_(False),
+            Officer.availability_status.in_(["available", "busy"]),
+        )
+        .first()
+    )
+    if not row:
+        raise HTTPException(
+            status_code=422,
+            detail="Select an active officer belonging to the task's department.",
+        )
+    return row[0]
+
+
+def _audit(
+    db: Session,
+    task: GrievanceTask,
+    actor: User,
+    action: str,
+    details: dict,
+) -> None:
+    db.add(AuditLog(
+        task_id=task.id,
+        grievance_id=task.grievance_id,
+        actor_user_id=actor.id,
+        action=action,
+        details=details,
+    ))
+
+
+def _notify_user(
+    db: Session,
+    user_id: int,
+    task: GrievanceTask,
+    title: str,
+    message: str,
+    notification_type: str = "task",
+) -> None:
+    db.add(Notification(
+        user_id=user_id,
+        grievance_id=task.grievance_id,
+        task_id=task.id,
+        type=notification_type,
+        title=title[:160],
+        message=message[:1000],
+    ))
+
+
+def _notify_department_admins(
+    db: Session,
+    department_id: int,
+    task: GrievanceTask,
+    title: str,
+    message: str,
+) -> None:
+    admin_ids = db.query(DepartmentAdmin.user_id).filter(
+        DepartmentAdmin.department_id == department_id
+    ).all()
+    for (user_id,) in admin_ids:
+        _notify_user(db, user_id, task, title, message)
+
+
+def _notify_system_admins(
+    db: Session,
+    task: GrievanceTask,
+    title: str,
+    message: str,
+) -> int | None:
+    admin_ids = db.query(User.id).filter(
+        User.role == "system_admin",
+        User.is_active.is_(True),
+    ).order_by(User.id).all()
+    for (user_id,) in admin_ids:
+        _notify_user(db, user_id, task, title, message, "escalation")
+    return admin_ids[0][0] if admin_ids else None
+
+
+def _dependencies_complete(db: Session, task_id: int) -> bool:
+    statuses = (
+        db.query(GrievanceTask.status)
+        .join(TaskDependency, TaskDependency.depends_on_task_id == GrievanceTask.id)
+        .filter(TaskDependency.task_id == task_id)
+        .all()
+    )
+    return all(status == "completed" for (status,) in statuses)
+
+
+def _refresh_ready_dependents(db: Session, completed_task: GrievanceTask) -> list[int]:
+    """Release tasks whose complete prerequisite set is now satisfied."""
+    dependency_rows = db.query(TaskDependency).filter(
+        TaskDependency.depends_on_task_id == completed_task.id
+    ).all()
+    released_ids: list[int] = []
+    for dependency in dependency_rows:
+        dependent = db.query(GrievanceTask).filter(
+            GrievanceTask.id == dependency.task_id
+        ).with_for_update().first()
+        if not dependent or dependent.status != "blocked":
+            continue
+        if not _dependencies_complete(db, dependent.id):
+            continue
+        dependent.status = "ready"
+        released_ids.append(dependent.id)
+        _audit(
+            db,
+            dependent,
+            # System-generated state transition is attributed to the actor who
+            # completed the prerequisite task.
+            db.query(User).filter(User.id == completed_task.completed_by_user_id).first()
+            or db.query(User).filter(User.id == completed_task.created_by_user_id).first(),
+            "task_dependency_released",
+            {"completed_prerequisite_task_id": completed_task.id},
+        ) if (completed_task.completed_by_user_id or completed_task.created_by_user_id) else None
+        message = (
+            f"Task #{dependent.id} is ready because prerequisite task "
+            f"#{completed_task.id} has been completed."
+        )
+        if dependent.assigned_officer_id:
+            _notify_user(
+                db, dependent.assigned_officer_id, dependent,
+                "Department task is ready", message,
+            )
+        _notify_department_admins(
+            db, dependent.department_id, dependent,
+            "Department task is ready", message,
+        )
+    return released_ids
+
+
+def _task_payload(db: Session, task: GrievanceTask) -> dict:
+    department = db.query(Department).filter(
+        Department.id == task.department_id
+    ).first()
+    officer = db.query(User).filter(
+        User.id == task.assigned_officer_id
+    ).first() if task.assigned_officer_id else None
+    dependency_rows = db.query(TaskDependency).filter(
+        TaskDependency.task_id == task.id
+    ).order_by(TaskDependency.id).all()
+    dependencies = []
+    for dependency in dependency_rows:
+        prerequisite = db.query(GrievanceTask).filter(
+            GrievanceTask.id == dependency.depends_on_task_id
+        ).first()
+        if prerequisite:
+            dependencies.append({
+                "task_id": prerequisite.id,
+                "title": prerequisite.title,
+                "department_id": prerequisite.department_id,
+                "status": prerequisite.status,
+            })
+    return {
+        "id": task.id,
+        "grievance_id": task.grievance_id,
+        "title": task.title,
+        "description": task.description,
+        "department_id": task.department_id,
+        "department_name": department.name if department else None,
+        "assigned_officer_id": task.assigned_officer_id,
+        "assigned_officer_name": officer.full_name if officer else None,
+        "created_by_user_id": task.created_by_user_id,
+        "deadline": task.deadline,
+        "status": task.status,
+        "priority": task.priority,
+        "required_for_closure": task.required_for_closure,
+        "completion_note": task.completion_note,
+        "completion_evidence": task.completion_evidence or [],
+        "completed_at": task.completed_at,
+        "completed_by_user_id": task.completed_by_user_id,
+        "progress_revision": task.progress_revision,
+        "last_progress_at": task.last_progress_at,
+        "is_transfer_locked": task.is_transfer_locked,
+        "transfer_locked_at": task.transfer_locked_at,
+        "transfer_locked_reason": task.transfer_locked_reason,
+        "dependencies": dependencies,
+        "created_at": task.created_at,
+        "updated_at": task.updated_at,
+    }
+
+
+def _escalation_payload(db: Session, escalation: TaskEscalation) -> dict:
+    task = db.query(GrievanceTask).filter(
+        GrievanceTask.id == escalation.task_id
+    ).first()
+    assigned_to = db.query(User).filter(
+        User.id == escalation.assigned_to_user_id
+    ).first() if escalation.assigned_to_user_id else None
+    final_department = db.query(Department).filter(
+        Department.id == escalation.final_department_id
+    ).first() if escalation.final_department_id else None
+    return {
+        "id": escalation.id,
+        "task_id": escalation.task_id,
+        "task": _task_payload(db, task) if task else None,
+        "escalation_type": escalation.escalation_type,
+        "reason": escalation.reason,
+        "transfer_path": escalation.transfer_path or [],
+        "status": escalation.status,
+        "assigned_to_user_id": escalation.assigned_to_user_id,
+        "assigned_to_name": assigned_to.full_name if assigned_to else None,
+        "final_department_id": escalation.final_department_id,
+        "final_department_name": final_department.name if final_department else None,
+        "decision_by_user_id": escalation.decision_by_user_id,
+        "decision_reason": escalation.decision_reason,
+        "detected_at": escalation.detected_at,
+        "resolved_at": escalation.resolved_at,
+    }
+
+
+@router.get("/grievances/{grievance_id}/tasks")
+def list_grievance_tasks(
+    grievance_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    grievance = db.query(Grievance).filter(
+        Grievance.id == grievance_id
+    ).first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="Grievance not found.")
+
+    query = db.query(GrievanceTask).filter(
+        GrievanceTask.grievance_id == grievance_id
+    )
+    if current_user.role == "system_admin":
+        pass
+    elif current_user.role == "department_admin":
+        query = query.filter(
+            GrievanceTask.department_id == _department_for_admin(db, current_user)
+        )
+    elif current_user.role == "officer":
+        query = query.filter(
+            GrievanceTask.assigned_officer_id == current_user.id
+        )
+    else:
+        raise HTTPException(status_code=403, detail="Staff access is required to view departmental tasks.")
+
+    tasks = query.order_by(GrievanceTask.created_at, GrievanceTask.id).all()
+    return [_task_payload(db, task) for task in tasks]
+
+
+@router.post("/grievances/{grievance_id}/tasks", status_code=201)
+def create_grievance_task(
+    grievance_id: int,
+    data: GrievanceTaskCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in {"system_admin", "department_admin"}:
+        raise HTTPException(status_code=403, detail="Only a system admin or department admin can create departmental tasks.")
+
+    grievance = db.query(Grievance).filter(
+        Grievance.id == grievance_id
+    ).with_for_update().first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="Grievance not found.")
+    if grievance.requires_human_review or not grievance.department_id:
+        raise HTTPException(status_code=409, detail="This grievance must complete its initial review and department routing before departmental tasks can be created.")
+    if grievance.status in {
+        "pending_review", "awaiting_department", "awaiting_citizen",
+        "resolved", "rejected", "closed", "cancelled",
+    }:
+        raise HTTPException(status_code=409, detail="Departmental tasks cannot be added at this grievance stage.")
+    if data.deadline <= _now():
+        raise HTTPException(status_code=422, detail="Task deadline must be in the future.")
+
+    department = _get_department(db, data.department_id)
+    if current_user.role == "department_admin":
+        owning_department_id = _department_for_admin(db, current_user)
+        if department.id != owning_department_id:
+            raise HTTPException(status_code=403, detail="Department admins can create tasks only for their own department.")
+
+    if len(set(data.dependency_task_ids)) != len(data.dependency_task_ids):
+        raise HTTPException(status_code=422, detail="A prerequisite task may be included only once.")
+
+    prerequisites = []
+    if data.dependency_task_ids:
+        prerequisites = db.query(GrievanceTask).filter(
+            GrievanceTask.id.in_(data.dependency_task_ids),
+            GrievanceTask.grievance_id == grievance_id,
+        ).all()
+        if len(prerequisites) != len(data.dependency_task_ids):
+            raise HTTPException(status_code=422, detail="Every prerequisite must belong to this grievance.")
+    if data.assigned_officer_id:
+        _valid_officer(db, data.assigned_officer_id, department.id)
+
+    blocked = any(item.status != "completed" for item in prerequisites)
+    task = GrievanceTask(
+        grievance_id=grievance_id,
+        title=data.title.strip(),
+        description=data.description.strip() if data.description else None,
+        department_id=department.id,
+        assigned_officer_id=data.assigned_officer_id,
+        created_by_user_id=current_user.id,
+        deadline=data.deadline,
+        status="blocked" if blocked else "ready",
+        priority=data.priority,
+        required_for_closure=data.required_for_closure,
+    )
+    db.add(task)
+    db.flush()
+
+    for prerequisite in prerequisites:
+        db.add(TaskDependency(
+            task_id=task.id,
+            depends_on_task_id=prerequisite.id,
+            created_by_user_id=current_user.id,
+        ))
+
+    _audit(db, task, current_user, "task_created", {
+        "department_id": department.id,
+        "deadline": data.deadline.isoformat(),
+        "dependency_task_ids": data.dependency_task_ids,
+        "required_for_closure": data.required_for_closure,
+    })
+    if data.assigned_officer_id:
+        _notify_user(
+            db, data.assigned_officer_id, task,
+            "New departmental task assigned",
+            f"You have been assigned task #{task.id}: {task.title}.",
+        )
+    else:
+        _notify_department_admins(
+            db, department.id, task,
+            "New departmental task created",
+            f"Task #{task.id} is ready for assignment in your department.",
+        )
+
+    db.commit()
+    db.refresh(task)
+    return _task_payload(db, task)
+
+
+@router.get("/tasks/{task_id}")
+def get_department_task(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = _get_task(db, task_id)
+    _require_task_access(db, current_user, task)
+    return _task_payload(db, task)
+
+
+@router.post("/tasks/{task_id}/dependencies", status_code=201)
+def add_task_dependency(
+    task_id: int,
+    data: TaskDependencyCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = _get_task(db, task_id, lock=True)
+    prerequisite = _get_task(db, data.depends_on_task_id)
+    if current_user.role == "department_admin":
+        department_id = _department_for_admin(db, current_user)
+        if task.department_id != department_id or prerequisite.department_id != department_id:
+            raise HTTPException(status_code=403, detail="Department admins can link dependencies only between tasks owned by their department.")
+    elif current_user.role != "system_admin":
+        raise HTTPException(status_code=403, detail="Only a system admin or authorized department admin can change dependencies.")
+
+    if task.grievance_id != prerequisite.grievance_id:
+        raise HTTPException(status_code=422, detail="Dependencies must belong to the same parent grievance.")
+    if task.status not in {"ready", "blocked"} or task.progress_revision > 0:
+        raise HTTPException(status_code=409, detail="Dependencies cannot be changed after work has started.")
+    if task.is_transfer_locked:
+        raise HTTPException(status_code=423, detail="This task is transfer-locked pending senior review.")
+    existing = db.query(TaskDependency).filter(
+        TaskDependency.task_id == task.id,
+        TaskDependency.depends_on_task_id == prerequisite.id,
+    ).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="This dependency already exists.")
+
+    edges = db.query(
+        TaskDependency.task_id,
+        TaskDependency.depends_on_task_id,
+    ).all()
+    if dependency_would_create_cycle(edges, task.id, prerequisite.id):
+        raise HTTPException(status_code=422, detail="This dependency would create a cycle. Task dependencies must form an acyclic graph.")
+
+    db.add(TaskDependency(
+        task_id=task.id,
+        depends_on_task_id=prerequisite.id,
+        created_by_user_id=current_user.id,
+    ))
+    if prerequisite.status != "completed":
+        task.status = "blocked"
+    _audit(db, task, current_user, "task_dependency_added", {
+        "depends_on_task_id": prerequisite.id,
+    })
+    db.commit()
+    db.refresh(task)
+    return _task_payload(db, task)
+
+
+@router.post("/tasks/{task_id}/assign")
+def assign_department_task(
+    task_id: int,
+    data: TaskAssignmentRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = _get_task(db, task_id, lock=True)
+    if current_user.role == "department_admin":
+        if task.department_id != _department_for_admin(db, current_user):
+            raise HTTPException(status_code=404, detail="Department task not found.")
+    elif current_user.role != "system_admin":
+        raise HTTPException(status_code=403, detail="Only a system admin or the task's department admin can assign an officer.")
+
+    if task.is_transfer_locked:
+        raise HTTPException(status_code=423, detail="This task is transfer-locked pending senior review.")
+    if task.status not in {"ready", "in_progress"}:
+        raise HTTPException(status_code=409, detail="Only ready or in-progress tasks can be assigned.")
+    officer = _valid_officer(db, data.officer_id, task.department_id)
+    previous_officer_id = task.assigned_officer_id
+    task.assigned_officer_id = officer.id
+    _audit(db, task, current_user, "task_assigned", {
+        "previous_officer_id": previous_officer_id,
+        "assigned_officer_id": officer.id,
+    })
+    _notify_user(
+        db, officer.id, task,
+        "Departmental task assigned",
+        f"You are now responsible for task #{task.id}: {task.title}.",
+    )
+    db.commit()
+    db.refresh(task)
+    return _task_payload(db, task)
+
+
+@router.post("/tasks/{task_id}/progress")
+def update_task_progress(
+    task_id: int,
+    data: TaskProgressRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = _get_task(db, task_id, lock=True)
+    _require_task_access(db, current_user, task)
+    if current_user.role != "officer" or task.assigned_officer_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the officer assigned to this task can record work progress.")
+    if task.is_transfer_locked:
+        raise HTTPException(status_code=423, detail="This task is transfer-locked pending senior review.")
+    if task.status not in {"ready", "in_progress"}:
+        raise HTTPException(status_code=409, detail="This task is not ready for work.")
+    if not _dependencies_complete(db, task.id):
+        task.status = "blocked"
+        db.commit()
+        raise HTTPException(status_code=409, detail="This task is blocked until all prerequisite tasks are completed.")
+
+    task.status = "in_progress"
+    task.progress_revision += 1
+    task.last_progress_at = _now()
+    _audit(db, task, current_user, "task_progress_recorded", {
+        "progress_revision": task.progress_revision,
+        "note": data.note.strip(),
+        "evidence": data.evidence,
+    })
+    db.commit()
+    db.refresh(task)
+    return _task_payload(db, task)
+
+
+@router.post("/tasks/{task_id}/complete")
+def complete_department_task(
+    task_id: int,
+    data: TaskCompletionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = _get_task(db, task_id, lock=True)
+    _require_task_access(db, current_user, task)
+    if current_user.role != "officer" or task.assigned_officer_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the officer assigned to this task can complete it.")
+    if task.is_transfer_locked:
+        raise HTTPException(status_code=423, detail="This task is transfer-locked pending senior review.")
+    if task.status != "in_progress":
+        raise HTTPException(status_code=409, detail="Record work progress before completing this task.")
+    if not _dependencies_complete(db, task.id):
+        raise HTTPException(status_code=409, detail="This task cannot be completed while prerequisites remain unfinished.")
+
+    now = _now()
+    task.status = "completed"
+    task.completion_note = data.completion_note.strip()
+    task.completion_evidence = data.evidence
+    task.completed_at = now
+    task.completed_by_user_id = current_user.id
+    task.progress_revision += 1
+    task.last_progress_at = now
+    _audit(db, task, current_user, "task_completed", {
+        "completion_note": task.completion_note,
+        "completion_evidence": data.evidence,
+        "progress_revision": task.progress_revision,
+    })
+    _notify_department_admins(
+        db, task.department_id, task,
+        "Departmental task completed",
+        f"Officer {current_user.full_name} completed task #{task.id}. Review its completion evidence.",
+    )
+    released_task_ids = _refresh_ready_dependents(db, task)
+    db.commit()
+    db.refresh(task)
+    result = _task_payload(db, task)
+    result["released_dependent_task_ids"] = released_task_ids
+    return result
+
+
+@router.post("/tasks/{task_id}/transfer")
+def transfer_department_task(
+    task_id: int,
+    data: TaskTransferRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = _get_task(db, task_id, lock=True)
+    if current_user.role == "department_admin":
+        if task.department_id != _department_for_admin(db, current_user):
+            raise HTTPException(status_code=404, detail="Department task not found.")
+    elif current_user.role != "system_admin":
+        raise HTTPException(status_code=403, detail="Only a system admin or the current department admin can transfer this task.")
+
+    if task.status in {"completed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Completed or cancelled tasks cannot be transferred.")
+    if task.is_transfer_locked:
+        raise HTTPException(status_code=423, detail="Further transfers are locked pending senior review.")
+    destination = _get_department(db, data.to_department_id)
+    source_department_id = task.department_id
+    if destination.id == source_department_id:
+        raise HTTPException(status_code=422, detail="The destination must be a different department.")
+
+    history = db.query(TaskTransferHistory).filter(
+        TaskTransferHistory.task_id == task.id
+    ).order_by(TaskTransferHistory.id).all()
+    snapshots = [
+        (item.from_department_id, item.to_department_id, item.progress_revision_at_transfer)
+        for item in history
+    ]
+    loop_detected = handoff_loop_detected(
+        snapshots,
+        destination.id,
+        task.progress_revision,
+    )
+
+    transfer = TaskTransferHistory(
+        task_id=task.id,
+        from_department_id=source_department_id,
+        to_department_id=destination.id,
+        transferred_by_user_id=current_user.id,
+        transfer_reason=data.reason.strip(),
+        progress_revision_at_transfer=task.progress_revision,
+    )
+    db.add(transfer)
+    task.department_id = destination.id
+    task.assigned_officer_id = None
+    task.status = "blocked" if not _dependencies_complete(db, task.id) else "ready"
+
+    transfer_path = [
+        {
+            "from_department_id": item.from_department_id,
+            "to_department_id": item.to_department_id,
+            "progress_revision_at_transfer": item.progress_revision_at_transfer,
+            "transfer_id": item.id,
+        }
+        for item in history
+    ]
+    transfer_path.append({
+        "from_department_id": source_department_id,
+        "to_department_id": destination.id,
+        "progress_revision_at_transfer": task.progress_revision,
+        "transfer_id": None,
+    })
+
+    escalation = None
+    if loop_detected:
+        reason = (
+            "The task has returned to a department that previously handed it off "
+            "without a recorded increase in meaningful work progress. Further "
+            "transfers are locked until a senior administrator reviews ownership."
+        )
+        senior_admin_id = _notify_system_admins(
+            db, task,
+            "Department task hand-off loop requires review",
+            f"Task #{task.id} has returned to a previous department without recorded work progress. Review ownership; no department has been presumed at fault.",
+        )
+        task.is_transfer_locked = True
+        task.transfer_locked_at = _now()
+        task.transfer_locked_reason = reason
+        escalation = TaskEscalation(
+            task_id=task.id,
+            escalation_type="handoff_loop",
+            reason=reason,
+            transfer_path=transfer_path,
+            status="open",
+            assigned_to_user_id=senior_admin_id,
+        )
+        db.add(escalation)
+        _notify_department_admins(
+            db, source_department_id, task,
+            "Task ownership review opened",
+            f"Task #{task.id} is transfer-locked for senior ownership review. Operational ownership remains with the current department until a decision.",
+        )
+        _notify_department_admins(
+            db, destination.id, task,
+            "Task ownership review opened",
+            f"Task #{task.id} is transfer-locked for senior ownership review. Operational ownership remains with the current department until a decision.",
+        )
+
+    _audit(db, task, current_user, "task_transferred", {
+        "from_department_id": source_department_id,
+        "to_department_id": destination.id,
+        "reason": data.reason.strip(),
+        "handoff_loop_detected": loop_detected,
+        "transfer_locked": loop_detected,
+    })
+    if not loop_detected:
+        _notify_department_admins(
+            db, destination.id, task,
+            "Departmental task received",
+            f"Task #{task.id} has been transferred to your department: {task.title}.",
+        )
+
+    db.commit()
+    db.refresh(task)
+    result = _task_payload(db, task)
+    result["handoff_loop_detected"] = loop_detected
+    result["escalation_id"] = escalation.id if escalation else None
+    return result
+
+
+@router.get("/tasks/{task_id}/history")
+def get_department_task_history(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    task = _get_task(db, task_id)
+    _require_task_access(db, current_user, task)
+    transfers = db.query(TaskTransferHistory).filter(
+        TaskTransferHistory.task_id == task.id
+    ).order_by(TaskTransferHistory.id).all()
+    transfer_history = []
+    for item in transfers:
+        source = db.query(Department).filter(Department.id == item.from_department_id).first()
+        destination = db.query(Department).filter(Department.id == item.to_department_id).first()
+        transfer_history.append({
+            "id": item.id,
+            "from_department_id": item.from_department_id,
+            "from_department_name": source.name if source else None,
+            "to_department_id": item.to_department_id,
+            "to_department_name": destination.name if destination else None,
+            "transferred_by_user_id": item.transferred_by_user_id,
+            "reason": item.transfer_reason,
+            "progress_revision_at_transfer": item.progress_revision_at_transfer,
+            "created_at": item.created_at,
+        })
+    audit_rows = db.query(AuditLog).filter(
+        AuditLog.task_id == task.id
+    ).order_by(AuditLog.created_at, AuditLog.id).all()
+    work_history = [{
+        "id": row.id,
+        "actor_user_id": row.actor_user_id,
+        "action": row.action,
+        "details": row.details or {},
+        "created_at": row.created_at,
+    } for row in audit_rows]
+    return {
+        "task_id": task.id,
+        "transfers": transfer_history,
+        "events": work_history,
+    }
+
+
+@router.get("/escalations")
+def list_task_escalations(
+    status: str | None = Query(default="open"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in {"system_admin", "department_admin"}:
+        raise HTTPException(status_code=403, detail="Only system admins and department admins can view task escalations.")
+    if status is not None and status not in {"open", "acknowledged", "resolved", "dismissed"}:
+        raise HTTPException(status_code=422, detail="Invalid escalation status.")
+    query = db.query(TaskEscalation)
+    if current_user.role == "department_admin":
+        department_id = _department_for_admin(db, current_user)
+        query = query.join(
+            GrievanceTask, GrievanceTask.id == TaskEscalation.task_id
+        ).filter(GrievanceTask.department_id == department_id)
+    if status:
+        query = query.filter(TaskEscalation.status == status)
+    rows = query.order_by(TaskEscalation.detected_at.desc()).limit(200).all()
+    return [_escalation_payload(db, row) for row in rows]
+
+
+@router.post("/escalations/{escalation_id}/decision")
+def decide_task_escalation(
+    escalation_id: int,
+    data: TaskEscalationDecisionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "system_admin":
+        raise HTTPException(status_code=403, detail="Only a system admin can make the final ownership decision.")
+    escalation = db.query(TaskEscalation).filter(
+        TaskEscalation.id == escalation_id
+    ).with_for_update().first()
+    if not escalation:
+        raise HTTPException(status_code=404, detail="Task escalation not found.")
+    if escalation.status not in {"open", "acknowledged"}:
+        raise HTTPException(status_code=409, detail="This escalation has already been closed.")
+
+    task = _get_task(db, escalation.task_id, lock=True)
+    final_department = _get_department(db, data.final_department_id)
+    if task.status in {"completed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="This task is no longer eligible for an ownership change.")
+
+    previous_department_id = task.department_id
+    task.department_id = final_department.id
+    task.assigned_officer_id = None
+    task.is_transfer_locked = False
+    task.transfer_locked_at = None
+    task.transfer_locked_reason = None
+    task.status = "blocked" if not _dependencies_complete(db, task.id) else "ready"
+
+    escalation.status = "resolved"
+    escalation.final_department_id = final_department.id
+    escalation.decision_by_user_id = current_user.id
+    escalation.decision_reason = data.decision_reason.strip()
+    escalation.resolved_at = _now()
+    _audit(db, task, current_user, "task_ownership_decided", {
+        "escalation_id": escalation.id,
+        "previous_department_id": previous_department_id,
+        "final_department_id": final_department.id,
+        "decision_reason": data.decision_reason.strip(),
+    })
+    _notify_department_admins(
+        db, final_department.id, task,
+        "Senior ownership decision recorded",
+        f"Senior administration assigned task #{task.id} to your department. Review the task and continue its work.",
+    )
+    db.commit()
+    db.refresh(escalation)
+    return _escalation_payload(db, escalation)
