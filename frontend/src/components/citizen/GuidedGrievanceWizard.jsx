@@ -412,16 +412,17 @@ function GuidedGrievanceWizard({
         let cancelled = false;
         setLocationLoading((current) => ({ ...current, cities: true, talukas: true }));
         setLocationLoadError("");
-        Promise.all([
+        Promise.allSettled([
             fetchLocationOptions("cities", { districtCode: answers.district }),
             fetchLocationOptions("subdistricts", { districtCode: answers.district })
-        ]).then(([cities, talukas]) => {
-            if (!cancelled) {
-                setLocationCities(cities);
-                setLocationTalukas(talukas);
+        ]).then(([citiesResult, talukasResult]) => {
+            if (cancelled) return;
+            if (citiesResult.status === "fulfilled") setLocationCities(citiesResult.value);
+            if (talukasResult.status === "fulfilled") setLocationTalukas(talukasResult.value);
+            if (citiesResult.status === "rejected" || talukasResult.status === "rejected") {
+                setLocationLoadError(COPY[languageKey]?.locationLoadError || COPY.en.locationLoadError);
             }
-        }).catch(() => { if (!cancelled) setLocationLoadError(COPY[languageKey]?.locationLoadError || COPY.en.locationLoadError); })
-            .finally(() => { if (!cancelled) setLocationLoading((current) => ({ ...current, cities: false, talukas: false })); });
+        }).finally(() => { if (!cancelled) setLocationLoading((current) => ({ ...current, cities: false, talukas: false })); });
         return () => { cancelled = true; };
     }, [answers.district]);
 
@@ -950,6 +951,7 @@ function GuidedGrievanceWizard({
                                 </SectionField>
                             </div>
                         </div>
+                        {locationLoadError && <Notice tone="warn">{locationLoadError}</Notice>}
                         <div className="rounded-2xl border border-sage/15 bg-sage-light/10 p-4">
                             <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div className="flex items-center gap-2">
