@@ -92,6 +92,8 @@ class ManualWorkflowPolicyTests(unittest.TestCase):
                 "A water pipeline is leaking beside a drainage line. "
                 "Road excavation has caused the road to collapse."
             ),
+            "is_multi_department": True,
+            "multi_department_detection_status": "completed",
         }
         with patch("app.ai.nodes.policy.SessionLocal", return_value=session):
             result = policy_agent(state)
