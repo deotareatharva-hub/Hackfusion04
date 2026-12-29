@@ -298,16 +298,7 @@ function IncidentOverview({
                                             {t("Open shared resolution task")}
                                         </Button>
                                     )}
-                                    {scope === "department" && incident.resolution_stage === "awaiting_department" && (
-                                        <Button
-                                            icon={CheckCircle2}
-                                            onClick={() => approveSharedIncident(incident)}
-                                            loading={approvingId === incident.id}
-                                            disabled={approvingId === incident.id}
-                                        >
-                                            {t("Approve shared completion")}
-                                        </Button>
-                                    )}
+
                                 </div>
                                 <div className="mt-3 flex flex-wrap gap-2">
                                     {Object.entries(incident.impact_components || {}).map(([key, value]) => (
