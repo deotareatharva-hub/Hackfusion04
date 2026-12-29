@@ -50,16 +50,6 @@ PUBLIC_SAFETY_KEYWORDS = [
     "fire hazard",
 ]
 
-# A complaint involving multiple civic services needs coordination rather than
-# being silently treated as a single-department routine case.
-DEPARTMENT_ISSUE_KEYWORDS = {
-    "water": ["water supply", "drinking water", "water pipeline", "water contamination"],
-    "drainage": ["drainage", "sewage", "sewer", "manhole"],
-    "roads": ["road", "road excavation", "road collapse", "pothole"],
-    "electricity": ["electricity", "electric wire", "power supply", "transformer"],
-}
-
-
 def policy_agent(state: GrievanceState) -> GrievanceState:
     """Validate official category policy and flag reported safety/coordination risks."""
     db = SessionLocal()
@@ -146,18 +136,21 @@ def policy_agent(state: GrievanceState) -> GrievanceState:
                 "human verification is required before routine department routing."
             )
 
-        involved_departments = [
-            department
-            for department, keywords in DEPARTMENT_ISSUE_KEYWORDS.items()
-            if any(keyword in grievance_text for keyword in keywords)
-        ]
-        if len(involved_departments) > 1:
+        if state.get("multi_department_detection_status") == "unavailable":
+            policy_flags.append("MULTI_DEPARTMENT_DETECTION_UNAVAILABLE")
+            requires_human_review = True
             state["auto_resolution_allowed"] = False
+            human_review_reasons.append(
+                "The multi-department impact detector could not verify all affected services; "
+                "human review is required before routing."
+            )
+        elif state.get("is_multi_department") is True:
             policy_flags.append("MULTI_DEPARTMENT_ISSUE")
             requires_human_review = True
+            state["auto_resolution_allowed"] = False
             human_review_reasons.append(
-                "The complaint appears to involve multiple civic departments and "
-                "requires human coordination."
+                "Evidence-backed analysis identified multiple affected civic departments; "
+                "human coordination is required."
             )
 
         confidence = state.get("confidence")
