@@ -19,6 +19,8 @@ const FILTERS = [
     { key: "blocked", label: "Blocked" },
     { key: "ready", label: "Ready" },
     { key: "in_progress", label: "In progress" },
+    { key: "awaiting_department", label: "Awaiting approval" },
+    { key: "rework_required", label: "Rework required" },
     { key: "completed", label: "Completed" },
 ];
 
@@ -26,6 +28,8 @@ const TASK_STATUS = {
     blocked: "bg-amber-50 text-amber-800",
     ready: "bg-blue-50 text-blue-800",
     in_progress: "bg-sky-50 text-sky-800",
+    awaiting_department: "bg-violet-50 text-violet-800",
+    rework_required: "bg-amber-50 text-amber-800",
     completed: "bg-emerald-50 text-emerald-800",
     cancelled: "bg-slate-100 text-slate-600",
 };
@@ -44,6 +48,10 @@ function DepartmentTaskCard({
     onTransfer,
     onProgress,
     onComplete,
+    onApprove,
+    onRequestRework,
+    reviewNote,
+    setReviewNote,
     assignedOfficer,
     setAssignedOfficer,
     transferDepartment,
@@ -57,8 +65,9 @@ function DepartmentTaskCard({
 }) {
     const isDepartmentAdmin = role === "department_admin";
     const isOfficer = role === "officer";
-    const canWork = isOfficer && task.status !== "blocked" && ["ready", "in_progress"].includes(task.status);
-    const canManage = isDepartmentAdmin && !task.is_transfer_locked && ["ready", "in_progress"].includes(task.status);
+    const canWork = isOfficer && !task.is_transfer_locked && ["ready", "in_progress", "rework_required"].includes(task.status);
+    const canManage = isDepartmentAdmin && !task.is_transfer_locked && ["ready", "in_progress", "rework_required"].includes(task.status);
+    const awaitingDepartmentReview = isDepartmentAdmin && task.status === "awaiting_department";
 
     return (
         <article className="rounded-2xl border border-beige bg-white p-5 shadow-sm">
@@ -104,6 +113,62 @@ function DepartmentTaskCard({
 
             {task.is_transfer_locked && task.transfer_locked_reason && (
                 <Notice tone="warn" className="mt-3">{task.transfer_locked_reason}</Notice>
+            )}
+
+            {isOfficer && task.status === "rework_required" && (
+                <Notice tone="warn" title="Department requested rework" className="mt-3">
+                    {task.department_review_note || "Review the department's feedback, update the work and submit completion again."}
+                </Notice>
+            )}
+
+            {isDepartmentAdmin && task.status === "awaiting_department" && (
+                <Notice tone="warn" title="Completion submitted for approval" className="mt-3">
+                    The assigned officer has submitted this task. Review the completion summary and evidence before approving it or requesting rework.
+                </Notice>
+            )}
+
+            {awaitingDepartmentReview && (
+                <section className="mt-4 space-y-3 rounded-xl border border-violet-100 bg-violet-50/50 p-4">
+                    <div>
+                        <h4 className="text-sm font-semibold text-slate-900">Department completion review</h4>
+                        <p className="mt-1 text-xs text-slate-500">
+                            Submitted {task.completion_submitted_at ? new Date(task.completion_submitted_at).toLocaleString() : "recently"}
+                            {task.assigned_officer_name ? " by " + task.assigned_officer_name : ""}.
+                        </p>
+                    </div>
+                    <div className="rounded-lg border border-violet-100 bg-white p-3">
+                        <p className="text-xs font-semibold text-slate-700">Officer completion summary</p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">{task.completion_note || "No completion summary was provided."}</p>
+                        {task.completion_evidence?.length > 0 && (
+                            <p className="mt-2 text-xs text-slate-500">{task.completion_evidence.length} evidence item(s) attached.</p>
+                        )}
+                    </div>
+                    <label className="block text-sm font-medium text-slate-800">
+                        Review note
+                        <textarea
+                            value={reviewNote || ""}
+                            onChange={(event) => setReviewNote(task.id, event.target.value)}
+                            rows={3}
+                            maxLength={2000}
+                            placeholder="Optional approval note; required rework reason (minimum 10 characters)."
+                            className="mt-2 w-full rounded-lg border border-beige bg-white px-3 py-2 text-sm font-normal"
+                        />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                        <Button size="sm" icon={CheckCircle2} disabled={busy} loading={busy} onClick={() => onApprove(task)}>
+                            Approve completion
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={(reviewNote || "").trim().length < 10 || busy}
+                            loading={busy}
+                            onClick={() => onRequestRework(task)}
+                        >
+                            Request rework
+                        </Button>
+                    </div>
+                </section>
             )}
 
             {isDepartmentAdmin && (
@@ -214,7 +279,7 @@ function DepartmentTaskCard({
                             disabled={task.status !== "in_progress" || (completionNote || "").trim().length < 10 || busy}
                             loading={busy}
                             onClick={() => onComplete(task)}
-                        >Submit task completion</Button>
+                        >{task.status === "rework_required" ? "Resubmit for approval" : "Submit for department approval"}</Button>
                         {task.status !== "in_progress" && <p className="text-[11px] text-slate-500">Record progress before submitting completion.</p>}
                     </div>
                 </div>
@@ -237,6 +302,7 @@ function DepartmentTaskWorkspace() {
     const [transferReason, setTransferReason] = useState({});
     const [progressNotes, setProgressNotes] = useState({});
     const [completionNotes, setCompletionNotes] = useState({});
+    const [reviewNotes, setReviewNotes] = useState({});
     const [loading, setLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
     const [error, setError] = useState("");
@@ -362,10 +428,52 @@ function DepartmentTaskWorkspace() {
         }
     };
 
+    const approveTask = async (task) => {
+        setBusyId(task.id);
+        setError("");
+        setMessage("");
+        try {
+            await api.post("/api/coordination/tasks/" + task.id + "/approve", {
+                review_note: (reviewNotes[task.id] || "").trim() || null,
+            });
+            updateTaskValue(setReviewNotes, task.id, "");
+            setMessage("Task #" + task.id + " approved. Dependent tasks are released only after approval.");
+            await load();
+        } catch (err) {
+            const message = getErrorMessage(err);
+            await load();
+            setError(message);
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const requestRework = async (task) => {
+        const reviewNote = (reviewNotes[task.id] || "").trim();
+        if (reviewNote.length < 10) return;
+        setBusyId(task.id);
+        setError("");
+        setMessage("");
+        try {
+            await api.post("/api/coordination/tasks/" + task.id + "/request-rework", {
+                review_note: reviewNote,
+            });
+            updateTaskValue(setReviewNotes, task.id, "");
+            setMessage("Rework requested for task #" + task.id + ". The assigned officer has been notified.");
+            await load();
+        } catch (err) {
+            const message = getErrorMessage(err);
+            await load();
+            setError(message);
+        } finally {
+            setBusyId(null);
+        }
+    };
+
     const heading = isDepartmentAdmin ? "Departmental Tasks" : "My Department Tasks";
     const subtitle = isDepartmentAdmin
-        ? "Assign officers, transfer work with a recorded reason, and monitor dependencies for your department."
-        : "Record meaningful work progress and submit completion evidence for tasks assigned to you.";
+        ? "Assign officers, review submitted work, approve completion or request rework, and monitor dependencies."
+        : "Record work progress, respond to department feedback, and submit completion evidence for approval.";
 
     return (
         <div className="space-y-6">
@@ -423,6 +531,10 @@ function DepartmentTaskWorkspace() {
                                     onTransfer={transfer}
                                     onProgress={recordProgress}
                                     onComplete={complete}
+                                    onApprove={approveTask}
+                                    onRequestRework={requestRework}
+                                    reviewNote={reviewNotes[task.id]}
+                                    setReviewNote={(id, value) => updateTaskValue(setReviewNotes, id, value)}
                                     assignedOfficer={assignedOfficer[task.id]}
                                     setAssignedOfficer={(id, value) => updateTaskValue(setAssignedOfficer, id, value)}
                                     transferDepartment={transferDepartment[task.id]}
