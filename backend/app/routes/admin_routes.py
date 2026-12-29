@@ -409,6 +409,10 @@ class GrievanceReviewRequest(BaseModel):
     priority_override_reason: str | None = Field(default=None, max_length=2000)
 
 
+class GrievanceInformationRequest(BaseModel):
+    note: str = Field(min_length=10, max_length=2000)
+
+
 def _append_review_history(grievance: Grievance, actor: User, action: str, metadata: dict | None = None):
     history = list(grievance.review_history or [])
     history.append({
@@ -557,6 +561,54 @@ def release_grievance_review(
     return {"success": True, "review_stage": "queued"}
 
 
+@router.post("/grievances/{grievance_id}/request-information")
+def request_grievance_information(
+    grievance_id: int,
+    payload: GrievanceInformationRequest,
+    db: Session = Depends(get_db),
+    system_admin: User = Depends(require_system_admin),
+):
+    """Pause the review decision and ask the citizen for a specific clarification."""
+    grievance = db.query(Grievance).filter(
+        Grievance.id == grievance_id,
+        Grievance.status == "pending_review",
+    ).with_for_update().first()
+    if not grievance:
+        raise HTTPException(status_code=404, detail="Pending review grievance not found.")
+    if grievance.review_assigned_to_user_id != system_admin.id:
+        raise HTTPException(status_code=409, detail="Claim this grievance before requesting information.")
+    if grievance.review_stage == "awaiting_citizen":
+        raise HTTPException(status_code=409, detail="This grievance is already waiting for a citizen response.")
+
+    note = payload.note.strip()
+    if len(note) < 10:
+        raise HTTPException(status_code=422, detail="Explain what information the citizen needs to provide.")
+    now = datetime.now(timezone.utc)
+    _append_review_history(
+        grievance,
+        system_admin,
+        "information_requested",
+        {"request_note": note, "requested_at": now.isoformat()},
+    )
+    grievance.review_stage = "awaiting_citizen"
+    db.add(Notification(
+        user_id=grievance.citizen_id,
+        grievance_id=grievance.id,
+        type="review",
+        title="Additional information needed for your grievance",
+        message=(
+            f"System Admin needs more information for grievance #{grievance.id}: "
+            f"{note} Open the grievance details page to submit your response."
+        )[:1000],
+    ))
+    db.commit()
+    return {
+        "success": True,
+        "message": "Information request sent to the citizen.",
+        "review_stage": grievance.review_stage,
+    }
+
+
 @router.post("/grievances/{grievance_id}/review")
 def review_grievance(
     grievance_id: int,
@@ -580,6 +632,11 @@ def review_grievance(
         raise HTTPException(
             status_code=409,
             detail="Claim this grievance before completing its review. This prevents duplicate decisions.",
+        )
+    if grievance.review_stage == "awaiting_citizen":
+        raise HTTPException(
+            status_code=409,
+            detail="This review is paused until the citizen responds to the information request.",
         )
 
     previous_grievance_status = grievance.status
