@@ -350,6 +350,18 @@ function HumanReviewCentre() {
                     <div className="space-y-5 p-4 sm:p-5">
                         {shown.map((item) => {
                             const evidence = item.ai_review_data || {};
+                            const multiDepartmentImpacts = Array.isArray(evidence.multi_department_impacts)
+                                ? evidence.multi_department_impacts
+                                : [];
+                            const suggestedDependencies = Array.isArray(evidence.multi_department_suggested_dependencies)
+                                ? evidence.multi_department_suggested_dependencies
+                                : [];
+                            const departmentNameByCode = Object.fromEntries(
+                                multiDepartmentImpacts.map((impact) => [
+                                    impact.department_code,
+                                    impact.department_name || impact.department_code,
+                                ]),
+                            );
                             const band = BAND_STYLES[item.triage_band] || BAND_STYLES.P4;
                             const verifiedSimilarCases = (evidence.similar_grievances || [])
                                 .filter((caseItem) => caseItem.verified_real_source === true);
@@ -433,6 +445,79 @@ function HumanReviewCentre() {
                                                     ))}
                                                 </div>
                                             </div>
+                                        )}
+
+                                        {evidence.multi_department_detection_status === "unavailable" && (
+                                            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                                                <p className="text-xs font-bold uppercase tracking-wide text-amber-900">Multi-department analysis unavailable</p>
+                                                <p className="mt-1 text-sm leading-6 text-slate-700">
+                                                    GrievSathi could not validate all affected services. Do not assume this is a single-department case; verify the complaint manually before routing.
+                                                </p>
+                                            </div>
+                                        )}
+
+                                        {multiDepartmentImpacts.length > 0 && (
+                                            <section className="rounded-xl border border-cyan-200 bg-cyan-50/40 p-4">
+                                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                                    <div>
+                                                        <p className="text-xs font-bold uppercase tracking-wide text-cyan-950">Multi-department impact analysis</p>
+                                                        <p className="mt-1 text-xs leading-5 text-slate-600">
+                                                            AI recommendations grounded in the citizen's wording. Verify department scope and work before creating tasks.
+                                                        </p>
+                                                    </div>
+                                                    <span className="rounded-full border border-cyan-200 bg-white px-2.5 py-1 text-[10px] font-bold text-cyan-900">
+                                                        {multiDepartmentImpacts.length} department{multiDepartmentImpacts.length === 1 ? "" : "s"} identified
+                                                    </span>
+                                                </div>
+
+                                                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                                                    {multiDepartmentImpacts.map((impact) => (
+                                                        <article key={impact.department_code} className="rounded-lg border border-cyan-100 bg-white p-3">
+                                                            <div className="flex flex-wrap items-start justify-between gap-2">
+                                                                <div>
+                                                                    <p className="text-sm font-bold text-slate-900">{impact.department_name || impact.department_code}</p>
+                                                                    <p className="mt-0.5 text-xs font-medium text-cyan-800">{impact.service}</p>
+                                                                </div>
+                                                                <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700">
+                                                                    {typeof impact.confidence === "number" ? `${Math.round(impact.confidence * 100)}% confidence` : "Confidence unavailable"}
+                                                                </span>
+                                                            </div>
+                                                            {impact.evidence && (
+                                                                <div className="mt-3 rounded-md bg-slate-50 p-2.5">
+                                                                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Evidence in complaint</p>
+                                                                    <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-700">“{impact.evidence}”</p>
+                                                                </div>
+                                                            )}
+                                                            <p className="mt-3 text-xs font-semibold text-slate-500">Suggested work</p>
+                                                            <p className="mt-1 text-sm leading-5 text-slate-700">{impact.work_summary}</p>
+                                                        </article>
+                                                    ))}
+                                                </div>
+
+                                                {suggestedDependencies.length > 0 && (
+                                                    <div className="mt-3 rounded-lg border border-cyan-100 bg-white p-3">
+                                                        <p className="text-xs font-bold text-slate-800">Suggested work order · requires confirmation</p>
+                                                        <div className="mt-2 space-y-2">
+                                                            {suggestedDependencies.map((dependency) => (
+                                                                <div
+                                                                    key={`${dependency.task_department_code}-${dependency.depends_on_department_code}`}
+                                                                    className="rounded-md bg-slate-50 p-2.5"
+                                                                >
+                                                                    <p className="text-xs font-semibold text-slate-800">
+                                                                        {departmentNameByCode[dependency.task_department_code] || dependency.task_department_code}
+                                                                        <span className="mx-1 text-slate-400">waits for</span>
+                                                                        {departmentNameByCode[dependency.depends_on_department_code] || dependency.depends_on_department_code}
+                                                                    </p>
+                                                                    <p className="mt-1 text-xs leading-5 text-slate-600">{dependency.reason}</p>
+                                                                    <p className="mt-1 text-[10px] text-slate-400">
+                                                                        {typeof dependency.confidence === "number" ? `${Math.round(dependency.confidence * 100)}% confidence` : "Confidence unavailable"} · Human confirmation required
+                                                                    </p>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </section>
                                         )}
 
                                         {(item.review_reasons?.length > 0 || evidence.errors?.length > 0 || evidence.missing_fields?.length > 0) && (
