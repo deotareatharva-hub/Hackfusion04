@@ -27,6 +27,7 @@ from app.schemas.task_coordination import (
     GrievanceTaskCreate,
     TaskAssignmentRequest,
     TaskCompletionRequest,
+    TaskDepartmentReviewRequest,
     TaskDependencyCreate,
     TaskEscalationDecisionRequest,
     TaskProgressRequest,
@@ -260,8 +261,13 @@ def _task_payload(db: Session, task: GrievanceTask) -> dict:
         "required_for_closure": task.required_for_closure,
         "completion_note": task.completion_note,
         "completion_evidence": task.completion_evidence or [],
+        "completion_submitted_at": task.completion_submitted_at,
+        "completion_submitted_by_user_id": task.completion_submitted_by_user_id,
         "completed_at": task.completed_at,
         "completed_by_user_id": task.completed_by_user_id,
+        "department_review_note": task.department_review_note,
+        "department_reviewed_at": task.department_reviewed_at,
+        "department_reviewed_by_user_id": task.department_reviewed_by_user_id,
         "progress_revision": task.progress_revision,
         "last_progress_at": task.last_progress_at,
         "is_transfer_locked": task.is_transfer_locked,
@@ -437,7 +443,10 @@ def list_department_tasks(
     """List tasks visible to the caller, using the same server-side role scope."""
     if current_user.role not in {"system_admin", "department_admin", "officer"}:
         raise HTTPException(status_code=403, detail="Staff access is required to view departmental tasks.")
-    valid_statuses = {"blocked", "ready", "in_progress", "completed", "cancelled"}
+    valid_statuses = {
+        "blocked", "ready", "in_progress", "awaiting_department",
+        "rework_required", "completed", "cancelled",
+    }
     if status is not None and status not in valid_statuses:
         raise HTTPException(status_code=422, detail="Invalid department task status.")
 
@@ -685,8 +694,8 @@ def assign_department_task(
 
     if task.is_transfer_locked:
         raise HTTPException(status_code=423, detail="This task is transfer-locked pending senior review.")
-    if task.status not in {"ready", "in_progress"}:
-        raise HTTPException(status_code=409, detail="Only ready or in-progress tasks can be assigned.")
+    if task.status not in {"ready", "in_progress", "rework_required"}:
+        raise HTTPException(status_code=409, detail="Only ready, in-progress or rework tasks can be assigned.")
     officer = _valid_officer(db, data.officer_id, task.department_id)
     previous_officer_id = task.assigned_officer_id
     task.assigned_officer_id = officer.id
@@ -717,7 +726,7 @@ def update_task_progress(
         raise HTTPException(status_code=403, detail="Only the officer assigned to this task can record work progress.")
     if task.is_transfer_locked:
         raise HTTPException(status_code=423, detail="This task is transfer-locked pending senior review.")
-    if task.status not in {"ready", "in_progress"}:
+    if task.status not in {"ready", "in_progress", "rework_required"}:
         raise HTTPException(status_code=409, detail="This task is not ready for work.")
     if not _dependencies_complete(db, task.id):
         task.status = "blocked"
@@ -751,30 +760,76 @@ def complete_department_task(
     if task.is_transfer_locked:
         raise HTTPException(status_code=423, detail="This task is transfer-locked pending senior review.")
     if task.status != "in_progress":
-        raise HTTPException(status_code=409, detail="Record work progress before completing this task.")
+        raise HTTPException(status_code=409, detail="Record work progress before submitting this task for review.")
     if not _dependencies_complete(db, task.id):
-        raise HTTPException(status_code=409, detail="This task cannot be completed while prerequisites remain unfinished.")
+        raise HTTPException(status_code=409, detail="This task cannot be submitted while prerequisites remain unfinished.")
 
     now = _now()
-    task.status = "completed"
+    task.status = "awaiting_department"
     task.completion_note = data.completion_note.strip()
     task.completion_evidence = data.evidence
-    task.completed_at = now
-    task.completed_by_user_id = current_user.id
+    task.completion_submitted_at = now
+    task.completion_submitted_by_user_id = current_user.id
+    task.completed_at = None
+    task.completed_by_user_id = None
+    task.department_review_note = None
+    task.department_reviewed_at = None
+    task.department_reviewed_by_user_id = None
     task.progress_revision += 1
     task.last_progress_at = now
-    _audit(db, task, current_user, "task_completed", {
+    _audit(db, task, current_user, "task_completion_submitted", {
         "completion_note": task.completion_note,
         "completion_evidence": data.evidence,
         "progress_revision": task.progress_revision,
     })
     _notify_department_admins(
         db, task.department_id, task,
-        "Departmental task completed",
-        f"Officer {current_user.full_name} completed task #{task.id}. Review its completion evidence.",
+        "Departmental task needs approval",
+        f"Officer {current_user.full_name} submitted task #{task.id} for department approval. Review the completion summary and evidence.",
     )
-    # Make the completed prerequisite visible to the dependency query below.
-    # SessionLocal uses autoflush=False, so an explicit flush is required here.
+    db.commit()
+    db.refresh(task)
+    result = _task_payload(db, task)
+    result["released_dependent_task_ids"] = []
+    return result
+
+
+@router.post("/tasks/{task_id}/approve")
+def approve_department_task(
+    task_id: int,
+    data: TaskDepartmentReviewRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "department_admin":
+        raise HTTPException(status_code=403, detail="Only the task's department admin can approve departmental completion.")
+    task = _get_task(db, task_id, lock=True)
+    if task.department_id != _department_for_admin(db, current_user):
+        raise HTTPException(status_code=404, detail="Department task not found.")
+    if task.status != "awaiting_department":
+        raise HTTPException(status_code=409, detail="This task is not waiting for department approval.")
+
+    now = _now()
+    task.status = "completed"
+    task.department_review_note = data.review_note
+    task.department_reviewed_at = now
+    task.department_reviewed_by_user_id = current_user.id
+    task.completed_at = now
+    task.completed_by_user_id = task.completion_submitted_by_user_id
+    _audit(db, task, current_user, "task_department_approved", {
+        "review_note": data.review_note,
+        "completion_submitted_by_user_id": task.completion_submitted_by_user_id,
+        "completion_submitted_at": task.completion_submitted_at.isoformat() if task.completion_submitted_at else None,
+    })
+    if task.assigned_officer_id:
+        _notify_user(
+            db, task.assigned_officer_id, task,
+            "Department approved your task",
+            f"Department administration approved task #{task.id}. Its required work is now accepted.",
+        )
+
+    # Release dependent tasks only after department approval. The explicit
+    # flush is required because this session factory uses autoflush=False.
     db.flush()
     released_task_ids = _refresh_ready_dependents(db, task)
     db.commit()
@@ -782,6 +837,47 @@ def complete_department_task(
     result = _task_payload(db, task)
     result["released_dependent_task_ids"] = released_task_ids
     return result
+
+
+@router.post("/tasks/{task_id}/request-rework")
+def request_department_task_rework(
+    task_id: int,
+    data: TaskDepartmentReviewRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "department_admin":
+        raise HTTPException(status_code=403, detail="Only the task's department admin can request rework.")
+    task = _get_task(db, task_id, lock=True)
+    if task.department_id != _department_for_admin(db, current_user):
+        raise HTTPException(status_code=404, detail="Department task not found.")
+    if task.status != "awaiting_department":
+        raise HTTPException(status_code=409, detail="This task is not waiting for department approval.")
+    review_note = (data.review_note or "").strip()
+    if len(review_note) < 10:
+        raise HTTPException(status_code=422, detail="Provide a specific rework reason of at least 10 characters.")
+
+    now = _now()
+    task.status = "rework_required"
+    task.department_review_note = review_note
+    task.department_reviewed_at = now
+    task.department_reviewed_by_user_id = current_user.id
+    task.completed_at = None
+    task.completed_by_user_id = None
+    _audit(db, task, current_user, "task_rework_requested", {
+        "review_note": review_note,
+        "completion_submitted_by_user_id": task.completion_submitted_by_user_id,
+        "completion_submitted_at": task.completion_submitted_at.isoformat() if task.completion_submitted_at else None,
+    })
+    if task.assigned_officer_id:
+        _notify_user(
+            db, task.assigned_officer_id, task,
+            "Department requested task rework",
+            f"Department administration requested changes to task #{task.id}: {review_note}",
+        )
+    db.commit()
+    db.refresh(task)
+    return _task_payload(db, task)
 
 
 @router.post("/tasks/{task_id}/transfer")
@@ -800,6 +896,8 @@ def transfer_department_task(
 
     if task.status in {"completed", "cancelled"}:
         raise HTTPException(status_code=409, detail="Completed or cancelled tasks cannot be transferred.")
+    if task.status == "awaiting_department":
+        raise HTTPException(status_code=409, detail="This task is awaiting department approval. Approve it or request rework before transferring ownership.")
     if task.is_transfer_locked:
         raise HTTPException(status_code=423, detail="Further transfers are locked pending senior review.")
     destination = _get_department(db, data.to_department_id)
