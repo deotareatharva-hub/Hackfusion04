@@ -17,6 +17,7 @@ import {
     AlertTriangle,
     Clock3,
     HeartHandshake,
+    Network,
 } from "lucide-react";
 
 export const NAVIGATION = {
@@ -36,6 +37,7 @@ export const NAVIGATION = {
         { name: "Shared Incidents", to: "/department-admin/incidents", icon: AlertTriangle },
         { name: "Officer Workload", to: "/department-admin/officers", icon: Users },
         { name: "Resolution Approvals", to: "/department-admin/approvals", icon: ClipboardCheck },
+        { name: "Department Tasks", to: "/department-admin/tasks", icon: Network },
         { name: "AI & SLA Insights", to: "/department-admin/insights", icon: Sparkles },
         { name: "Notifications", to: "/department-admin/notifications", icon: Bell },
     ],
@@ -44,6 +46,7 @@ export const NAVIGATION = {
         { name: "Dashboard", to: "/officer", icon: LayoutDashboard, end: true },
         { name: "Assigned Grievances", to: "/officer/grievances", icon: ClipboardList },
         { name: "Resolution Management", to: "/officer/resolutions", icon: CheckCircle2 },
+        { name: "Department Tasks", to: "/officer/tasks", icon: Network },
         { name: "Notifications", to: "/officer/notifications", icon: Bell },
     ],
 
@@ -51,6 +54,7 @@ export const NAVIGATION = {
         { name: "Dashboard", to: "/admin", icon: LayoutDashboard, end: true },
         { name: "All Grievances", to: "/admin/grievances", icon: FileText },
         { name: "Human Review Centre", to: "/admin/review", icon: ShieldCheck },
+        { name: "Department Coordination", to: "/admin/coordination", icon: Network },
         { name: "Manage Users", to: "/admin/users", icon: Users },
         { name: "Manage Departments", to: "/admin/departments", icon: Building2 },
         { name: "Manage Categories", to: "/admin/categories", icon: Tags },
