@@ -143,6 +143,63 @@ def _similarity_score(title: str, description: str, location: str, grievance: Gr
     location_score = fuzz.token_set_ratio(location.lower(), (grievance.location or "").lower())
     return round(text_score * 0.75 + location_score * 0.25)
 
+def _find_same_citizen_duplicate(
+    db: Session,
+    citizen_id: int,
+    data: GrievanceCreate,
+) -> tuple[Grievance, int] | None:
+    """Find a high-confidence repeat of this citizen's own still-active report."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    candidates = (
+        db.query(Grievance)
+        .filter(
+            Grievance.citizen_id == citizen_id,
+            Grievance.created_at >= cutoff,
+            Grievance.status.notin_(["resolved", "rejected", "closed", "cancelled"]),
+        )
+        .order_by(Grievance.created_at.desc())
+        .limit(100)
+        .all()
+    )
+
+    incoming_text = f"{data.title} {data.description}".strip().lower()
+    incoming_location = (data.location or "").strip().lower()
+    for candidate in candidates:
+        if (
+            data.category_code
+            and candidate.category_code
+            and data.category_code.strip().upper() != candidate.category_code.upper()
+        ):
+            continue
+        existing_text = f"{candidate.title} {candidate.description}".strip().lower()
+        text_score = fuzz.token_set_ratio(incoming_text, existing_text)
+        if text_score < 95:
+            continue
+
+        has_gps = (
+            data.latitude is not None and data.longitude is not None
+            and candidate.latitude is not None and candidate.longitude is not None
+        )
+        if has_gps:
+            from app.services.incident_clustering import _haversine_meters
+            if _haversine_meters(
+                data.latitude, data.longitude,
+                candidate.latitude, candidate.longitude,
+            ) > 250:
+                continue
+            location_score = 100
+        else:
+            location_score = fuzz.token_set_ratio(
+                incoming_location, (candidate.location or "").strip().lower()
+            )
+            if location_score < 90:
+                continue
+
+        score = round(text_score * 0.8 + location_score * 0.2)
+        if score >= 94:
+            return candidate, score
+    return None
+
 
 @router.post("/similar")
 def find_similar_grievances(data: GrievanceCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -217,6 +274,21 @@ def create_grievance(
         raise HTTPException(
             status_code=422,
             detail=_civic_relevance_block_message(state),
+        )
+
+    # Block only high-confidence repeats from the same citizen account.
+    duplicate = _find_same_citizen_duplicate(db, current_user.id, grievance_data)
+    if duplicate:
+        existing, duplicate_score = duplicate
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"This looks like a duplicate of your active grievance #{existing.id} "
+                f"({existing.title}). Similarity: {duplicate_score}%. "
+                "Open your existing grievance to follow its progress or add an update "
+                "instead of submitting the same issue again. If this is a new or recurring "
+                "incident, change the description and location details before submitting."
+            ),
         )
 
     # A citizen may choose a category from the official master. Validate the
