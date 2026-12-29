@@ -575,6 +575,48 @@ def retry_pending_automation_events(
     return {"queued_count": len(pending_events)}
 
 
+@router.get("/resolution-approvals")
+def get_department_resolution_approvals(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List individual grievance resolutions awaiting this department's review.
+
+    Resolution.status is the workflow source of truth. Do not depend on the
+    denormalized Grievance.status here: older/manual incident updates may have
+    left those two status fields out of sync.
+    """
+    if current_user.role != "department_admin":
+        raise HTTPException(status_code=403, detail="Only department admins can view resolution approvals.")
+    department_id = _department_id_for_admin(db, current_user)
+    rows = (
+        db.query(Grievance, Resolution)
+        .join(Resolution, Resolution.grievance_id == Grievance.id)
+        .filter(
+            Grievance.department_id == department_id,
+            Grievance.status != "pending_review",
+            Resolution.status == "awaiting_department",
+        )
+        .order_by(Resolution.completed_at.asc(), Grievance.created_at.asc())
+        .all()
+    )
+    return [
+        {
+            "id": grievance.id,
+            "title": grievance.title,
+            "description": grievance.description,
+            "category_code": grievance.category_code,
+            "priority": grievance.priority,
+            "status": "awaiting_department",
+            "location": grievance.location,
+            "assigned_officer_id": grievance.assigned_officer_id,
+            "created_at": grievance.created_at,
+            "resolution_status": resolution.status,
+        }
+        for grievance, resolution in rows
+    ]
+
+
 @router.get("/grievances/{grievance_id}/resolution")
 def get_grievance_resolution(
     grievance_id: int,
