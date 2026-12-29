@@ -258,7 +258,7 @@ function Notifications() {
                             return (
                                 <li
                                     key={item.id}
-                                    className={"group relative px-4 py-4 transition-colors sm:px-5 " + (item.read ? "bg-white hover:bg-slate-50/70" : "bg-sage-light/10 hover:bg-sage-light/15")}
+                                    className={"group relative px-4 py-4 transition-colors sm:px-5 " + (item.read ? "bg-white hover:bg-slate-50/70" : "bg-red-50/30 hover:bg-red-50/60")}
                                 >
                                     {!item.read && <span className="absolute bottom-4 left-0 top-4 w-1 rounded-r-full bg-red-500" />}
                                     <div className="flex items-start gap-3.5">
