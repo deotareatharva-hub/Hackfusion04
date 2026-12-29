@@ -53,6 +53,7 @@ function GrievanceMap({ scope = "department", grievancePath = "/department-admin
     const fittedRef = useRef(false);
     const [markers, setMarkers] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [mapReady, setMapReady] = useState(false);
     const [error, setError] = useState("");
 
     const reload = useCallback(async () => {
@@ -69,7 +70,7 @@ function GrievanceMap({ scope = "department", grievancePath = "/department-admin
 
     useEffect(() => {
         reload();
-        const timer = window.setInterval(reload, 30000);
+        const timer = window.setInterval(reload, 5000);
         return () => window.clearInterval(timer);
     }, [reload]);
 
@@ -84,6 +85,7 @@ function GrievanceMap({ scope = "department", grievancePath = "/department-admin
             }).addTo(map);
             mapRef.current = map;
             layerRef.current = L.layerGroup().addTo(map);
+            setMapReady(true);
         }).catch((err) => {
             if (active) setError(err.message || "Unable to initialize the map.");
         });
@@ -99,7 +101,7 @@ function GrievanceMap({ scope = "department", grievancePath = "/department-admin
 
     useEffect(() => {
         const L = window.L;
-        if (!L || !mapRef.current || !layerRef.current) return;
+        if (!mapReady || !L || !mapRef.current || !layerRef.current) return;
         layerRef.current.clearLayers();
         const bounds = [];
         markers.forEach((marker) => {
@@ -138,7 +140,7 @@ function GrievanceMap({ scope = "department", grievancePath = "/department-admin
         if (!bounds.length && !fittedRef.current) {
             mapRef.current.setView([20.5937, 78.9629], 5);
         }
-    }, [markers, grievancePath]);
+    }, [markers, grievancePath, mapReady]);
 
     return (
         <section className="rounded-2xl border border-beige bg-white p-4 shadow-sm sm:p-5">
@@ -152,7 +154,7 @@ function GrievanceMap({ scope = "department", grievancePath = "/department-admin
                         {scope === "officer"
                             ? t("GPS-tagged grievances assigned to you.")
                             : t("GPS-tagged grievances reported to your department.")}
-                        {" "}{t("Markers refresh every 30 seconds.")}
+                        {" "}{t("Markers refresh every 5 seconds.")}
                     </p>
                 </div>
                 <Button variant="secondary" size="sm" icon={RefreshCw} onClick={reload} loading={loading}>
