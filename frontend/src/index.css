@@ -91,3 +91,136 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* Shared GrievSathi dark theme. Tailwind color tokens are remapped so existing
+   role pages, cards, forms, navigation and status badges adapt without
+   rewriting each page individually. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-cream: #0b1220;
+  --color-beige: #293548;
+  --color-sage: #91a88c;
+  --color-sage-light: #344b37;
+
+  --color-slate-50: #111b2a;
+  --color-slate-100: #1b2737;
+  --color-slate-200: #2b394d;
+  --color-slate-300: #40516a;
+  --color-slate-400: #8b9bb0;
+  --color-slate-500: #9cacc0;
+  --color-slate-600: #c0ccda;
+  --color-slate-700: #d6dfeb;
+  --color-slate-800: #e5ecf5;
+  --color-slate-900: #f5f8fc;
+
+  --color-red-50: #351c25;
+  --color-red-100: #51222d;
+  --color-red-200: #79303d;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+
+  --color-rose-50: #351c29;
+  --color-rose-100: #512438;
+  --color-rose-200: #79364f;
+  --color-rose-700: #fda4af;
+  --color-rose-800: #fecdd3;
+
+  --color-amber-50: #352b19;
+  --color-amber-100: #51401f;
+  --color-amber-200: #70552a;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+
+  --color-orange-50: #35251b;
+  --color-orange-100: #51341f;
+  --color-orange-200: #70482c;
+  --color-orange-700: #fdba74;
+  --color-orange-800: #fed7aa;
+
+  --color-emerald-50: #142f2a;
+  --color-emerald-100: #1b4439;
+  --color-emerald-200: #286354;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+
+  --color-green-50: #173126;
+  --color-green-100: #204632;
+  --color-green-200: #2d6544;
+  --color-green-700: #86efac;
+  --color-green-800: #bbf7d0;
+
+  --color-blue-50: #172b43;
+  --color-blue-100: #203b59;
+  --color-blue-200: #31587e;
+  --color-blue-700: #93c5fd;
+  --color-blue-800: #bfdbfe;
+
+  --color-sky-50: #172e40;
+  --color-sky-100: #204258;
+  --color-sky-200: #32617e;
+  --color-sky-700: #7dd3fc;
+  --color-sky-800: #bae6fd;
+
+  --color-violet-50: #292342;
+  --color-violet-100: #3d315e;
+  --color-violet-200: #584584;
+  --color-violet-700: #c4b5fd;
+  --color-violet-800: #ddd6fe;
+
+  --color-indigo-50: #202746;
+  --color-indigo-100: #303b65;
+  --color-indigo-200: #46558b;
+  --color-indigo-700: #a5b4fc;
+  --color-indigo-800: #c7d2fe;
+}
+
+html[data-theme="dark"] body {
+  background-color: #0b1220;
+  color: #e5ecf5;
+}
+
+html[data-theme="dark"] .bg-white {
+  background-color: #172231 !important;
+}
+
+html[data-theme="dark"] [class*="bg-white/"] {
+  background-color: rgb(23 34 49 / 88%) !important;
+}
+
+html[data-theme="dark"] [class*="bg-[#fffdfa]"],
+html[data-theme="dark"] [class*="bg-[#fffdfa]/"] {
+  background-color: #121d2b !important;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background-color: #111b2a;
+  color: #e5ecf5;
+  border-color: #40516a;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #8b9bb0;
+  opacity: 1;
+}
+
+html[data-theme="dark"] option {
+  background: #172231;
+  color: #e5ecf5;
+}
+
+html[data-theme="dark"] .shadow-sm,
+html[data-theme="dark"] .shadow-md,
+html[data-theme="dark"] .shadow-lg,
+html[data-theme="dark"] .shadow-xl,
+html[data-theme="dark"] .shadow-2xl {
+  --tw-shadow-color: rgb(0 0 0 / 35%);
+}
+
+html[data-theme="dark"] .bg-cream\/95 {
+  background-color: rgb(11 18 32 / 94%) !important;
+}
