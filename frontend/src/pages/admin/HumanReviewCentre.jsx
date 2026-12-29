@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    AlertTriangle, ArrowDownWideNarrow, ArrowUpDown, CheckCircle2,
+    AlertTriangle, CheckCircle2,
     Clock3, FileClock, Filter, History, RefreshCw, ShieldAlert,
-    ShieldCheck, Siren, Sparkles, Users, XCircle,
+    ShieldCheck, Siren, Users, XCircle,
 } from "lucide-react";
 import api from "../../services/api";
 import { getCategories } from "../../services/categoryService";
@@ -334,7 +334,8 @@ function HumanReviewCentre() {
                             const isMyCase = item.review_assigned_to_user_id === user?.id;
                             const assignedElsewhere = item.review_assigned_to_user_id && !isMyCase;
                             const selectedPriority = priorities[item.id] || item.recommended_priority || item.priority || "medium";
-                            const isOverride = selectedPriority !== item.recommended_priority;
+                            const isOverride = selectedPriority !== item.recommended_priority
+                                || (selections[item.id] && selections[item.id] !== item.category_code);
 
                             return (
                                 <article key={item.id} className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${band.panel}`}>
@@ -493,9 +494,9 @@ function HumanReviewCentre() {
                                                         </select>
                                                     </label>
                                                 </div>
-                                                {isOverride && (
+                                                {(
                                                     <label className="block text-sm font-semibold text-amber-900">
-                                                        Reason for priority override (required)
+                                                        Reason for priority override (required only when changing the recommendation)
                                                         <textarea
                                                             className="mt-1 min-h-16 w-full rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2 text-sm font-normal"
                                                             value={overrideReasons[item.id] || ""}
