@@ -329,8 +329,9 @@ function DepartmentTaskWorkspace() {
             setMessage(`Progress recorded for task #${task.id}.`);
             await load();
         } catch (err) {
-            setError(getErrorMessage(err));
+            const message = getErrorMessage(err);
             await load();
+            setError(message);
         } finally {
             setBusyId(null);
         }
@@ -351,8 +352,9 @@ function DepartmentTaskWorkspace() {
             setMessage(`Task #${task.id} completion submitted. Its dependent tasks are refreshed automatically.`);
             await load();
         } catch (err) {
-            setError(getErrorMessage(err));
+            const message = getErrorMessage(err);
             await load();
+            setError(message);
         } finally {
             setBusyId(null);
         }
