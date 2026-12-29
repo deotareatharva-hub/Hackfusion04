@@ -40,9 +40,9 @@ async function fetchLocationOptions(resource, params = {}) {
     })).filter((item) => item.name).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function LocationSelect({ label, value, placeholder, options, disabled, loading, onChange }) {
+function LocationSelect({ label, value, placeholder, options, disabled, loading, required = true, onChange }) {
     return (
-        <SectionField label={label} required>
+        <SectionField label={label} required={required}>
             <div className="relative">
                 <select
                     aria-label={label}
@@ -90,7 +90,7 @@ const COPY = {
         whereTitle: "Where did it happen?", whereHint: "A nearby shop, school or landmark helps us find the correct place.",
         stateLabel: "State / Union Territory", statePlaceholder: "Select state or union territory",
         districtLabel: "District", districtPlaceholder: "Select district",
-        cityLabel: "City / Municipal area", cityPlaceholder: "Select city or municipal area",
+        cityLabel: "City / Municipal area (optional)", cityPlaceholder: "Select city or municipal area (optional)",
         talukaLabel: "Taluka / Sub-district", talukaPlaceholder: "Select taluka or sub-district",
         locationLoading: "Loading location options…", locationLoadError: "Location options could not be loaded. Please refresh and try again.",
         locationSelectState: "Select a state first", locationSelectDistrict: "Select a district first",
@@ -160,7 +160,7 @@ const COPY = {
         whereTitle: "समस्या कहां हुई?", whereHint: "नजदीकी दुकान, स्कूल या किसी पहचान वाली जगह का नाम बताएं।",
         stateLabel: "राज्य / केंद्र शासित प्रदेश", statePlaceholder: "राज्य चुनें",
         districtLabel: "जिला", districtPlaceholder: "जिला चुनें",
-        cityLabel: "शहर / नगर क्षेत्र", cityPlaceholder: "शहर या नगर क्षेत्र चुनें",
+        cityLabel: "शहर / नगर क्षेत्र (वैकल्पिक)", cityPlaceholder: "शहर या नगर क्षेत्र चुनें (वैकल्पिक)",
         talukaLabel: "तालुका / उप-जिला", talukaPlaceholder: "तालुका या उप-जिला चुनें",
         locationLoading: "स्थान के विकल्प लोड हो रहे हैं…", locationLoadError: "स्थान के विकल्प लोड नहीं हो सके। कृपया रीफ्रेश करके फिर कोशिश करें।",
         locationSelectState: "पहले राज्य चुनें", locationSelectDistrict: "पहले जिला चुनें",
@@ -230,7 +230,7 @@ const COPY = {
         whereTitle: "समस्या कुठे घडली?", whereHint: "जवळचे दुकान, शाळा किंवा ओळखीची जागा सांगितल्यास ठिकाण शोधणे सोपे जाईल.",
         stateLabel: "राज्य / केंद्रशासित प्रदेश", statePlaceholder: "राज्य निवडा",
         districtLabel: "जिल्हा", districtPlaceholder: "जिल्हा निवडा",
-        cityLabel: "शहर / नगरपालिका क्षेत्र", cityPlaceholder: "शहर किंवा नगरपालिका क्षेत्र निवडा",
+        cityLabel: "शहर / नगरपालिका क्षेत्र (ऐच्छिक)", cityPlaceholder: "शहर किंवा नगरपालिका क्षेत्र निवडा (ऐच्छिक)",
         talukaLabel: "तालुका / उपजिल्हा", talukaPlaceholder: "तालुका किंवा उपजिल्हा निवडा",
         locationLoading: "ठिकाणांचे पर्याय लोड होत आहेत…", locationLoadError: "ठिकाणांचे पर्याय लोड होऊ शकले नाहीत. कृपया रिफ्रेश करून पुन्हा प्रयत्न करा.",
         locationSelectState: "प्रथम राज्य निवडा", locationSelectDistrict: "प्रथम जिल्हा निवडा",
@@ -928,7 +928,7 @@ function GuidedGrievanceWizard({
                             />
                             <LocationSelect
                                 label={c.cityLabel} value={answers.city} placeholder={c.cityPlaceholder}
-                                options={locationCities} loading={locationLoading.cities} disabled={!answers.state}
+                                options={locationCities} loading={locationLoading.cities} disabled={!answers.district} required={false}
                                 onChange={(value) => updateAnswer("city", value)}
                             />
                             <LocationSelect
