@@ -71,7 +71,6 @@ function Community() {
         }
     }, [location, radius]);
 
-    useEffect(() => { requestLocation(); }, [requestLocation]);
     useEffect(() => { loadFeed(); }, [loadFeed]);
 
     const vote = async (post, value) => {
@@ -114,7 +113,7 @@ function Community() {
                         <p className="text-sm font-semibold text-slate-800">{location ? "Showing work around your current location" : "Location permission required"}</p>
                         <p className="mt-0.5 text-xs text-slate-500">Your coordinates are used to calculate nearby posts and are not saved to your profile.</p>
                     </div>
-                    {!location && <Button size="sm" onClick={requestLocation}>Share location</Button>}
+                    <Button size="sm" onClick={requestLocation} icon={MapPin}>{location ? "Refresh my location" : "Get my location"}</Button>
                     <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
                         Radius
                         <select value={radius} onChange={(event) => setRadius(Number(event.target.value))} className="rounded-lg border border-beige bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-sage">
