@@ -415,7 +415,7 @@ function ManageUsers() {
                 </Card>
             )}
 
-            <Card title="Bulk register staff" subtitle="Upload department admins and officers. Officer activation emails are sent when they receive their first grievance assignment.">
+            <Card title="Bulk register staff" subtitle="Upload department admins and officers. Every officer receives an activation link immediately after registration.">
                 <div className="space-y-4">
                     <div className="flex flex-wrap items-center gap-3">
                         <button
@@ -546,7 +546,7 @@ function ManageUsers() {
                                                 aria-label={"Invitation link for " + item.email}
                                             />
                                         ) : (
-                                            <p className={"mt-2 text-xs " + (item.status === "created" ? "text-emerald-700" : "text-red-600")}>{item.status === "created" && item.role === "officer" ? "Added to the department roster. The activation email will be sent when first assigned a grievance." : item.detail || "The row could not be processed."}</p>
+                                            <p className={"mt-2 text-xs " + (item.status === "created" ? "text-emerald-700" : "text-red-600")}>{item.status === "created" && item.role === "officer" ? "Officer registered. Activation link generation or email queueing needs attention; use the link above if available." : item.detail || "The row could not be processed."}</p>
                                         )}
                                         {item.expires_at && (
                                             <p className="mt-1 text-xs text-slate-500">
@@ -557,14 +557,14 @@ function ManageUsers() {
                                 ))}
                             </div>
                             <p className="text-xs leading-5 text-slate-500">
-                                Department Admin invitation links expire after 24 hours. Officers are registered as pending accounts and receive their one-time activation link only when a department admin assigns them a grievance.
+                                Staff activation links expire after 24 hours and can be used only once. Officer invitation emails are queued for the configured n8n workflow; verify delivery in Brevo transactional logs.
                             </p>
                         </div>
                     )}
                 </div>
             </Card>
 
-            <Card title={form.role === "officer" ? "Register officer" : "Invite department admin"} subtitle={form.role === "officer" ? "Add an officer to a department roster. The officer receives an activation email when first assigned a grievance." : "Generate a one-time activation link for the department administrator."}>
+            <Card title={form.role === "officer" ? "Register officer" : "Invite department admin"} subtitle={form.role === "officer" ? "Register an officer and generate a one-time activation link immediately. The email is queued for delivery." : "Generate a one-time activation link for the department administrator."}>
                 <form onSubmit={submitInvitation} className="grid gap-4 md:grid-cols-2">
                     <label className="block text-sm font-medium text-slate-700">
                         Full name
