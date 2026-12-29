@@ -113,6 +113,7 @@ function HumanReviewCentre() {
     const [priorities, setPriorities] = useState({});
     const [notes, setNotes] = useState({});
     const [overrideReasons, setOverrideReasons] = useState({});
+    const [informationRequests, setInformationRequests] = useState({});
     const [filter, setFilter] = useState("all");
     const [sortBy, setSortBy] = useState("priority");
     const [loading, setLoading] = useState(true);
@@ -199,6 +200,27 @@ function HumanReviewCentre() {
         try {
             await api.post(`/api/admin/grievances/${item.id}/release-review`);
             setMessage(`Grievance #${item.id} was returned to the shared review queue.`);
+            await load();
+        } catch (err) {
+            setError(getErrorMessage(err));
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const requestInformation = async (item) => {
+        const note = (informationRequests[item.id] || "").trim();
+        if (note.length < 10) {
+            setError("Explain what information the citizen needs to provide (at least 10 characters).");
+            return;
+        }
+        setBusyId(item.id);
+        setError("");
+        setMessage("");
+        try {
+            const response = await api.post(`/api/admin/grievances/${item.id}/request-information`, { note });
+            setMessage(response.data.message || "Information request sent to the citizen.");
+            update(setInformationRequests, item.id, "");
             await load();
         } catch (err) {
             setError(getErrorMessage(err));
@@ -333,6 +355,10 @@ function HumanReviewCentre() {
                                 .filter((caseItem) => caseItem.verified_real_source === true);
                             const isMyCase = item.review_assigned_to_user_id === user?.id;
                             const assignedElsewhere = item.review_assigned_to_user_id && !isMyCase;
+                            const activeInformationRequest = (item.review_history || [])
+                                .slice()
+                                .reverse()
+                                .find((event) => event.action === "information_requested");
                             const selectedPriority = priorities[item.id] || item.recommended_priority || item.priority || "medium";
                             return (
                                 <article key={item.id} className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${band.panel}`}>
@@ -441,7 +467,11 @@ function HumanReviewCentre() {
                                                 <ol className="mt-3 space-y-2">
                                                     {item.review_history.map((event, index) => (
                                                         <li key={index} className="flex flex-wrap justify-between gap-2 text-xs text-slate-600">
-                                                            <span><strong>{event.actor_name || "System Admin"}</strong> · {String(event.action || "").replaceAll("_", " ")}</span>
+                                                            <div className="min-w-0 flex-1">
+                                                                <span><strong>{event.actor_name || "System Admin"}</strong> · {String(event.action || "").replaceAll("_", " ")}</span>
+                                                                {event.metadata?.request_note && <p className="mt-1 whitespace-pre-wrap text-slate-600">Request: {event.metadata.request_note}</p>}
+                                                                {event.metadata?.response && <p className="mt-1 whitespace-pre-wrap text-emerald-700">Citizen response: {event.metadata.response}</p>}
+                                                            </div>
                                                             <time>{formatDateTime(event.occurred_at)}</time>
                                                         </li>
                                                     ))}
@@ -469,7 +499,44 @@ function HumanReviewCentre() {
                                             </div>
                                         )}
 
-                                        {isMyCase && (
+                                        {isMyCase && item.review_stage === "awaiting_citizen" && (
+                                            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+                                                <p className="flex items-center gap-2 text-sm font-bold text-amber-900"><Clock3 size={16} /> Waiting for citizen response</p>
+                                                <p className="mt-1 text-xs leading-5 text-amber-900/80">The review decision is paused until the citizen responds to this request.</p>
+                                                {activeInformationRequest?.metadata?.request_note && (
+                                                    <div className="mt-3 rounded-lg border border-amber-200 bg-white/80 p-3 text-sm text-slate-700">
+                                                        {activeInformationRequest.metadata.request_note}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {isMyCase && item.review_stage !== "awaiting_citizen" && (
+                                            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-4">
+                                                <p className="text-sm font-bold text-blue-900">Request additional information</p>
+                                                <p className="mt-1 text-xs leading-5 text-blue-900/75">Use this when evidence or location details are insufficient. The citizen will receive an in-app notification and can reply from the grievance details page.</p>
+                                                <textarea
+                                                    className="mt-3 min-h-16 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm"
+                                                    value={informationRequests[item.id] || ""}
+                                                    onChange={(event) => update(setInformationRequests, item.id, event.target.value)}
+                                                    minLength={10}
+                                                    maxLength={2000}
+                                                    placeholder="Ask a specific question, for example: Please share a nearby landmark and when the water discolouration was first noticed."
+                                                />
+                                                <div className="mt-2 flex justify-end">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => requestInformation(item)}
+                                                        disabled={busyId !== null || (informationRequests[item.id] || "").trim().length < 10}
+                                                        className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-bold text-blue-800 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                                    >
+                                                        Request from citizen
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {isMyCase && item.review_stage !== "awaiting_citizen" && (
                                             <>
                                                 <div className="grid gap-3 sm:grid-cols-2">
                                                     <label className="text-sm font-semibold text-slate-700">
