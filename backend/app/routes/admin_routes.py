@@ -24,7 +24,7 @@ from app.models.user_security import MFARecoveryCode, StaffInvitation, UserMFA
 from app.models.grievance import Grievance
 from app.models.grievance_category import GrievanceCategory
 from app.models.workflow import Notification
-from app.services.automation_outbox import dispatch_automation_event
+from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
 from app.services.grievance_email_events import queue_grievance_status_email_event
 from app.services.incident_clustering import cluster_grievance
 
@@ -140,8 +140,9 @@ def _create_staff_invitation(
     payload: CreateStaffRequest,
     db: Session,
     system_admin: User,
+    background_tasks: BackgroundTasks | None = None,
 ):
-    """Create a pending invitation; provision the staff account only on activation."""
+    """Create a pending staff account and a one-time activation link."""
     if payload.role not in {"department_admin", "officer"}:
         raise HTTPException(
             status_code=400,
@@ -157,40 +158,29 @@ def _create_staff_invitation(
 
     email = str(payload.email).lower().strip()
     full_name = payload.full_name.strip()
+    now = datetime.now(timezone.utc)
 
-    # Officers join their department roster immediately, but receive their
-    # activation link only when a department admin assigns their first grievance.
-    if payload.role == "officer":
-        try:
-            existing_user = db.query(User).filter(
-                User.email == email
-            ).with_for_update().first()
+    try:
+        existing_user = db.query(User).filter(
+            User.email == email
+        ).with_for_update().first()
+
+        if payload.role == "officer":
+            if existing_user and (
+                existing_user.is_active
+                or existing_user.role != "officer"
+                or existing_user.hashed_password
+                or existing_user.google_sub
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This email already belongs to an active or previously activated account.",
+                )
+
             if existing_user:
-                if (
-                    existing_user.is_active
-                    or existing_user.role != "officer"
-                    or existing_user.hashed_password
-                    or existing_user.google_sub
-                ):
-                    raise HTTPException(
-                        status_code=409,
-                        detail="This email already belongs to an active or previously activated account.",
-                    )
-                officer_profile = db.query(Officer).filter(
-                    Officer.user_id == existing_user.id
-                ).first()
-                if officer_profile and (
-                    not officer_profile.activation_pending
-                    or officer_profile.department_id != department.id
-                    or officer_profile.availability_status != "available"
-                ):
-                    raise HTTPException(
-                        status_code=409,
-                        detail="This officer is already registered or belongs to another department.",
-                    )
-                existing_user.full_name = full_name
-                existing_user.department_id = department.id
                 officer_user = existing_user
+                officer_user.full_name = full_name
+                officer_user.department_id = department.id
             else:
                 officer_user = User(
                     full_name=full_name,
@@ -207,6 +197,15 @@ def _create_staff_invitation(
             officer_profile = db.query(Officer).filter(
                 Officer.user_id == officer_user.id
             ).first()
+            if officer_profile and (
+                not officer_profile.activation_pending
+                or officer_profile.department_id != department.id
+                or officer_profile.availability_status != "available"
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This officer is already registered or belongs to another department.",
+                )
             if officer_profile is None:
                 db.add(Officer(
                     user_id=officer_user.id,
@@ -218,88 +217,95 @@ def _create_staff_invitation(
             else:
                 officer_profile.activation_pending = True
                 officer_profile.availability_status = "available"
+            legacy_user_id = officer_user.id
+        else:
+            legacy_user_id = None
+            if existing_user:
+                if existing_user.is_active or existing_user.role != payload.role:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="This email already belongs to an active account or a different role.",
+                    )
+                legacy_user_id = existing_user.id
 
-            # Retire older unused activation links for this email.
-            db.query(StaffInvitation).filter(
-                StaffInvitation.email == email,
-                StaffInvitation.accepted_at.is_(None),
-                StaffInvitation.revoked_at.is_(None),
-            ).update(
-                {"revoked_at": datetime.now(timezone.utc)},
-                synchronize_session=False,
-            )
-            db.commit()
-            return {
-                "message": (
-                    "Officer registered in the department roster. The activation email "
-                    "will be sent automatically when a department admin assigns a grievance."
-                ),
-                "invitation_url": None,
-                "expires_at": None,
-                "user": {
-                    "id": officer_user.id,
-                    "full_name": officer_user.full_name,
-                    "email": officer_user.email,
-                    "role": officer_user.role,
-                    "department_id": department.id,
-                    "is_active": False,
-                },
-            }
-        except HTTPException:
-            db.rollback()
-            raise
-        except Exception as exc:
-            db.rollback()
-            raise HTTPException(
-                status_code=500,
-                detail="Unable to register the pending officer account.",
-            ) from exc
-
-    try:
-        # Existing active accounts and accounts of a different role must not be
-        # overwritten. An inactive legacy account may be reused at activation.
-        existing_user = db.query(User).filter(
-            User.email == email
-        ).with_for_update().first()
-        legacy_user_id = None
-        if existing_user:
-            if existing_user.is_active or existing_user.role != payload.role:
-                raise HTTPException(
-                    status_code=409,
-                    detail="This email already belongs to an active account or a different role.",
-                )
-            legacy_user_id = existing_user.id
-
-        # Revoke every older pending invitation for this email, including
-        # invitations that have not yet been linked to a users row.
-        now = datetime.now(timezone.utc)
+        # Revoke all previous unused links before issuing the new one.
         db.query(StaffInvitation).filter(
             StaffInvitation.email == email,
             StaffInvitation.accepted_at.is_(None),
             StaffInvitation.revoked_at.is_(None),
-        ).update(
-            {"revoked_at": now},
-            synchronize_session=False,
-        )
+        ).update({"revoked_at": now}, synchronize_session=False)
 
         raw_token = secrets.token_urlsafe(32)
-        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-        db.add(
-            StaffInvitation(
-                user_id=legacy_user_id,
-                email=email,
-                full_name=full_name,
-                role=payload.role,
-                department_id=department.id,
-                token_hash=token_hash,
-                expires_at=now + timedelta(hours=24),
-                created_by_user_id=system_admin.id,
-            )
-        )
-
+        expires_at = now + timedelta(hours=24)
         invitation_url = _build_invitation_url(raw_token)
+        db.add(StaffInvitation(
+            user_id=legacy_user_id,
+            email=email,
+            full_name=full_name,
+            role=payload.role,
+            department_id=department.id,
+            token_hash=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
+            expires_at=expires_at,
+            created_by_user_id=system_admin.id,
+        ))
+
+        email_status = "not_applicable"
+        event_id = None
+        if payload.role == "officer":
+            # Queue the email in the same transaction, but isolate queue errors
+            # so the admin still receives a valid activation link to share.
+            try:
+                with db.begin_nested():
+                    event = queue_automation_event(
+                        db,
+                        event_type="staff.officer_invited",
+                        data={
+                            "recipient": {"name": full_name, "email": email},
+                            "department": {"id": department.id, "name": department.name},
+                            "activation": {
+                                "required": True,
+                                "url": invitation_url,
+                                "expires_at": expires_at.isoformat(),
+                            },
+                            "dashboard_url": os.getenv("FRONTEND_ORIGINS", "").split(",")[0].strip().rstrip("/"),
+                        },
+                    )
+                    event_id = event.event_id
+                email_status = "queued"
+            except Exception:
+                email_status = "not_queued"
+                # The activation link remains valid and is returned to the admin.
+                import logging
+                logging.getLogger(__name__).exception(
+                    "Could not queue officer invitation email for %s", email
+                )
+
         db.commit()
 
+        if event_id and background_tasks is not None:
+            background_tasks.add_task(dispatch_automation_event, event_id)
+
+        user_id = legacy_user_id
+        return {
+            "message": (
+                "Officer registered and activation link generated. Email notification queued; delivery is not yet confirmed."
+                if payload.role == "officer" and email_status == "queued"
+                else "Officer registered and activation link generated. Email could not be queued; copy and share the link below."
+                if payload.role == "officer"
+                else "Invitation generated. The staff account will be created after the recipient sets a password and activates the link."
+            ),
+            "invitation_url": invitation_url,
+            "expires_at": expires_at,
+            "email_status": email_status,
+            "user": {
+                "id": user_id,
+                "full_name": full_name,
+                "email": email,
+                "role": payload.role,
+                "department_id": department.id,
+                "is_active": False,
+            },
+        }
     except HTTPException:
         db.rollback()
         raise
@@ -313,34 +319,20 @@ def _create_staff_invitation(
             detail="Unable to create the staff invitation.",
         )
 
-    # Keep the existing response shape for the admin UI and bulk invite flow.
-    # id is null for a new invite because no users row exists yet.
-    return {
-        "message": "Invitation generated. The staff account will be created after the recipient sets a password and activates the link.",
-        "invitation_url": invitation_url,
-        "expires_at": now + timedelta(hours=24),
-        "user": {
-            "id": legacy_user_id,
-            "full_name": full_name,
-            "email": email,
-            "role": payload.role,
-            "department_id": department.id,
-            "is_active": False,
-        },
-    }
-
 @router.post("/users", status_code=201)
 def invite_staff_user(
     payload: CreateStaffRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     system_admin: User = Depends(require_system_admin),
 ):
-    return _create_staff_invitation(payload, db, system_admin)
+    return _create_staff_invitation(payload, db, system_admin, background_tasks)
 
 
 @router.post("/users/bulk", status_code=201)
 def invite_staff_users_bulk(
     payload: BulkCreateStaffRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     system_admin: User = Depends(require_system_admin),
 ):
@@ -363,7 +355,7 @@ def invite_staff_users_bulk(
         seen_emails.add(email)
 
         try:
-            invitation = _create_staff_invitation(staff, db, system_admin)
+            invitation = _create_staff_invitation(staff, db, system_admin, background_tasks)
             invited_user = invitation["user"]
             results.append({
                 "row": row_number,
@@ -374,6 +366,7 @@ def invite_staff_users_bulk(
                 "department_id": invited_user["department_id"],
                 "invitation_url": invitation["invitation_url"],
                 "expires_at": invitation["expires_at"],
+                "email_status": invitation.get("email_status"),
             })
         except HTTPException as exc:
             db.rollback()
