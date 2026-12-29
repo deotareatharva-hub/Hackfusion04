@@ -23,7 +23,7 @@ class GrievanceTask(Base):
     __tablename__ = "grievance_tasks"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('blocked', 'ready', 'in_progress', 'completed', 'cancelled')",
+            "status IN ('blocked', 'ready', 'in_progress', 'awaiting_department', 'rework_required', 'completed', 'cancelled')",
             name="ck_grievance_tasks_status",
         ),
         CheckConstraint(
@@ -88,8 +88,22 @@ class GrievanceTask(Base):
 
     completion_note = Column(Text, nullable=True)
     completion_evidence = Column(JSON, nullable=True)
+    # Officer submission is distinct from department-approved completion.
+    completion_submitted_at = Column(DateTime(timezone=True), nullable=True)
+    completion_submitted_by_user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     completed_at = Column(DateTime(timezone=True), nullable=True)
     completed_by_user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    department_review_note = Column(Text, nullable=True)
+    department_reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    department_reviewed_by_user_id = Column(
         Integer,
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
