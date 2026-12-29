@@ -82,3 +82,15 @@ class TaskEscalationDecisionRequest(BaseModel):
         if len(cleaned) < 10:
             raise ValueError("Please provide a decision reason of at least 10 characters.")
         return cleaned
+
+
+class TaskDepartmentReviewRequest(BaseModel):
+    review_note: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("review_note")
+    @classmethod
+    def review_note_must_not_be_blank(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
