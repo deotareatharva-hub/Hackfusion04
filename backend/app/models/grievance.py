@@ -34,6 +34,11 @@ class Grievance(Base):
     reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     review_note = Column(Text, nullable=True)
+    # System Admin review ownership and append-only review audit events.
+    review_assigned_to_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    review_assigned_at = Column(DateTime(timezone=True), nullable=True)
+    review_stage = Column(String(30), nullable=False, default="queued", server_default="queued")
+    review_history = Column(JSON, nullable=False, default=list, server_default="[]")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
