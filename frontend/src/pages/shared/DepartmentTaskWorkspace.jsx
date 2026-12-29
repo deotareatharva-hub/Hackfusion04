@@ -306,6 +306,8 @@ function DepartmentTaskWorkspace() {
                 to_department_id: destinationId,
                 reason,
             });
+            setTransferDepartment((current) => ({ ...current, [task.id]: "" }));
+            setTransferReason((current) => ({ ...current, [task.id]: "" }));
             setMessage(response.data.handoff_loop_detected
                 ? `Task #${task.id} was transferred and locked for senior ownership review.`
                 : `Task #${task.id} transferred successfully.`);
