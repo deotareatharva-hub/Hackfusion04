@@ -24,6 +24,7 @@ function Navbar({ setSidebarOpen }) {
     const { t } = useLocale();
 
     return (
+        <>
         <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-beige bg-cream/95 px-5 backdrop-blur sm:px-8">
             <div className="flex items-center gap-3">
                 <button
@@ -69,8 +70,9 @@ function Navbar({ setSidebarOpen }) {
                     </div>
                 </div>
             </div>
-            <NotificationBellPanel open={notificationsOpen} onClose={closeNotifications} />
         </header>
+        <NotificationBellPanel open={notificationsOpen} onClose={closeNotifications} />
+        </>
     );
 }
 
