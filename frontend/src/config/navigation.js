@@ -16,6 +16,7 @@ import {
     UserRound,
     AlertTriangle,
     Clock3,
+    HeartHandshake,
 } from "lucide-react";
 
 export const NAVIGATION = {
@@ -24,6 +25,7 @@ export const NAVIGATION = {
         { name: "Submit Grievance", to: "/citizen/submit", icon: PlusCircle },
         { name: "My Grievances", to: "/citizen/grievances", icon: FileText },
         { name: "Track Grievance", to: "/citizen/track", icon: Search },
+        { name: "Community", to: "/citizen/community", icon: HeartHandshake },
         { name: "Notifications", to: "/citizen/notifications", icon: Bell },
         { name: "Profile & Settings", to: "/citizen/profile", icon: UserRound },
     ],
