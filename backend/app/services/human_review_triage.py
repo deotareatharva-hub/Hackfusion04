@@ -68,10 +68,19 @@ def _related_report_count(review_data):
     if not isinstance(review_data, dict):
         return 0
     counts = []
-    for key in ("similar_grievances", "duplicate_candidates"):
-        values = review_data.get(key)
-        if isinstance(values, list):
-            counts.append(len(values))
+    similar = review_data.get("similar_grievances")
+    if isinstance(similar, list):
+        counts.append(sum(
+            1 for item in similar
+            if isinstance(item, dict) and item.get("verified_real_source") is True
+        ))
+    candidates = review_data.get("duplicate_candidates")
+    if isinstance(candidates, list):
+        counts.append(sum(
+            1 for item in candidates
+            if isinstance(item, dict)
+            and str(item.get("link_status") or item.get("status") or "").lower() in {"confirmed", "accepted"}
+        ))
     clustering = review_data.get("incident_clustering")
     if isinstance(clustering, dict):
         for key in ("related_grievance_count", "linked_grievance_count", "match_count"):
@@ -171,7 +180,7 @@ def score_human_review_item(grievance, category=None, now=None):
     related_reports = _related_report_count(review_data)
     recurrence = min(10, related_reports * 2)
     if related_reports:
-        reasons.append(f"{related_reports} related or similar report(s) are recorded")
+        reasons.append(f"{related_reports} verified or confirmed related report(s) are recorded")
 
     # Ageing is capped so an old routine case cannot outrank a credible safety case.
     review_age_hours = max(0.0, (now - created_at).total_seconds() / 3600) if created_at else None
