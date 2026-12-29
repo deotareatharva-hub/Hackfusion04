@@ -411,7 +411,6 @@ Return only JSON. Keep the arrays empty when the complaint does not justify them
                 (state.get("category_match_details") or {}).get("match_method")
                 == "citizen_selected_official_category"
             )
-            primary_evidence = title or description[:300]
             primary_confidence = (
                 min(float(state.get("confidence", 0.65)), 0.75)
                 if selected_by_citizen else min(float(state.get("confidence", 0.65)), 0.85)
@@ -421,10 +420,13 @@ Return only JSON. Keep the arrays empty when the complaint does not justify them
                 "department_id": primary_department.id,
                 "department_name": primary_department.name,
                 "service": f"{primary_category.category} — {primary_category.subcategory}",
-                "evidence": primary_evidence,
+                "evidence": None,
+                "category_code": category_code,
                 "work_summary": (
-                    f"Review the primary issue under official category {category_code}: "
-                    f"{primary_category.category} — {primary_category.subcategory}."
+                    f"Inspect and address the reported issue under official category "
+                    f"{category_code}: {primary_category.category} — "
+                    f"{primary_category.subcategory}. Confirm the exact work scope "
+                    "during human review."
                 ),
                 "confidence": primary_confidence,
                 "source": "official_category",
