@@ -13,10 +13,10 @@ import { formatDateTime, timeAgo } from "../../utils/format";
 
 const TYPES = {
     status: { label: "Status", icon: RefreshCw, styles: "bg-blue-50 text-blue-700 ring-blue-100" },
-    assignment: { label: "Assignment", icon: UserCheck, styles: "bg-violet-50 text-violet-700 ring-violet-100" },
-    resolution: { label: "Resolution", icon: ClipboardCheck, styles: "bg-green-50 text-green-700 ring-green-100" },
+    assignment: { label: "Assignment", icon: UserCheck, styles: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+    resolution: { label: "Resolution", icon: ClipboardCheck, styles: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
     review: { label: "Review", icon: ShieldCheck, styles: "bg-amber-50 text-amber-700 ring-amber-100" },
-    sla: { label: "SLA alert", icon: Clock3, styles: "bg-rose-50 text-rose-700 ring-rose-100" },
+    sla: { label: "SLA alert", icon: Clock3, styles: "bg-red-50 text-red-700 ring-red-200" },
 };
 const FILTERS = [
     { key: "all", label: "All" },
@@ -25,6 +25,7 @@ const FILTERS = [
     { key: "assignment", label: "Assignments" },
     { key: "resolution", label: "Resolution" },
     { key: "review", label: "Review" },
+    { key: "sla", label: "SLA alerts" },
 ];
 
 function SummaryTile({ icon: Icon, value, label, detail, tone }) {
@@ -57,6 +58,7 @@ export default function CitizenNotificationsCentre() {
         assignment: notifications.filter((item) => item.type === "assignment").length,
         resolution: notifications.filter((item) => item.type === "resolution").length,
         review: notifications.filter((item) => item.type === "review").length,
+        sla: notifications.filter((item) => item.type === "sla").length,
     }), [notifications]);
 
     const shown = useMemo(() => {
@@ -129,14 +131,14 @@ export default function CitizenNotificationsCentre() {
                             const Icon = meta.icon;
                             const grievanceUrl = item.grievanceId ? "/citizen/grievances/" + item.grievanceId : "";
                             return (
-                                <li key={item.id} className={"group relative px-4 py-4 transition-colors sm:px-5 " + (item.read ? "bg-white hover:bg-slate-50/70" : "bg-sage-light/10 hover:bg-sage-light/15")}>
-                                    {!item.read && <span className="absolute bottom-4 left-0 top-4 w-1 rounded-r-full bg-sage" />}
+                                <li key={item.id} className={"group relative px-4 py-4 transition-colors sm:px-5 " + (item.read ? "bg-white hover:bg-slate-50/70" : "bg-red-50/30 hover:bg-red-50/60")}>
+                                    {!item.read && <span className="absolute bottom-4 left-0 top-4 w-1 rounded-r-full bg-red-500" />}
                                     <div className="flex items-start gap-3.5">
-                                        <span className={"relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ring-1 transition duration-200 group-hover:scale-105 " + meta.styles}><Icon size={19} />{!item.read && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-rose-500" />}</span>
+                                        <span className={"relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ring-1 transition duration-200 group-hover:scale-105 " + meta.styles}><Icon size={19} />{!item.read && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-red-500" />}</span>
                                         <div className="min-w-0 flex-1">
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <p className={"text-sm " + (item.read ? "font-semibold text-slate-800" : "font-bold text-slate-900")}>{item.title}</p>
-                                                {!item.read && <span className="rounded-full bg-sage-light/30 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-sage">New</span>}
+                                                {!item.read && <span className="rounded-full bg-red-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-red-700">New</span>}
                                                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-semibold text-slate-500">{meta.label}</span>
                                             </div>
                                             <p className="mt-1 text-sm leading-6 text-slate-600">{item.message}</p>
