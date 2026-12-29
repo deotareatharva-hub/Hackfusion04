@@ -1,11 +1,12 @@
 import { useCallback, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { Bell, Menu } from "lucide-react";
+import { Bell, Menu, Moon, Sun } from "lucide-react";
 import { getPageTitle } from "../../config/navigation";
 import { ROLE_LABEL } from "../../config/constants";
 import { useAuth } from "../../context/AuthContext";
 import { useNotifications } from "../../context/NotificationContext";
 import { useLocale, LanguageSwitcher } from "../../context/LocaleContext";
+import { useTheme } from "../../context/ThemeContext";
 import NotificationBellPanel from "./NotificationBellPanel";
 
 const WELCOME = {
@@ -22,6 +23,7 @@ function Navbar({ setSidebarOpen }) {
     const closeNotifications = useCallback(() => setNotificationsOpen(false), []);
     const { pathname } = useLocation();
     const { t } = useLocale();
+    const { isDark, toggleTheme } = useTheme();
 
     return (
         <>
@@ -43,6 +45,16 @@ function Navbar({ setSidebarOpen }) {
 
             <div className="flex items-center gap-2 sm:gap-4">
                 <LanguageSwitcher />
+                <button
+                    type="button"
+                    onClick={toggleTheme}
+                    aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+                    aria-pressed={isDark}
+                    title={isDark ? "Switch to light theme" : "Switch to dark theme"}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-beige bg-white text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 active:scale-95"
+                >
+                    {isDark ? <Sun size={18} /> : <Moon size={18} />}
+                </button>
                 <button
                     type="button"
                     onClick={() => setNotificationsOpen(true)}
