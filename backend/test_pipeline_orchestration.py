@@ -28,6 +28,14 @@ class GrievancePipelineOrchestrationTests(unittest.TestCase):
             state["category_match_status"] = "matched"
             return state
 
+        def impact_detector(state):
+            events.append("multi_department_impact_agent")
+            state["multi_department_detection_status"] = "completed"
+            state["is_multi_department"] = False
+            state["multi_department_impacts"] = []
+            state["multi_department_suggested_dependencies"] = []
+            return state
+
         def policy(state):
             events.append("policy_agent")
             self.assertEqual(state["category_match_status"], "matched")
@@ -38,6 +46,7 @@ class GrievancePipelineOrchestrationTests(unittest.TestCase):
             patch("app.ai.pipeline.historical_retriever", side_effect=retrieve),
             patch("app.ai.pipeline.intake_agent", side_effect=intake),
             patch("app.ai.pipeline.category_matcher", side_effect=match),
+            patch("app.ai.pipeline.multi_department_impact_agent", side_effect=impact_detector),
             patch("app.ai.pipeline.policy_agent", side_effect=policy),
         ):
             result = grievance_pipeline({
@@ -47,7 +56,13 @@ class GrievancePipelineOrchestrationTests(unittest.TestCase):
 
         self.assertEqual(
             events,
-            ["historical_retriever", "intake_agent", "category_matcher", "policy_agent"],
+            [
+                "historical_retriever",
+                "intake_agent",
+                "category_matcher",
+                "multi_department_impact_agent",
+                "policy_agent",
+            ],
         )
         self.assertEqual(result["category_code"], "C003")
         self.assertEqual(result["policy_decision"], "ELIGIBLE_FOR_AUTOMATED_PROCESSING")
@@ -60,6 +75,7 @@ class GrievancePipelineOrchestrationTests(unittest.TestCase):
             patch("app.ai.pipeline.historical_retriever", side_effect=lambda state: state),
             patch("app.ai.pipeline.intake_agent", side_effect=lambda state: state),
             patch("app.ai.pipeline.category_matcher", side_effect=lambda state: state),
+            patch("app.ai.pipeline.multi_department_impact_agent", side_effect=lambda state: state),
             patch("app.ai.pipeline.policy_agent", return_value=final_state),
         ):
             result = grievance_pipeline({"title": "Sensitive complaint"})
