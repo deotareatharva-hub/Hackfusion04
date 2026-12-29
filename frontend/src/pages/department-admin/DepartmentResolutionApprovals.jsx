@@ -19,7 +19,7 @@ function DepartmentResolutionApprovals() {
         setLoading(true);
         setError("");
         try {
-            const response = await api.get("/api/grievances/");
+            const response = await api.get("/api/workflow/resolution-approvals");
             setGrievances(response.data);
         } catch (err) {
             setError(getErrorMessage(err));
