@@ -334,9 +334,6 @@ function HumanReviewCentre() {
                             const isMyCase = item.review_assigned_to_user_id === user?.id;
                             const assignedElsewhere = item.review_assigned_to_user_id && !isMyCase;
                             const selectedPriority = priorities[item.id] || item.recommended_priority || item.priority || "medium";
-                            const isOverride = selectedPriority !== item.recommended_priority
-                                || (selections[item.id] && selections[item.id] !== item.category_code);
-
                             return (
                                 <article key={item.id} className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${band.panel}`}>
                                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/5 px-4 py-4 sm:px-5">
@@ -400,6 +397,17 @@ function HumanReviewCentre() {
                                         </div>
 
                                         <TriageBreakdown item={item} />
+
+                                        {Array.isArray(evidence.policy_flags) && evidence.policy_flags.length > 0 && (
+                                            <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-4">
+                                                <p className="text-xs font-bold uppercase tracking-wide text-violet-900">Policy flags from the AI guardrail</p>
+                                                <div className="mt-2 flex flex-wrap gap-2">
+                                                    {evidence.policy_flags.map((flag) => (
+                                                        <span key={flag} className="rounded-full border border-violet-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-violet-800">{flag.replaceAll("_", " ")}</span>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
 
                                         {(item.review_reasons?.length > 0 || evidence.errors?.length > 0 || evidence.missing_fields?.length > 0) && (
                                             <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
