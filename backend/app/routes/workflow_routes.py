@@ -617,6 +617,50 @@ def get_department_resolution_approvals(
     ]
 
 
+@router.get("/resolved-issues")
+def get_department_resolved_issues(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List citizen-confirmed resolved grievances for the department's history."""
+    if current_user.role != "department_admin":
+        raise HTTPException(status_code=403, detail="Only department admins can view resolved issues.")
+    department_id = _department_id_for_admin(db, current_user)
+    rows = (
+        db.query(Grievance, Resolution)
+        .join(Resolution, Resolution.grievance_id == Grievance.id)
+        .filter(
+            Grievance.department_id == department_id,
+            Grievance.status != "pending_review",
+            Resolution.status == "resolved",
+        )
+        .order_by(Resolution.citizen_confirmed_at.desc(), Grievance.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    return [
+        {
+            "id": grievance.id,
+            "title": grievance.title,
+            "description": grievance.description,
+            "category_code": grievance.category_code,
+            "priority": grievance.priority,
+            "status": "resolved",
+            "location": grievance.location,
+            "assigned_officer_id": grievance.assigned_officer_id,
+            "created_at": grievance.created_at,
+            "resolution_message": resolution.resolution_message,
+            "completed_at": resolution.completed_at,
+            "completed_by_user_id": resolution.completed_by_user_id,
+            "department_approved_at": resolution.department_approved_at,
+            "citizen_confirmed_at": resolution.citizen_confirmed_at,
+            "citizen_rating": resolution.citizen_rating,
+            "citizen_feedback": resolution.citizen_feedback,
+        }
+        for grievance, resolution in rows
+    ]
+
+
 @router.get("/grievances/{grievance_id}/resolution")
 def get_grievance_resolution(
     grievance_id: int,
