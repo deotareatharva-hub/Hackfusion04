@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -63,8 +63,8 @@ def community_feed(
             continue
         photo = _post_photo(db, post)
         helpful, not_satisfactory = db.query(
-            func.sum(func.case((CommunityFeedback.vote == "helpful", 1), else_=0)),
-            func.sum(func.case((CommunityFeedback.vote == "not_satisfactory", 1), else_=0)),
+            func.sum(case((CommunityFeedback.vote == "helpful", 1), else_=0)),
+            func.sum(case((CommunityFeedback.vote == "not_satisfactory", 1), else_=0)),
         ).filter(CommunityFeedback.post_id == post.id).one()
         my_vote = db.query(CommunityFeedback.vote).filter(
             CommunityFeedback.post_id == post.id,
@@ -91,6 +91,7 @@ class CommunityVoteRequest(BaseModel):
     vote: str = Field(pattern="^(helpful|not_satisfactory)$")
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+    radius_km: int = Field(default=5, ge=1, le=25)
 
 
 @router.post("/posts/{post_id}/feedback")
@@ -115,8 +116,8 @@ def vote_on_community_post(
     if grievance.latitude is None or grievance.longitude is None:
         raise HTTPException(status_code=409, detail="This post has no public location.")
     distance = _distance_m(data.latitude, data.longitude, float(grievance.latitude), float(grievance.longitude))
-    if distance > 25000:
-        raise HTTPException(status_code=403, detail="Feedback is limited to citizens within 25 km of this work.")
+    if distance > data.radius_km * 1000:
+        raise HTTPException(status_code=403, detail="You must be within the selected community radius to leave feedback.")
     row = db.query(CommunityFeedback).filter(
         CommunityFeedback.post_id == post.id,
         CommunityFeedback.citizen_id == current_user.id,
@@ -132,7 +133,7 @@ def vote_on_community_post(
         grievance_id=grievance.id,
         type="community",
         title="New community feedback",
-        message=f"A nearby citizen marked your approved work as {'helpful' if data.vote == 'helpful' else 'not satisfactory'} ({post.reference if hasattr(post, 'reference') else 'GRV-'+str(grievance.id).zfill(6)}).",
+        message=f"A nearby citizen marked your approved work as {'helpful' if data.vote == 'helpful' else 'not satisfactory'} (GRV-{grievance.id:06d}).",
     ))
     db.commit()
     return {"success": True, "vote": row.vote}
