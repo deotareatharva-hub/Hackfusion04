@@ -2,6 +2,7 @@ from app.ai.nodes.intake import intake_agent
 from app.ai.nodes.category_matcher import category_matcher
 from app.ai.nodes.historical_retriever import historical_retriever
 from app.ai.nodes.policy import policy_agent
+from app.ai.nodes.multi_department_impact import multi_department_impact_agent
 from app.services.observability import observe_step, safe_update
 
 
@@ -78,6 +79,26 @@ def grievance_pipeline(state: dict) -> dict:
             "status": s.get("category_match_status"),
             "category_code": s.get("category_code"),
             "match_method": (s.get("category_match_details") or {}).get("match_method"),
+        },
+    )
+
+    print("\n========== MULTI-DEPARTMENT IMPACT DETECTOR ==========")
+    state = _run_step(
+        "Multi-Department Impact Detection",
+        multi_department_impact_agent,
+        state,
+        lambda s: {
+            "status": s.get("multi_department_detection_status"),
+            "department_codes": [
+                item.get("department_code")
+                for item in s.get("multi_department_impacts", [])
+            ],
+            "impact_count": len(s.get("multi_department_impacts", [])),
+            "suggested_dependency_count": len(
+                s.get("multi_department_suggested_dependencies", [])
+            ),
+            "is_multi_department": s.get("is_multi_department"),
+            "decision_authority": "human_review_required",
         },
     )
 
