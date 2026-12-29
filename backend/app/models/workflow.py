@@ -76,6 +76,12 @@ class Notification(Base):
     __tablename__ = "notifications"
 
     id = Column(Integer, primary_key=True)
+    task_id = Column(
+        Integer,
+        ForeignKey("grievance_tasks.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     grievance_id = Column(Integer, ForeignKey("grievances.id", ondelete="SET NULL"), nullable=True, index=True)
     type = Column(String(30), nullable=False, default="status", server_default="status")
