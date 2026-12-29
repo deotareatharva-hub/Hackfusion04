@@ -613,6 +613,9 @@ def complete_department_task(
         "Departmental task completed",
         f"Officer {current_user.full_name} completed task #{task.id}. Review its completion evidence.",
     )
+    # Make the completed prerequisite visible to the dependency query below.
+    # SessionLocal uses autoflush=False, so an explicit flush is required here.
+    db.flush()
     released_task_ids = _refresh_ready_dependents(db, task)
     db.commit()
     db.refresh(task)
