@@ -111,14 +111,14 @@ def _valid_officer(db: Session, officer_id: int, department_id: int) -> User:
 def _audit(
     db: Session,
     task: GrievanceTask,
-    actor: User,
+    actor: User | None,
     action: str,
     details: dict,
 ) -> None:
     db.add(AuditLog(
         task_id=task.id,
         grievance_id=task.grievance_id,
-        actor_user_id=actor.id,
+        actor_user_id=actor.id if actor else None,
         action=action,
         details=details,
     ))
@@ -197,16 +197,15 @@ def _refresh_ready_dependents(db: Session, completed_task: GrievanceTask) -> lis
             continue
         dependent.status = "ready"
         released_ids.append(dependent.id)
+        actor_id = completed_task.completed_by_user_id or completed_task.created_by_user_id
+        actor = db.query(User).filter(User.id == actor_id).first() if actor_id else None
         _audit(
             db,
             dependent,
-            # System-generated state transition is attributed to the actor who
-            # completed the prerequisite task.
-            db.query(User).filter(User.id == completed_task.completed_by_user_id).first()
-            or db.query(User).filter(User.id == completed_task.created_by_user_id).first(),
+            actor,
             "task_dependency_released",
             {"completed_prerequisite_task_id": completed_task.id},
-        ) if (completed_task.completed_by_user_id or completed_task.created_by_user_id) else None
+        )
         message = (
             f"Task #{dependent.id} is ready because prerequisite task "
             f"#{completed_task.id} has been completed."
