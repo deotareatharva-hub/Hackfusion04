@@ -16,10 +16,10 @@ import CitizenNotificationsCentre from "../../components/citizen/CitizenNotifica
 
 const TYPES = {
     status: { label: "Status updates", icon: RefreshCw, styles: "bg-blue-50 text-blue-700 ring-blue-100" },
-    assignment: { label: "Assignments", icon: UserCheck, styles: "bg-violet-50 text-violet-700 ring-violet-100" },
-    resolution: { label: "Resolutions", icon: ClipboardCheck, styles: "bg-green-50 text-green-700 ring-green-100" },
+    assignment: { label: "Assignments", icon: UserCheck, styles: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+    resolution: { label: "Resolutions", icon: ClipboardCheck, styles: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
     review: { label: "Review updates", icon: ShieldCheck, styles: "bg-amber-50 text-amber-700 ring-amber-100" },
-    sla: { label: "SLA alerts", icon: Timer, styles: "bg-rose-50 text-rose-700 ring-rose-100" },
+    sla: { label: "SLA alerts", icon: Timer, styles: "bg-red-50 text-red-700 ring-red-200" },
 };
 
 const FILTERS = [
@@ -260,16 +260,16 @@ function Notifications() {
                                     key={item.id}
                                     className={"group relative px-4 py-4 transition-colors sm:px-5 " + (item.read ? "bg-white hover:bg-slate-50/70" : "bg-sage-light/10 hover:bg-sage-light/15")}
                                 >
-                                    {!item.read && <span className="absolute bottom-4 left-0 top-4 w-1 rounded-r-full bg-sage" />}
+                                    {!item.read && <span className="absolute bottom-4 left-0 top-4 w-1 rounded-r-full bg-red-500" />}
                                     <div className="flex items-start gap-3.5">
                                         <span className={"relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ring-1 transition duration-200 group-hover:scale-105 " + meta.styles}>
                                             <Icon size={19} />
-                                            {!item.read && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-rose-500" />}
+                                            {!item.read && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-red-500" />}
                                         </span>
                                         <div className="min-w-0 flex-1">
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <p className={"text-sm " + (item.read ? "font-semibold text-slate-800" : "font-bold text-slate-900")}>{item.title}</p>
-                                                {!item.read && <span className="rounded-full bg-sage-light/30 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-sage">{t("New")}</span>}
+                                                {!item.read && <span className="rounded-full bg-red-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-red-700">{t("New")}</span>}
                                                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-semibold text-slate-500">{t(meta.label)}</span>
                                             </div>
                                             <p className="mt-1 text-sm leading-6 text-slate-600">{item.message}</p>
