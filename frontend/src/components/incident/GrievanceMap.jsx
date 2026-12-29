@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MapPinned, RefreshCw } from "lucide-react";
 import api from "../../services/api";
 import Button from "../common/Button";
@@ -56,28 +55,23 @@ function GrievanceMap({ scope = "department", grievancePath = "/department-admin
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
-    useEffect(() => {
-        let active = true;
-        const load = async () => {
-            try {
-                const response = await api.get("/api/incidents/map");
-                if (active) {
-                    setMarkers(Array.isArray(response.data?.markers) ? response.data.markers : []);
-                    setError("");
-                }
-            } catch (err) {
-                if (active) setError(err.response?.data?.detail || err.message || "Unable to load grievance map.");
-            } finally {
-                if (active) setLoading(false);
-            }
-        };
-        load();
-        const timer = window.setInterval(load, 30000);
-        return () => {
-            active = false;
-            window.clearInterval(timer);
-        };
+    const reload = useCallback(async () => {
+        try {
+            const response = await api.get("/api/incidents/map");
+            setMarkers(Array.isArray(response.data?.markers) ? response.data.markers : []);
+            setError("");
+        } catch (err) {
+            setError(err.response?.data?.detail || err.message || "Unable to load grievance map.");
+        } finally {
+            setLoading(false);
+        }
     }, []);
+
+    useEffect(() => {
+        reload();
+        const timer = window.setInterval(reload, 30000);
+        return () => window.clearInterval(timer);
+    }, [reload]);
 
     useEffect(() => {
         let active = true;
@@ -161,7 +155,7 @@ function GrievanceMap({ scope = "department", grievancePath = "/department-admin
                         {" "}{t("Markers refresh every 30 seconds.")}
                     </p>
                 </div>
-                <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => window.location.reload()}>
+                <Button variant="secondary" size="sm" icon={RefreshCw} onClick={reload} loading={loading}>
                     {t("Refresh")}
                 </Button>
             </div>
