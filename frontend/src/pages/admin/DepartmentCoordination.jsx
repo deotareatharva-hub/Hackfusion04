@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    AlertTriangle, ArrowDownRight, CheckCircle2, Clock3, GitBranch,
+    ArrowDownRight, CheckCircle2, Clock3, GitBranch,
     Network, RefreshCw, ShieldAlert, Users,
 } from "lucide-react";
 import api from "../../services/api";
@@ -372,8 +372,11 @@ function DepartmentCoordination() {
             await load();
         } catch (err) {
             setError(createdCount
-                ? `Created ${createdCount} task(s), but the next task failed: ${getErrorMessage(err)} Refresh the page and review the tasks before retrying.`
+                ? `Created ${createdCount} task(s), but the next task failed: ${getErrorMessage(err)} Review the remaining recommendations before retrying.`
                 : getErrorMessage(err));
+            if (createdCount) {
+                setSelected((current) => ({ ...current, [grievanceId]: [] }));
+            }
             await load();
         } finally {
             setBusyId(null);
