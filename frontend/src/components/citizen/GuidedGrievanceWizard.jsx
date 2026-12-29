@@ -12,6 +12,56 @@ import Notice from "../common/Notice";
 import { getErrorMessage } from "../../utils/errors";
 import { useLocale } from "../../context/LocaleContext";
 
+
+// Administrative location data is sourced from the Government of India's
+// Local Government Directory (LGD) through the public, read-only LGD JSON API.
+const LGD_API = "https://lgd-json-api.vercel.app/api";
+
+async function fetchLocationOptions(resource, params = {}) {
+    const query = new URLSearchParams({ ...params, limit: "100", page: "1" });
+    const response = await fetch(`${LGD_API}/${resource}?${query.toString()}`);
+    if (!response.ok) throw new Error(`Location lookup failed (${response.status})`);
+    const payload = await response.json();
+    const rows = Array.isArray(payload) ? payload : (payload.data || payload.results || []);
+    const pagination = payload.pagination || {};
+    const totalPages = Math.max(1, Number(pagination.totalPages || pagination.pages || 1));
+    const allRows = [...rows];
+    for (let page = 2; page <= Math.min(totalPages, 20); page += 1) {
+        const pageQuery = new URLSearchParams({ ...params, limit: "100", page: String(page) });
+        const pageResponse = await fetch(`${LGD_API}/${resource}?${pageQuery.toString()}`);
+        if (!pageResponse.ok) break;
+        const pagePayload = await pageResponse.json();
+        const pageRows = Array.isArray(pagePayload) ? pagePayload : (pagePayload.data || pagePayload.results || []);
+        allRows.push(...pageRows);
+    }
+    return allRows.map((item) => ({
+        code: String(item.code ?? item.stateCode ?? item.districtCode ?? item.subdistrictCode ?? item.ulbCode ?? item.lgdCode ?? item.id ?? ""),
+        name: String(item.name ?? item.stateName ?? item.districtName ?? item.subdistrictName ?? item.cityName ?? item.ulbName ?? "")
+    })).filter((item) => item.name).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function LocationSelect({ label, value, placeholder, options, disabled, loading, onChange }) {
+    return (
+        <SectionField label={label} required>
+            <div className="relative">
+                <select
+                    aria-label={label}
+                    value={value}
+                    disabled={disabled || loading}
+                    onChange={(event) => onChange(event.target.value)}
+                    className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-4 py-3 pr-11 text-sm outline-none transition hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                >
+                    <option value="">{loading ? "Loading…" : placeholder}</option>
+                    {options.map((option) => (
+                        <option key={option.code || option.name} value={option.code || option.name}>{option.name}</option>
+                    ))}
+                </select>
+                <ChevronDown size={17} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400" />
+            </div>
+        </SectionField>
+    );
+}
+
 const COPY = {
     en: {
         back: "Back to options", title: "Let's register your grievance", subtitle: "We will guide you one small step at a time. You can speak or type in your language.",
@@ -38,6 +88,12 @@ const COPY = {
         ],
         affectedDetails: "Can you tell us how many people?", affectedPlaceholder: "Example: Around 25 families or 100 residents.",
         whereTitle: "Where did it happen?", whereHint: "A nearby shop, school or landmark helps us find the correct place.",
+        stateLabel: "State / Union Territory", statePlaceholder: "Select state or union territory",
+        districtLabel: "District", districtPlaceholder: "Select district",
+        cityLabel: "City / Municipal area", cityPlaceholder: "Select city or municipal area",
+        talukaLabel: "Taluka / Sub-district", talukaPlaceholder: "Select taluka or sub-district",
+        locationLoading: "Loading location options…", locationLoadError: "Location options could not be loaded. Please refresh and try again.",
+        locationSelectState: "Select a state first", locationSelectDistrict: "Select a district first",
         area: "Area / street / ward", areaPlaceholder: "Example: Shivaji Nagar, Ward 4",
         village: "Village / city", villagePlaceholder: "Example: Khamgaon",
         taluka: "Taluka (if known)", talukaPlaceholder: "Example: Khamgaon",
@@ -102,6 +158,12 @@ const COPY = {
         ],
         affectedDetails: "लगभग कितने लोग प्रभावित हैं?", affectedPlaceholder: "उदाहरण: लगभग 25 परिवार या 100 निवासी।",
         whereTitle: "समस्या कहां हुई?", whereHint: "नजदीकी दुकान, स्कूल या किसी पहचान वाली जगह का नाम बताएं।",
+        stateLabel: "राज्य / केंद्र शासित प्रदेश", statePlaceholder: "राज्य चुनें",
+        districtLabel: "जिला", districtPlaceholder: "जिला चुनें",
+        cityLabel: "शहर / नगर क्षेत्र", cityPlaceholder: "शहर या नगर क्षेत्र चुनें",
+        talukaLabel: "तालुका / उप-जिला", talukaPlaceholder: "तालुका या उप-जिला चुनें",
+        locationLoading: "स्थान के विकल्प लोड हो रहे हैं…", locationLoadError: "स्थान के विकल्प लोड नहीं हो सके। कृपया रीफ्रेश करके फिर कोशिश करें।",
+        locationSelectState: "पहले राज्य चुनें", locationSelectDistrict: "पहले जिला चुनें",
         area: "इलाका / सड़क / वार्ड", areaPlaceholder: "उदाहरण: शिवाजी नगर, वार्ड 4",
         village: "गांव / शहर", villagePlaceholder: "उदाहरण: खामगांव",
         taluka: "तालुका (यदि पता हो)", talukaPlaceholder: "उदाहरण: खामगांव",
@@ -166,6 +228,12 @@ const COPY = {
         ],
         affectedDetails: "अंदाजे किती लोक प्रभावित आहेत?", affectedPlaceholder: "उदा. सुमारे २५ कुटुंबे किंवा १०० रहिवासी.",
         whereTitle: "समस्या कुठे घडली?", whereHint: "जवळचे दुकान, शाळा किंवा ओळखीची जागा सांगितल्यास ठिकाण शोधणे सोपे जाईल.",
+        stateLabel: "राज्य / केंद्रशासित प्रदेश", statePlaceholder: "राज्य निवडा",
+        districtLabel: "जिल्हा", districtPlaceholder: "जिल्हा निवडा",
+        cityLabel: "शहर / नगरपालिका क्षेत्र", cityPlaceholder: "शहर किंवा नगरपालिका क्षेत्र निवडा",
+        talukaLabel: "तालुका / उपजिल्हा", talukaPlaceholder: "तालुका किंवा उपजिल्हा निवडा",
+        locationLoading: "ठिकाणांचे पर्याय लोड होत आहेत…", locationLoadError: "ठिकाणांचे पर्याय लोड होऊ शकले नाहीत. कृपया रिफ्रेश करून पुन्हा प्रयत्न करा.",
+        locationSelectState: "प्रथम राज्य निवडा", locationSelectDistrict: "प्रथम जिल्हा निवडा",
         area: "परिसर / रस्ता / प्रभाग", areaPlaceholder: "उदा. शिवाजी नगर, प्रभाग ४",
         village: "गाव / शहर", villagePlaceholder: "उदा. खामगाव",
         taluka: "तालुका (माहित असल्यास)", talukaPlaceholder: "उदा. खामगाव",
@@ -265,13 +333,20 @@ function GuidedGrievanceWizard({
         affected: "",
         affectedDetails: "",
         area: "",
-        village: "",
-        taluka: "",
+        state: "",
         district: "",
+        city: "",
+        taluka: "",
         landmark: "",
         duration: "",
         impact: ""
     });
+    const [locationStates, setLocationStates] = useState([]);
+    const [locationDistricts, setLocationDistricts] = useState([]);
+    const [locationCities, setLocationCities] = useState([]);
+    const [locationTalukas, setLocationTalukas] = useState([]);
+    const [locationLoading, setLocationLoading] = useState({ states: false, districts: false, cities: false, talukas: false });
+    const [locationLoadError, setLocationLoadError] = useState("");
     const [selectedCategoryCode, setSelectedCategoryCode] = useState("");
     const [urgency, setUrgency] = useState("medium");
     const [aiDraft, setAiDraft] = useState(null);
@@ -300,6 +375,54 @@ function GuidedGrievanceWizard({
     const suggestedCategory = categories.find((item) => item.category_code === (aiDraft?.category_code || ""));
 
     useEffect(() => {
+        let cancelled = false;
+        setLocationLoading((current) => ({ ...current, states: true }));
+        fetchLocationOptions("states")
+            .then((items) => { if (!cancelled) setLocationStates(items); })
+            .catch(() => { if (!cancelled) setLocationLoadError(COPY[languageKey]?.locationLoadError || COPY.en.locationLoadError); })
+            .finally(() => { if (!cancelled) setLocationLoading((current) => ({ ...current, states: false })); });
+        return () => { cancelled = true; };
+    }, []);
+
+    useEffect(() => {
+        if (!answers.state) {
+            setLocationDistricts([]);
+            setLocationCities([]);
+            setLocationTalukas([]);
+            return;
+        }
+        let cancelled = false;
+        setLocationLoading((current) => ({ ...current, districts: true, cities: true }));
+        setLocationLoadError("");
+        Promise.all([
+            fetchLocationOptions("districts", { stateCode: answers.state }),
+            fetchLocationOptions("cities", { stateCode: answers.state })
+        ]).then(([districts, cities]) => {
+            if (!cancelled) {
+                setLocationDistricts(districts);
+                setLocationCities(cities);
+            }
+        }).catch(() => { if (!cancelled) setLocationLoadError(COPY[languageKey]?.locationLoadError || COPY.en.locationLoadError); })
+            .finally(() => { if (!cancelled) setLocationLoading((current) => ({ ...current, districts: false, cities: false })); });
+        return () => { cancelled = true; };
+    }, [answers.state]);
+
+    useEffect(() => {
+        if (!answers.district) {
+            setLocationTalukas([]);
+            return;
+        }
+        let cancelled = false;
+        setLocationLoading((current) => ({ ...current, talukas: true }));
+        setLocationLoadError("");
+        fetchLocationOptions("subdistricts", { districtCode: answers.district })
+            .then((items) => { if (!cancelled) setLocationTalukas(items); })
+            .catch(() => { if (!cancelled) setLocationLoadError(COPY[languageKey]?.locationLoadError || COPY.en.locationLoadError); })
+            .finally(() => { if (!cancelled) setLocationLoading((current) => ({ ...current, talukas: false })); });
+        return () => { cancelled = true; };
+    }, [answers.district]);
+
+    useEffect(() => {
         photosRef.current = photos;
     }, [photos]);
 
@@ -310,12 +433,13 @@ function GuidedGrievanceWizard({
     }, []);
 
     const locationText = useMemo(() => [
+        locationStates.find((item) => item.code === answers.state)?.name,
+        locationDistricts.find((item) => item.code === answers.district)?.name,
+        locationCities.find((item) => item.code === answers.city)?.name,
+        locationTalukas.find((item) => item.code === answers.taluka)?.name,
         answers.area,
-        answers.village,
-        answers.taluka,
-        answers.district,
         answers.landmark
-    ].map((item) => item.trim()).filter(Boolean).join(", "), [answers]);
+    ].filter(Boolean).map((item) => item.trim()).join(", "), [answers, locationStates, locationDistricts, locationCities, locationTalukas]);
 
     const affectedLabel = c.whoOptions.find((item) => item.value === answers.affected)?.label || "";
     const descriptionText = useMemo(() => [
@@ -781,18 +905,39 @@ function GuidedGrievanceWizard({
                 {step === 2 && (
                     <div className="space-y-5">
                         <div className="grid gap-4 sm:grid-cols-2">
-                            <SectionField label={c.area} required hint={languageKey === "mr" ? "तुमच्या गल्लीचे, रस्त्याचे किंवा प्रभागाचे नाव लिहा." : languageKey === "hi" ? "अपनी गली, सड़क या वार्ड का नाम लिखें।" : "Enter your lane, street or ward name."}>
-                                <input aria-label={c.area} maxLength={100} value={answers.area} onChange={(event) => updateAnswer("area", event.target.value)} placeholder={c.areaPlaceholder} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10" />
-                            </SectionField>
-                            <SectionField label={c.village} hint={languageKey === "mr" ? "गाव किंवा शहराचे नाव लिहा." : languageKey === "hi" ? "गांव या शहर का नाम लिखें।" : "Enter the village or city name."}>
-                                <input aria-label={c.village} maxLength={100} value={answers.village} onChange={(event) => updateAnswer("village", event.target.value)} placeholder={c.villagePlaceholder} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10" />
-                            </SectionField>
-                            <SectionField label={c.taluka}>
-                                <input aria-label={c.taluka} maxLength={100} value={answers.taluka} onChange={(event) => updateAnswer("taluka", event.target.value)} placeholder={c.talukaPlaceholder} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10" />
-                            </SectionField>
-                            <SectionField label={c.district}>
-                                <input aria-label={c.district} maxLength={100} value={answers.district} onChange={(event) => updateAnswer("district", event.target.value)} placeholder={c.districtPlaceholder} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10" />
-                            </SectionField>
+                            <LocationSelect
+                                label={c.stateLabel} value={answers.state} placeholder={c.statePlaceholder}
+                                options={locationStates} loading={locationLoading.states} disabled={false}
+                                onChange={(value) => {
+                                    updateAnswer("state", value);
+                                    setAnswers((current) => ({ ...current, state: value, district: "", city: "", taluka: "" }));
+                                    setLocationDistricts([]); setLocationCities([]); setLocationTalukas([]);
+                                }}
+                            />
+                            <LocationSelect
+                                label={c.districtLabel} value={answers.district} placeholder={c.districtPlaceholder}
+                                options={locationDistricts} loading={locationLoading.districts} disabled={!answers.state}
+                                onChange={(value) => {
+                                    updateAnswer("district", value);
+                                    setAnswers((current) => ({ ...current, district: value, taluka: "" }));
+                                    setLocationTalukas([]);
+                                }}
+                            />
+                            <LocationSelect
+                                label={c.cityLabel} value={answers.city} placeholder={c.cityPlaceholder}
+                                options={locationCities} loading={locationLoading.cities} disabled={!answers.state}
+                                onChange={(value) => updateAnswer("city", value)}
+                            />
+                            <LocationSelect
+                                label={c.talukaLabel} value={answers.taluka} placeholder={c.talukaPlaceholder}
+                                options={locationTalukas} loading={locationLoading.talukas} disabled={!answers.district}
+                                onChange={(value) => updateAnswer("taluka", value)}
+                            />
+                            <div className="sm:col-span-2">
+                                <SectionField label={c.area} required hint={languageKey === "mr" ? "तुमच्या गल्लीचे, रस्त्याचे किंवा प्रभागाचे नाव लिहा." : languageKey === "hi" ? "अपनी गली, सड़क या वार्ड का नाम लिखें।" : "Enter your lane, street or ward name."}>
+                                    <input aria-label={c.area} maxLength={100} value={answers.area} onChange={(event) => updateAnswer("area", event.target.value)} placeholder={c.areaPlaceholder} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition placeholder:text-slate-400 hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10" />
+                                </SectionField>
+                            </div>
                             <div className="sm:col-span-2">
                                 <SectionField label={c.landmark}>
                                     <div className="flex gap-2">
