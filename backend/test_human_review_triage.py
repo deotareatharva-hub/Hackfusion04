@@ -73,7 +73,11 @@ def test_related_reports_and_queue_age_are_explainable_factors():
     older_with_matches = grievance(
         created_at=now - timedelta(hours=80),
         ai_review_data={
-            "similar_grievances": [{}, {}, {}],
+            "similar_grievances": [
+                {"verified_real_source": True},
+                {"verified_real_source": True},
+                {"verified_real_source": True},
+            ],
             "human_review_reason": "Category needs verification.",
         },
     )
