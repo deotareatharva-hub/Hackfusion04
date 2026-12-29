@@ -392,33 +392,34 @@ function GuidedGrievanceWizard({
             return;
         }
         let cancelled = false;
-        setLocationLoading((current) => ({ ...current, districts: true, cities: true }));
+        setLocationLoading((current) => ({ ...current, districts: true }));
         setLocationLoadError("");
-        Promise.all([
-            fetchLocationOptions("districts", { stateCode: answers.state }),
-            fetchLocationOptions("cities", { stateCode: answers.state })
-        ]).then(([districts, cities]) => {
-            if (!cancelled) {
-                setLocationDistricts(districts);
-                setLocationCities(cities);
-            }
-        }).catch(() => { if (!cancelled) setLocationLoadError(COPY[languageKey]?.locationLoadError || COPY.en.locationLoadError); })
-            .finally(() => { if (!cancelled) setLocationLoading((current) => ({ ...current, districts: false, cities: false })); });
+        fetchLocationOptions("districts", { stateCode: answers.state })
+            .then((items) => { if (!cancelled) setLocationDistricts(items); })
+            .catch(() => { if (!cancelled) setLocationLoadError(COPY[languageKey]?.locationLoadError || COPY.en.locationLoadError); })
+            .finally(() => { if (!cancelled) setLocationLoading((current) => ({ ...current, districts: false })); });
         return () => { cancelled = true; };
     }, [answers.state]);
 
     useEffect(() => {
         if (!answers.district) {
+            setLocationCities([]);
             setLocationTalukas([]);
             return;
         }
         let cancelled = false;
-        setLocationLoading((current) => ({ ...current, talukas: true }));
+        setLocationLoading((current) => ({ ...current, cities: true, talukas: true }));
         setLocationLoadError("");
-        fetchLocationOptions("subdistricts", { districtCode: answers.district })
-            .then((items) => { if (!cancelled) setLocationTalukas(items); })
-            .catch(() => { if (!cancelled) setLocationLoadError(COPY[languageKey]?.locationLoadError || COPY.en.locationLoadError); })
-            .finally(() => { if (!cancelled) setLocationLoading((current) => ({ ...current, talukas: false })); });
+        Promise.all([
+            fetchLocationOptions("cities", { districtCode: answers.district }),
+            fetchLocationOptions("subdistricts", { districtCode: answers.district })
+        ]).then(([cities, talukas]) => {
+            if (!cancelled) {
+                setLocationCities(cities);
+                setLocationTalukas(talukas);
+            }
+        }).catch(() => { if (!cancelled) setLocationLoadError(COPY[languageKey]?.locationLoadError || COPY.en.locationLoadError); })
+            .finally(() => { if (!cancelled) setLocationLoading((current) => ({ ...current, cities: false, talukas: false })); });
         return () => { cancelled = true; };
     }, [answers.district]);
 
@@ -919,8 +920,8 @@ function GuidedGrievanceWizard({
                                 options={locationDistricts} loading={locationLoading.districts} disabled={!answers.state}
                                 onChange={(value) => {
                                     updateAnswer("district", value);
-                                    setAnswers((current) => ({ ...current, district: value, taluka: "" }));
-                                    setLocationTalukas([]);
+                                    setAnswers((current) => ({ ...current, district: value, city: "", taluka: "" }));
+                                    setLocationCities([]); setLocationTalukas([]);
                                 }}
                             />
                             <LocationSelect
