@@ -329,18 +329,58 @@ function GuidedGrievanceWizard({
     const generatedTitle = aiDraft?.title?.trim() || answers.issue.trim().split(/[.!?\n]/)[0].slice(0, 120);
 
     const speak = useCallback((text) => {
-        if (!text || !("speechSynthesis" in window)) {
-            setSpeechMessage(COPY[language.slice(0, 2)].speechUnavailable);
+        const synthesis = window.speechSynthesis;
+        if (!text || !synthesis || typeof window.SpeechSynthesisUtterance !== "function") {
+            setSpeechMessage(COPY[language.slice(0, 2)]?.speechUnavailable || COPY.en.speechUnavailable);
             return;
         }
-        window.speechSynthesis.cancel();
+
+        synthesis.cancel();
+        setSpeechMessage("");
+
         const utterance = new SpeechSynthesisUtterance(text);
+        const languageCode = language.split("-")[0].toLowerCase();
         utterance.lang = language;
         utterance.rate = 0.92;
-        const voices = window.speechSynthesis.getVoices();
-        const voice = voices.find((item) => item.lang.toLowerCase().startsWith(language.slice(0, 2).toLowerCase()));
-        if (voice) utterance.voice = voice;
-        window.speechSynthesis.speak(utterance);
+        utterance.onstart = () => setSpeechMessage("");
+        utterance.onerror = (event) => {
+            if (event.error !== "canceled" && event.error !== "interrupted") {
+                setSpeechMessage(COPY[languageCode]?.speechUnavailable || COPY.en.speechUnavailable);
+            }
+        };
+
+        let hasStarted = false;
+        const startSpeaking = () => {
+            if (hasStarted) return;
+            hasStarted = true;
+
+            const voices = synthesis.getVoices();
+            const matchingVoice = voices.find((voice) => voice.lang?.toLowerCase() === language.toLowerCase())
+                || voices.find((voice) => voice.lang?.toLowerCase().startsWith(languageCode + "-"))
+                || voices.find((voice) => voice.lang?.toLowerCase() === languageCode);
+
+            // Keep the requested locale even when the browser has no matching
+            // installed voice; never substitute Hindi or English for Marathi.
+            if (matchingVoice) utterance.voice = matchingVoice;
+            synthesis.speak(utterance);
+        };
+
+        // Chrome can return an empty voice list during the first render.
+        // Wait briefly for voiceschanged before speaking so Marathi voices
+        // loaded asynchronously are not missed.
+        if (synthesis.getVoices().length > 0) {
+            startSpeaking();
+        } else {
+            const handleVoicesChanged = () => {
+                synthesis.removeEventListener?.("voiceschanged", handleVoicesChanged);
+                startSpeaking();
+            };
+            synthesis.addEventListener?.("voiceschanged", handleVoicesChanged);
+            window.setTimeout(() => {
+                synthesis.removeEventListener?.("voiceschanged", handleVoicesChanged);
+                startSpeaking();
+            }, 1200);
+        }
     }, [language]);
 
     useEffect(() => {
