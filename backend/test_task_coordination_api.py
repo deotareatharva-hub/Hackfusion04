@@ -422,6 +422,9 @@ class DepartmentTaskApiIntegrationTests(unittest.TestCase):
         self.assertEqual(completion.json()["status"], "awaiting_department")
         self.assertEqual(completion.json()["released_dependent_task_ids"], [])
 
+        # System admin can inspect tasks across departments; the water officer
+        # must not be able to read a Roads-owned task.
+        self._act_as("system_admin")
         still_blocked = self.client.get(f"/api/coordination/tasks/{road_task['id']}")
         self.assertEqual(still_blocked.json()["status"], "blocked")
 
