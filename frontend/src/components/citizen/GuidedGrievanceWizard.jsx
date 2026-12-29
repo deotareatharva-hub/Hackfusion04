@@ -89,9 +89,9 @@ const COPY = {
         affectedDetails: "Can you tell us how many people?", affectedPlaceholder: "Example: Around 25 families or 100 residents.",
         whereTitle: "Where did it happen?", whereHint: "A nearby shop, school or landmark helps us find the correct place.",
         stateLabel: "State / Union Territory", statePlaceholder: "Select state or union territory",
-        districtLabel: "District", districtPlaceholder: "Select district",
+        districtLabel: "District", districtSelectPlaceholder: "Select district",
         cityLabel: "City / Municipal area (optional)", cityPlaceholder: "Select city or municipal area (optional)",
-        talukaLabel: "Taluka / Sub-district", talukaPlaceholder: "Select taluka or sub-district",
+        talukaLabel: "Taluka / Sub-district", talukaSelectPlaceholder: "Select taluka or sub-district",
         locationLoading: "Loading location options…", locationLoadError: "Location options could not be loaded. Please refresh and try again.",
         locationSelectState: "Select a state first", locationSelectDistrict: "Select a district first",
         area: "Area / street / ward", areaPlaceholder: "Example: Shivaji Nagar, Ward 4",
@@ -159,9 +159,9 @@ const COPY = {
         affectedDetails: "लगभग कितने लोग प्रभावित हैं?", affectedPlaceholder: "उदाहरण: लगभग 25 परिवार या 100 निवासी।",
         whereTitle: "समस्या कहां हुई?", whereHint: "नजदीकी दुकान, स्कूल या किसी पहचान वाली जगह का नाम बताएं।",
         stateLabel: "राज्य / केंद्र शासित प्रदेश", statePlaceholder: "राज्य चुनें",
-        districtLabel: "जिला", districtPlaceholder: "जिला चुनें",
+        districtLabel: "जिला", districtSelectPlaceholder: "जिला चुनें",
         cityLabel: "शहर / नगर क्षेत्र (वैकल्पिक)", cityPlaceholder: "शहर या नगर क्षेत्र चुनें (वैकल्पिक)",
-        talukaLabel: "तालुका / उप-जिला", talukaPlaceholder: "तालुका या उप-जिला चुनें",
+        talukaLabel: "तालुका / उप-जिला", talukaSelectPlaceholder: "तालुका या उप-जिला चुनें",
         locationLoading: "स्थान के विकल्प लोड हो रहे हैं…", locationLoadError: "स्थान के विकल्प लोड नहीं हो सके। कृपया रीफ्रेश करके फिर कोशिश करें।",
         locationSelectState: "पहले राज्य चुनें", locationSelectDistrict: "पहले जिला चुनें",
         area: "इलाका / सड़क / वार्ड", areaPlaceholder: "उदाहरण: शिवाजी नगर, वार्ड 4",
@@ -229,9 +229,9 @@ const COPY = {
         affectedDetails: "अंदाजे किती लोक प्रभावित आहेत?", affectedPlaceholder: "उदा. सुमारे २५ कुटुंबे किंवा १०० रहिवासी.",
         whereTitle: "समस्या कुठे घडली?", whereHint: "जवळचे दुकान, शाळा किंवा ओळखीची जागा सांगितल्यास ठिकाण शोधणे सोपे जाईल.",
         stateLabel: "राज्य / केंद्रशासित प्रदेश", statePlaceholder: "राज्य निवडा",
-        districtLabel: "जिल्हा", districtPlaceholder: "जिल्हा निवडा",
+        districtLabel: "जिल्हा", districtSelectPlaceholder: "जिल्हा निवडा",
         cityLabel: "शहर / नगरपालिका क्षेत्र (ऐच्छिक)", cityPlaceholder: "शहर किंवा नगरपालिका क्षेत्र निवडा (ऐच्छिक)",
-        talukaLabel: "तालुका / उपजिल्हा", talukaPlaceholder: "तालुका किंवा उपजिल्हा निवडा",
+        talukaLabel: "तालुका / उपजिल्हा", talukaSelectPlaceholder: "तालुका किंवा उपजिल्हा निवडा",
         locationLoading: "ठिकाणांचे पर्याय लोड होत आहेत…", locationLoadError: "ठिकाणांचे पर्याय लोड होऊ शकले नाहीत. कृपया रिफ्रेश करून पुन्हा प्रयत्न करा.",
         locationSelectState: "प्रथम राज्य निवडा", locationSelectDistrict: "प्रथम जिल्हा निवडा",
         area: "परिसर / रस्ता / प्रभाग", areaPlaceholder: "उदा. शिवाजी नगर, प्रभाग ४",
@@ -919,7 +919,7 @@ function GuidedGrievanceWizard({
                                 }}
                             />
                             <LocationSelect
-                                label={c.districtLabel} value={answers.district} placeholder={c.districtPlaceholder}
+                                label={c.districtLabel} value={answers.district} placeholder={c.districtSelectPlaceholder}
                                 options={locationDistricts} loading={locationLoading.districts} disabled={!answers.state}
                                 onChange={(value) => {
                                     updateAnswer("district", value);
@@ -933,7 +933,7 @@ function GuidedGrievanceWizard({
                                 onChange={(value) => updateAnswer("city", value)}
                             />
                             <LocationSelect
-                                label={c.talukaLabel} value={answers.taluka} placeholder={c.talukaPlaceholder}
+                                label={c.talukaLabel} value={answers.taluka} placeholder={c.talukaSelectPlaceholder}
                                 options={locationTalukas} loading={locationLoading.talukas} disabled={!answers.district}
                                 onChange={(value) => updateAnswer("taluka", value)}
                             />
