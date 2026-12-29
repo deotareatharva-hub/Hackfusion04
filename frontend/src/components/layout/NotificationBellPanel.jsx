@@ -108,7 +108,7 @@ export default function NotificationBellPanel({ open, onClose }) {
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="notification-dialog-title"
-                className="notification-dialog-enter flex max-h-[min(84vh,760px)] w-full max-w-3xl flex-col overflow-hidden rounded-[1.5rem] border border-white/70 bg-[#fffdfa] shadow-2xl shadow-slate-950/25"
+                className="ui-dialog-enter flex max-h-[min(84vh,760px)] w-full max-w-3xl flex-col overflow-hidden rounded-[1.5rem] border border-white/70 bg-[#fffdfa] shadow-2xl shadow-slate-950/25"
             >
                 <div className="flex items-start justify-between gap-4 border-b border-beige/70 bg-white px-5 py-5 sm:px-7">
                     <div className="min-w-0">
