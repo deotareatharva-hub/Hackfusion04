@@ -51,7 +51,6 @@ function IncidentOverview({
     const [error, setError] = useState("");
     const [selectedOfficer, setSelectedOfficer] = useState({});
     const [assigningId, setAssigningId] = useState(null);
-    const [approvingId, setApprovingId] = useState(null);
     const [assignmentMessage, setAssignmentMessage] = useState("");
     const [assignmentError, setAssignmentError] = useState("");
 
@@ -110,22 +109,6 @@ function IncidentOverview({
         }
     };
 
-    const approveSharedIncident = async (incident) => {
-        setApprovingId(incident.id);
-        setAssignmentError("");
-        setAssignmentMessage("");
-        try {
-            const response = await api.post(`/api/incidents/${incident.id}/approve-resolution`, {
-                review_note: null,
-            });
-            setAssignmentMessage(`${incident.incident_code}: department approval recorded for ${response.data.grievance_count} linked grievance(s). Each citizen can now provide individual feedback.`);
-            await reload();
-        } catch (err) {
-            setAssignmentError(getErrorMessage(err));
-        } finally {
-            setApprovingId(null);
-        }
-    };
 
     return (
         <section className="space-y-4">
