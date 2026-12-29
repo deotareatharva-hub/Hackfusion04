@@ -666,6 +666,7 @@ def transfer_department_task(
         progress_revision_at_transfer=task.progress_revision,
     )
     db.add(transfer)
+    db.flush()
     task.department_id = destination.id
     task.assigned_officer_id = None
     task.status = "blocked" if not _dependencies_complete(db, task.id) else "ready"
@@ -683,7 +684,7 @@ def transfer_department_task(
         "from_department_id": source_department_id,
         "to_department_id": destination.id,
         "progress_revision_at_transfer": task.progress_revision,
-        "transfer_id": None,
+        "transfer_id": transfer.id,
     })
 
     escalation = None
