@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ClipboardList, Users, CheckCircle2, Clock3, ArrowRight, AlertTriangle } from "lucide-react";
+import { ClipboardList, Users, CheckCircle2, Clock3, ArrowRight, AlertTriangle, GitBranch } from "lucide-react";
 import api from "../../services/api";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
@@ -16,6 +16,7 @@ const SHORTCUTS = [
     { title: "Shared Incidents", description: "Coordinate reports linked to the same public issue.", to: "/department-admin/incidents", icon: AlertTriangle },
     { title: "AI & SLA Insights", description: "Review workload forecasts, priority signals and SLA risks.", to: "/department-admin/insights", icon: Clock3 },
     { title: "Resolution Approvals", description: "Verify officer evidence before citizen confirmation.", to: "/department-admin/approvals", icon: CheckCircle2 },
+    { title: "Department Tasks", description: "Assign departmental work, transfer tasks and monitor dependencies.", to: "/department-admin/tasks", icon: GitBranch },
 ];
 
 function DepartmentAdminDashboard() {
