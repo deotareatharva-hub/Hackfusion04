@@ -94,7 +94,10 @@ export default function NotificationBellPanel({ open, onClose }) {
 
     if (!open) return null;
 
-    const recent = notifications.slice(0, 6);
+    const recent = [...notifications]
+        .sort((left, right) => Number(left.read) - Number(right.read)
+            || new Date(right.createdAt || 0) - new Date(left.createdAt || 0))
+        .slice(0, 6);
     const allNotificationsUrl = NOTIFICATION_HOME[user?.role] || "/";
 
     return (
