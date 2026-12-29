@@ -302,6 +302,166 @@ def _escalation_payload(db: Session, escalation: TaskEscalation) -> dict:
     }
 
 
+@router.get("/recommendations")
+def list_multi_department_recommendations(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return evidence-backed multi-department recommendations to system admins."""
+    if current_user.role != "system_admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only system administrators can review cross-department recommendations.",
+        )
+
+    departments = db.query(Department).filter(
+        Department.is_active.is_(True)
+    ).all()
+    department_by_code = {
+        str(item.department_code).strip().upper(): item
+        for item in departments
+    }
+
+    grievances = db.query(Grievance).filter(
+        Grievance.ai_review_data.isnot(None)
+    ).order_by(Grievance.created_at.desc()).limit(250).all()
+
+    blocked_statuses = {
+        "pending_review", "awaiting_department", "awaiting_citizen",
+        "resolved", "rejected", "closed", "cancelled",
+    }
+    recommendations = []
+    for grievance in grievances:
+        review_data = grievance.ai_review_data if isinstance(grievance.ai_review_data, dict) else {}
+        impacts = review_data.get("multi_department_impacts")
+        if not isinstance(impacts, list):
+            continue
+
+        normalized_impacts = []
+        seen_codes = set()
+        for impact in impacts:
+            if not isinstance(impact, dict):
+                continue
+            code = str(impact.get("department_code") or "").strip().upper()
+            department = department_by_code.get(code)
+            if not department or code in seen_codes:
+                continue
+            seen_codes.add(code)
+            normalized_impacts.append({
+                "department_code": code,
+                "department_id": department.id,
+                "department_name": department.name,
+                "service": impact.get("service") or "",
+                "evidence": impact.get("evidence"),
+                "work_summary": impact.get("work_summary") or "",
+                "confidence": impact.get("confidence"),
+                "source": impact.get("source") or "ai_evidence_review",
+            })
+
+        if len(normalized_impacts) < 2:
+            continue
+
+        existing_tasks = db.query(GrievanceTask).filter(
+            GrievanceTask.grievance_id == grievance.id
+        ).order_by(GrievanceTask.created_at, GrievanceTask.id).all()
+        existing_departments = {task.department_id for task in existing_tasks}
+        can_create_tasks = (
+            not grievance.requires_human_review
+            and grievance.department_id is not None
+            and grievance.status not in blocked_statuses
+        )
+        if grievance.requires_human_review:
+            eligibility_reason = "Complete the initial human review and routing before creating departmental tasks."
+        elif not grievance.department_id:
+            eligibility_reason = "Route the grievance to its primary department before creating departmental tasks."
+        elif grievance.status in blocked_statuses:
+            eligibility_reason = "Departmental tasks cannot be created at the current grievance stage."
+        else:
+            eligibility_reason = ""
+
+        suggested_dependencies = review_data.get("multi_department_suggested_dependencies")
+        if not isinstance(suggested_dependencies, list):
+            suggested_dependencies = []
+        dependencies = []
+        for dependency in suggested_dependencies:
+            if not isinstance(dependency, dict):
+                continue
+            waiting_code = str(dependency.get("task_department_code") or "").strip().upper()
+            prerequisite_code = str(dependency.get("depends_on_department_code") or "").strip().upper()
+            if waiting_code not in seen_codes or prerequisite_code not in seen_codes:
+                continue
+            dependencies.append({
+                "task_department_code": waiting_code,
+                "depends_on_department_code": prerequisite_code,
+                "reason": dependency.get("reason") or "",
+                "confidence": dependency.get("confidence"),
+                "requires_human_confirmation": True,
+            })
+
+        recommendations.append({
+            "grievance_id": grievance.id,
+            "title": grievance.title,
+            "location": grievance.location,
+            "status": grievance.status,
+            "priority": grievance.priority,
+            "category_code": grievance.category_code,
+            "sla_due_at": grievance.sla_due_at,
+            "requires_human_review": grievance.requires_human_review,
+            "detection_status": review_data.get("multi_department_detection_status"),
+            "can_create_tasks": can_create_tasks,
+            "eligibility_reason": eligibility_reason,
+            "impacts": normalized_impacts,
+            "suggested_dependencies": dependencies,
+            "existing_tasks": [
+                {
+                    "id": task.id,
+                    "title": task.title,
+                    "department_id": task.department_id,
+                    "status": task.status,
+                }
+                for task in existing_tasks
+            ],
+            "existing_department_ids": sorted(existing_departments),
+        })
+
+    return recommendations
+
+
+@router.get("/tasks")
+def list_department_tasks(
+    status: str | None = Query(default=None),
+    grievance_id: int | None = Query(default=None, gt=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List tasks visible to the caller, using the same server-side role scope."""
+    if current_user.role not in {"system_admin", "department_admin", "officer"}:
+        raise HTTPException(status_code=403, detail="Staff access is required to view departmental tasks.")
+    valid_statuses = {"blocked", "ready", "in_progress", "completed", "cancelled"}
+    if status is not None and status not in valid_statuses:
+        raise HTTPException(status_code=422, detail="Invalid department task status.")
+
+    query = db.query(GrievanceTask)
+    if current_user.role == "department_admin":
+        query = query.filter(
+            GrievanceTask.department_id == _department_for_admin(db, current_user)
+        )
+    elif current_user.role == "officer":
+        query = query.filter(
+            GrievanceTask.assigned_officer_id == current_user.id
+        )
+    if grievance_id is not None:
+        query = query.filter(GrievanceTask.grievance_id == grievance_id)
+    if status is not None:
+        query = query.filter(GrievanceTask.status == status)
+
+    rows = query.order_by(
+        GrievanceTask.deadline.asc(),
+        GrievanceTask.id.asc(),
+    ).limit(200).all()
+    return [_task_payload(db, task) for task in rows]
+
+
 @router.get("/grievances/{grievance_id}/tasks")
 def list_grievance_tasks(
     grievance_id: int,
