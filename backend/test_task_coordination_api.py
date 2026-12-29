@@ -193,6 +193,37 @@ class DepartmentTaskApiIntegrationTests(unittest.TestCase):
             department_id=water.id,
             requires_human_review=False,
             identity_hiding=False,
+            ai_review_data={
+                "multi_department_detection_status": "completed",
+                "multi_department_impacts": [
+                    {
+                        "department_code": "WATER_TEST",
+                        "department_name": "Water Supply Test Department",
+                        "service": "Water supply",
+                        "evidence": "leaking water pipe",
+                        "work_summary": "Inspect and repair the water pipe.",
+                        "confidence": 0.94,
+                        "source": "ai_evidence_review",
+                    },
+                    {
+                        "department_code": "ROADS_TEST",
+                        "department_name": "Roads Test Department",
+                        "service": "Road infrastructure",
+                        "evidence": "damaging the nearby road",
+                        "work_summary": "Inspect and restore the damaged road.",
+                        "confidence": 0.89,
+                        "source": "ai_evidence_review",
+                    },
+                ],
+                "multi_department_suggested_dependencies": [
+                    {
+                        "task_department_code": "ROADS_TEST",
+                        "depends_on_department_code": "WATER_TEST",
+                        "reason": "Road restoration should begin after the leak is repaired.",
+                        "confidence": 0.82,
+                    },
+                ],
+            },
         )
         db.add(grievance)
         db.commit()
@@ -264,6 +295,68 @@ class DepartmentTaskApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
+
+    def test_system_admin_can_review_only_evidence_backed_multi_department_recommendations(self):
+        response = self.client.get("/api/coordination/recommendations")
+        self.assertEqual(response.status_code, 200, response.text)
+        rows = response.json()
+        self.assertEqual(len(rows), 1)
+
+        recommendation = rows[0]
+        self.assertEqual(recommendation["grievance_id"], self.grievance_id)
+        self.assertTrue(recommendation["can_create_tasks"])
+        self.assertEqual(
+            {impact["department_code"] for impact in recommendation["impacts"]},
+            {"WATER_TEST", "ROADS_TEST"},
+        )
+        self.assertEqual(
+            recommendation["suggested_dependencies"][0]["task_department_code"],
+            "ROADS_TEST",
+        )
+        self.assertTrue(
+            recommendation["suggested_dependencies"][0]["requires_human_confirmation"]
+        )
+
+    def test_only_system_admin_can_view_cross_department_recommendations(self):
+        self._act_as("water_admin")
+        department_response = self.client.get("/api/coordination/recommendations")
+        self.assertEqual(department_response.status_code, 403)
+
+        self._act_as("citizen")
+        citizen_response = self.client.get("/api/coordination/recommendations")
+        self.assertEqual(citizen_response.status_code, 403)
+
+    def test_global_task_list_is_scoped_to_each_staff_role(self):
+        water_task = self._create_task(
+            department_id=self.water_department_id,
+            title="Inspect the water connection",
+            officer_id=self.water_officer_id,
+        )
+        self._create_task(
+            department_id=self.roads_department_id,
+            title="Inspect the damaged road",
+            officer_id=self.roads_officer_id,
+        )
+
+        self._act_as("water_admin")
+        department_rows = self.client.get("/api/coordination/tasks")
+        self.assertEqual(department_rows.status_code, 200, department_rows.text)
+        self.assertEqual(
+            [row["id"] for row in department_rows.json()],
+            [water_task["id"]],
+        )
+
+        self._act_as("water_officer")
+        officer_rows = self.client.get("/api/coordination/tasks")
+        self.assertEqual(officer_rows.status_code, 200, officer_rows.text)
+        self.assertEqual(
+            [row["id"] for row in officer_rows.json()],
+            [water_task["id"]],
+        )
+
+        self._act_as("citizen")
+        citizen_rows = self.client.get("/api/coordination/tasks")
+        self.assertEqual(citizen_rows.status_code, 403)
 
     def test_task_creation_persists_task_audit_and_notification(self):
         task = self._create_task(
