@@ -499,8 +499,8 @@ def add_task_dependency(
         depends_on_task_id=prerequisite.id,
         created_by_user_id=current_user.id,
     ))
-    if prerequisite.status != "completed":
-        task.status = "blocked"
+    db.flush()
+    task.status = "ready" if _dependencies_complete(db, task.id) else "blocked"
     _audit(db, task, current_user, "task_dependency_added", {
         "depends_on_task_id": prerequisite.id,
     })
@@ -798,10 +798,18 @@ def list_task_escalations(
         raise HTTPException(status_code=422, detail="Invalid escalation status.")
     query = db.query(TaskEscalation)
     if current_user.role == "department_admin":
+        from sqlalchemy import or_
+
         department_id = _department_for_admin(db, current_user)
         query = query.join(
             GrievanceTask, GrievanceTask.id == TaskEscalation.task_id
-        ).filter(GrievanceTask.department_id == department_id)
+        ).outerjoin(
+            TaskTransferHistory, TaskTransferHistory.task_id == TaskEscalation.task_id
+        ).filter(or_(
+            GrievanceTask.department_id == department_id,
+            TaskTransferHistory.from_department_id == department_id,
+            TaskTransferHistory.to_department_id == department_id,
+        )).distinct()
     if status:
         query = query.filter(TaskEscalation.status == status)
     rows = query.order_by(TaskEscalation.detected_at.desc()).limit(200).all()
