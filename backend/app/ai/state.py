@@ -64,3 +64,12 @@ class GrievanceState(TypedDict, total=False):
     civic_relevance_reason: str
     civic_matched_domain: str
     civic_relevance_provider: str
+
+    # Evidence-grounded multi-department impact analysis (recommendations only).
+    multi_department_impacts: list[dict[str, Any]]
+    multi_department_suggested_dependencies: list[dict[str, Any]]
+    multi_department_detection_status: str
+    multi_department_detection_error: str
+    multi_department_ai_provider: str
+    multi_department_fallback_reason: str
+    is_multi_department: bool | None
