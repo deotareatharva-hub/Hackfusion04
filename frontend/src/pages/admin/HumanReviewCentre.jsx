@@ -11,6 +11,7 @@ import Notice from "../../components/common/Notice";
 import { useAuth } from "../../context/AuthContext";
 import { formatDateTime, timeAgo } from "../../utils/format";
 import { getErrorMessage } from "../../utils/errors";
+import CitizenFollowUpPanel from "../../components/admin/CitizenFollowUpPanel";
 import { maskPersonalIdentifiers } from "../../utils/privacy";
 
 const BAND_STYLES = {
@@ -332,6 +333,8 @@ function HumanReviewCentre() {
 
             {error && <Notice tone="error">{error}</Notice>}
             {message && <Notice tone="success">{message}</Notice>}
+
+            <CitizenFollowUpPanel />
 
             <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
                 <MetricCard label="Pending review" value={counts.all} detail="All cases in this queue" tone="slate" icon={FileClock} />
