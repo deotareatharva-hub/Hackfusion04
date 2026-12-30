@@ -934,6 +934,18 @@ def transfer_department_task(
     db.flush()
     task.department_id = destination.id
     task.assigned_officer_id = None
+    # Review/completion details belong to the previous owner. Their full context
+    # remains in append-only audit history, but must not appear as open work for
+    # the receiving department.
+    task.completion_note = None
+    task.completion_evidence = None
+    task.completion_submitted_at = None
+    task.completion_submitted_by_user_id = None
+    task.completed_at = None
+    task.completed_by_user_id = None
+    task.department_review_note = None
+    task.department_reviewed_at = None
+    task.department_reviewed_by_user_id = None
     task.status = "blocked" if not _dependencies_complete(db, task.id) else "ready"
 
     transfer_path = [
@@ -1124,6 +1136,15 @@ def decide_task_escalation(
     previous_department_id = task.department_id
     task.department_id = final_department.id
     task.assigned_officer_id = None
+    task.completion_note = None
+    task.completion_evidence = None
+    task.completion_submitted_at = None
+    task.completion_submitted_by_user_id = None
+    task.completed_at = None
+    task.completed_by_user_id = None
+    task.department_review_note = None
+    task.department_reviewed_at = None
+    task.department_reviewed_by_user_id = None
     task.is_transfer_locked = False
     task.transfer_locked_at = None
     task.transfer_locked_reason = None

@@ -719,6 +719,8 @@ def _create_approved_department_tasks(
     ).order_by(GrievanceTask.created_at, GrievanceTask.id).all()
     task_by_department: dict[int, GrievanceTask] = {}
     for existing in existing_tasks:
+        if existing.status == "cancelled":
+            continue
         current = task_by_department.get(existing.department_id)
         if current is None or (current.status == "completed" and existing.status != "completed"):
             task_by_department[existing.department_id] = existing

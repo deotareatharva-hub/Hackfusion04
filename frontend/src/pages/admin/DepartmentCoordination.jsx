@@ -17,6 +17,8 @@ const TASK_STATUS = {
     blocked: "bg-amber-50 text-amber-800",
     ready: "bg-blue-50 text-blue-800",
     in_progress: "bg-sky-50 text-sky-800",
+    awaiting_department: "bg-violet-50 text-violet-800",
+    rework_required: "bg-amber-50 text-amber-800",
     completed: "bg-emerald-50 text-emerald-800",
     cancelled: "bg-slate-100 text-slate-600",
 };
@@ -26,6 +28,8 @@ const FILTERS = [
     { key: "blocked", label: "Blocked" },
     { key: "ready", label: "Ready" },
     { key: "in_progress", label: "In progress" },
+    { key: "awaiting_department", label: "Awaiting approval" },
+    { key: "rework_required", label: "Rework required" },
     { key: "completed", label: "Completed" },
 ];
 
@@ -292,7 +296,7 @@ function DepartmentCoordination() {
     const taskCounts = useMemo(() => ({
         total: tasks.length,
         blocked: tasks.filter((task) => task.status === "blocked").length,
-        active: tasks.filter((task) => task.status === "in_progress").length,
+        active: tasks.filter((task) => ["in_progress", "awaiting_department", "rework_required"].includes(task.status)).length,
         completed: tasks.filter((task) => task.status === "completed").length,
     }), [tasks]);
 
