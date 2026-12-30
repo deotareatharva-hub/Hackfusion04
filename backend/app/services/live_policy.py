@@ -144,6 +144,55 @@ def effective_policy(db, category) -> dict:
     }
 
 
+def validate_policy_answers(db, grievance, answers: dict) -> dict:
+    """Validate citizen answers against the active snapshot field definitions."""
+    rules = load_rules(db)
+    fields = rules.get(str(grievance.category_code or "").upper(), {}).get("fields", [])
+    definitions = {item["key"]: item for item in fields}
+    validated = {}
+    problems = []
+    for key, raw_value in answers.items():
+        definition = definitions.get(key)
+        if definition is None:
+            continue
+        if not isinstance(raw_value, str):
+            problems.append(f"{definition['label']}: answer must be text.")
+            continue
+        value = raw_value.strip()
+        kind = str(definition.get("type") or "text").lower()
+        constraint = str(definition.get("constraint") or "")
+        if not value:
+            problems.append(f"{definition['label']}: answer cannot be empty.")
+            continue
+        if kind == "integer":
+            try:
+                number = int(value)
+                if str(number) != value:
+                    raise ValueError
+                if constraint:
+                    low, high = [int(part) for part in constraint.split("..", 1)]
+                    if not low <= number <= high:
+                        raise ValueError
+            except (TypeError, ValueError):
+                problems.append(f"{definition['label']}: enter a whole number" +
+                                (f" from {constraint.replace('..', ' to ')}." if constraint else "."))
+                continue
+        elif kind == "boolean":
+            if value.casefold() not in {"true", "false"}:
+                problems.append(f"{definition['label']}: choose True or False.")
+                continue
+            value = value.casefold()
+        elif kind == "enum":
+            choices = [choice.strip() for choice in constraint.split("|") if choice.strip()]
+            if value not in choices:
+                problems.append(f"{definition['label']}: choose one of " + ", ".join(choices) + ".")
+                continue
+        validated[key] = value[:500]
+    if problems:
+        raise UpdateRejected("Some answers do not match the active policy: " + " ".join(problems))
+    return validated
+
+
 def save_answers(db, grievance_id: int, answers: dict) -> None:
     for key, value in answers.items():
         db.add(GrievancePolicyAnswer(grievance_id=grievance_id, field_key=key, value=value))
