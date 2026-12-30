@@ -16,6 +16,7 @@ from app.models.department import Department
 from app.models.grievance import Grievance
 from app.models.grievance_category import GrievanceCategory
 from app.models.policy import GrievanceWorkOrder, PolicyUpdate
+from app.models.grievance_escalation import GrievanceEscalation
 from app.models.user import User
 from app.routes.policy_routes import AnswersRequest, add_case_answers
 from app.services import live_policy
@@ -197,6 +198,41 @@ class LivePolicyTests(unittest.TestCase):
         self.db.flush()
         self.assertEqual(second.to_level, "senior_officer")
         self.assertEqual(second.next_deadline, supervisor_deadline + timedelta(hours=9))
+
+    def test_policy_activation_preserves_active_escalation_deadline(self):
+        active_deadline = datetime(2027, 1, 2, 10, 0, tzinfo=timezone.utc)
+        self.case.status = "in_progress"
+        self.case.sla_due_at = active_deadline
+        self.db.add(GrievanceEscalation(
+            grievance_id=self.case.id, trigger_key="g1:sla_missed:duty_officer:initial",
+            trigger_type="sla_missed", from_level="duty_officer", to_level="supervisor",
+            reason="Original SLA missed", previous_deadline=self.submitted + timedelta(days=5),
+            next_deadline=active_deadline,
+        ))
+        self.db.commit()
+        result = live_policy.apply_csv_snapshot(self.db, self.csv_snapshot(), None)
+        self.db.refresh(self.case)
+        order = self.db.query(GrievanceWorkOrder).filter_by(grievance_id=self.case.id).one()
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(self.case.sla_due_at, active_deadline)
+        self.assertEqual(order.due_at, active_deadline)
+        self.assertEqual(self.case.sla_days_snapshot, 3)
+
+    def test_policy_activation_preserves_terminal_human_intervention_state(self):
+        self.case.status = "pending_review"
+        self.case.sla_due_at = None
+        self.db.add(GrievanceEscalation(
+            grievance_id=self.case.id, trigger_key="g1:sla_missed:senior_officer:terminal",
+            trigger_type="sla_missed", from_level="senior_officer", to_level="human_intervention",
+            reason="Senior deadline missed", previous_deadline=self.submitted + timedelta(days=5),
+            next_deadline=None,
+        ))
+        self.db.commit()
+        live_policy.apply_csv_snapshot(self.db, self.csv_snapshot(), None)
+        self.db.refresh(self.case)
+        self.assertIsNone(self.case.sla_due_at)
+        self.assertTrue(self.case.requires_human_review)
+        self.assertEqual(self.case.status, "pending_review")
 
     def test_csv_dynamic_answer_types_and_constraints_are_enforced(self):
         snapshot = self.csv_snapshot()

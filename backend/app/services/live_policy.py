@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models.department import Department
 from app.models.grievance import Grievance
+from app.models.grievance_escalation import GrievanceEscalation
 from app.models.grievance_category import GrievanceCategory
 from app.models.policy import GrievancePolicyAnswer, GrievanceWorkOrder, PolicyUpdate
 from app.models.role_profiles import DepartmentAdmin
@@ -545,7 +546,14 @@ def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
                     db.delete(resolution)
 
             case.sla_days_snapshot = effective_sla
-            if case.created_at:
+            # Preserve an in-flight escalation timer (or terminal human-review
+            # state) when a newer policy snapshot is activated.
+            latest_escalation = db.query(GrievanceEscalation).filter(
+                GrievanceEscalation.grievance_id == case.id
+            ).order_by(GrievanceEscalation.id.desc()).with_for_update().first()
+            if latest_escalation is not None:
+                case.sla_due_at = latest_escalation.next_deadline
+            elif case.created_at:
                 case.sla_due_at = _utc(case.created_at) + timedelta(days=effective_sla)
             protected = bool(category.sensitive or category.identity_hiding or
                              not category.auto_resolution_allowed)
