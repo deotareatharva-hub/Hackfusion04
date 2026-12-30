@@ -423,6 +423,10 @@ def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
         db.flush()
 
         # Re-evaluate every open grievance from its original submission timestamp.
+        local_rules = {
+            (item["category_id"].upper(), item["taluka"].strip().casefold()): item
+            for item in snapshot.get("local_rules", [])
+        }
         cases_out = []
         cases = db.query(Grievance).filter(
             Grievance.status.notin_(CLOSED_STATUSES),
@@ -430,9 +434,13 @@ def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
         ).with_for_update().all()
         for case in cases:
             category = categories[case.category_code.upper()]
+            local = local_rules.get((case.category_code.upper(), (case.location or "").strip().casefold()))
             previous_department_id = case.department_id
             previous_due_at = case.sla_due_at
-            target_department_id = category.responsible_department_id
+            target_department_id = (
+                department_ids[local["department_id"]] if local else category.responsible_department_id
+            )
+            effective_sla = int(local["sla_days"]) if local else category.sla_days
             resolution = db.query(Resolution).filter(Resolution.grievance_id == case.id).first()
             work_started = bool(resolution and (
                 resolution.citizen_rework_count or resolution.status != "assigned"
@@ -448,14 +456,14 @@ def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
                 if resolution:
                     db.delete(resolution)
 
-            case.sla_days_snapshot = category.sla_days
+            case.sla_days_snapshot = effective_sla
             if case.created_at:
-                case.sla_due_at = _utc(case.created_at) + timedelta(days=category.sla_days)
+                case.sla_due_at = _utc(case.created_at) + timedelta(days=effective_sla)
             protected = bool(category.sensitive or category.identity_hiding or
                              not category.auto_resolution_allowed)
             case.is_sensitive = bool(case.is_sensitive or category.sensitive)
             case.identity_hiding = bool(case.identity_hiding or category.identity_hiding)
-            case.requires_human_review = bool(case.requires_human_review or protected)
+            case.requires_human_review = bool(case.requires_human_review or protected or (local and local["require_review"].lower() == "true"))
 
             db.flush()
             upsert_work_order(db, case, version)
