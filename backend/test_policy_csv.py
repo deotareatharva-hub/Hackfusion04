@@ -75,6 +75,28 @@ class PolicyCsvValidationTests(unittest.TestCase):
         self.assertTrue(any(item["file"] == "local_rules.csv" and "Duplicate key" in item["message"]
                             for item in caught.exception.errors))
 
+    def test_duplicate_csv_headers_are_rejected(self):
+        files = valid_files()
+        files["fields.csv"] = csv_bytes(
+            "field_id,prompt,type,constraint,constraint",
+            ["nearest_landmark,Nearest landmark,text,,"],
+        )
+        with self.assertRaises(CsvPolicyValidationError) as caught:
+            validate_policy_csv_files(files, 2)
+        self.assertTrue(any(item["file"] == "fields.csv" and "unique" in item["message"]
+                            for item in caught.exception.errors))
+
+    def test_extra_values_in_csv_row_are_reported(self):
+        files = valid_files()
+        files["fields.csv"] = csv_bytes(
+            "field_id,prompt,type,constraint",
+            ["nearest_landmark,Nearest landmark,text,,unexpected"],
+        )
+        with self.assertRaises(CsvPolicyValidationError) as caught:
+            validate_policy_csv_files(files, 2)
+        self.assertTrue(any(item["file"] == "fields.csv" and item["row"] == 2
+                            and "more values" in item["message"] for item in caught.exception.errors))
+
     def test_unknown_department_reference_is_rejected(self):
         files = valid_files()
         files["grievance_category_master.csv"] = csv_bytes(
