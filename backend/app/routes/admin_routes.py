@@ -605,14 +605,19 @@ def list_silent_citizen_cases(
             or triage.get("triage_band") in {"P0", "P1"}
         )
         reminders = metadata.get("reminders_sent")
+        protected_case = bool(item.is_sensitive or item.identity_hiding)
         rows.append({
             "grievance_id": item.id,
-            "title": item.title,
+            "title": "Confidential grievance" if protected_case else item.title,
             "priority": item.priority,
             "triage_band": triage.get("triage_band"),
             "urgent_case": urgent,
             "human_attention_required": bool(metadata.get("human_attention_required")),
-            "request_note": metadata.get("request_note"),
+            "request_note": (
+                "A protected information request is awaiting a citizen response."
+                if protected_case
+                else metadata.get("request_note")
+            ),
             "requested_at": metadata.get("requested_at") or request_event.get("occurred_at"),
             "response_deadline_at": metadata.get("response_deadline_at"),
             "reminder_count": len(reminders) if isinstance(reminders, list) else 0,
