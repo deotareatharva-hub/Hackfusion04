@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from app.database import get_db
 from app.dependencies import get_current_user
@@ -30,9 +31,13 @@ def supervisor_queue(db: Session = Depends(get_db), current_user: User = Depends
     profile = db.query(Supervisor).filter(Supervisor.user_id == current_user.id).first()
     if not profile:
         raise HTTPException(status_code=403, detail="Supervisor profile is missing.")
+    latest_ids = db.query(
+        GrievanceEscalation.grievance_id,
+        func.max(GrievanceEscalation.id).label("latest_id"),
+    ).group_by(GrievanceEscalation.grievance_id).subquery()
     rows = db.query(GrievanceEscalation, Grievance).join(
-        Grievance, Grievance.id == GrievanceEscalation.grievance_id
-    ).filter(
+        latest_ids, GrievanceEscalation.id == latest_ids.c.latest_id
+    ).join(Grievance, Grievance.id == GrievanceEscalation.grievance_id).filter(
         GrievanceEscalation.new_owner_user_id == current_user.id,
         GrievanceEscalation.to_level == "supervisor",
     ).order_by(GrievanceEscalation.created_at.desc()).all()

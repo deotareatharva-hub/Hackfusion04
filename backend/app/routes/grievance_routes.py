@@ -22,7 +22,8 @@ from app.dependencies import get_current_user
 from app.models.grievance import Grievance
 from app.models.citizen_extension import SubmissionAttempt
 from app.models.user import User
-from app.models.role_profiles import DepartmentAdmin, Officer, SystemAdmin
+from app.models.role_profiles import DepartmentAdmin, Officer, Supervisor, SystemAdmin
+from app.models.grievance_escalation import GrievanceEscalation
 from app.models.grievance_category import GrievanceCategory
 from app.models.incident import Incident
 from app.models.workflow import GrievanceSupporter, Notification
@@ -174,6 +175,15 @@ def get_visible_grievances(db: Session, user: User):
         if not profile:
             raise HTTPException(status_code=403, detail="Officer profile is missing.")
         return query.filter(Grievance.assigned_officer_id == user.id, Grievance.status != "pending_review")
+    if user.role == "supervisor":
+        profile = db.query(Supervisor).filter(Supervisor.user_id == user.id).first()
+        if not profile:
+            raise HTTPException(status_code=403, detail="Supervisor profile is missing.")
+        owned_ids = db.query(GrievanceEscalation.grievance_id).filter(
+            GrievanceEscalation.new_owner_user_id == user.id,
+            GrievanceEscalation.to_level == "supervisor",
+        )
+        return query.filter(Grievance.department_id == profile.department_id, Grievance.id.in_(owned_ids), Grievance.status != "pending_review")
     if user.role == "citizen":
         supported_ids = db.query(GrievanceSupporter.grievance_id).filter(GrievanceSupporter.citizen_id == user.id)
         return query.filter(or_(Grievance.citizen_id == user.id, Grievance.id.in_(supported_ids)))

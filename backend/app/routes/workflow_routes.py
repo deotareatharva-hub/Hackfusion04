@@ -1376,9 +1376,6 @@ def request_resolution_rework(
         "Citizen requested further work",
         f"A citizen requested additional work on grievance #{grievance.id}.",
     )
-    if escalation and escalation.new_owner_user_id:
-        _notify(db, escalation.new_owner_user_id, grievance.id, "escalation",
-                f"Grievance #{grievance.id} escalated to {escalation.to_level}", reason)
 
     email_event = queue_grievance_status_email_event(
         db, grievance, previous_grievance_status, grievance.status

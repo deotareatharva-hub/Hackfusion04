@@ -10,6 +10,7 @@ const LOGIN_OPTIONS = [
   { path: "/login/admin", title: "System Admin", description: "Manage the platform, departments and staff accounts.", icon: ShieldCheck, tone: "bg-violet-50 text-violet-700" },
   { path: "/login/department-admin", title: "Department Admin", description: "Manage your department's grievance queue and officers.", icon: Building2, tone: "bg-amber-50 text-amber-700" },
   { path: "/login/officer", title: "Officer", description: "View assigned grievances and update their progress.", icon: ClipboardList, tone: "bg-emerald-50 text-emerald-700" },
+  { path: "/login/supervisor", title: "Supervisor", description: "Review escalated grievances and monitor follow-up deadlines.", icon: ShieldCheck, tone: "bg-indigo-50 text-indigo-700" },
 ];
 
 function Login() {

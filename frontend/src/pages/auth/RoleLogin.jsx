@@ -14,8 +14,9 @@ const CONFIG = {
   admin: { title: "System Admin Login", subtitle: "Authorized platform administration access.", description: "Use your administrator email and password." },
   "department-admin": { title: "Department Admin Login", subtitle: "Access your assigned department workspace.", description: "Use the official credentials provided by your System Admin." },
   officer: { title: "Officer Login", subtitle: "Access grievances assigned to you.", description: "Use the official credentials provided by your department." },
+  supervisor: { title: "Supervisor Login", subtitle: "Review escalated grievances in your department.", description: "Use the official credentials provided by your System Admin." },
 };
-const ROLE_VALUE = { citizen: "citizen", admin: "system_admin", "department-admin": "department_admin", officer: "officer" };
+const ROLE_VALUE = { citizen: "citizen", admin: "system_admin", "department-admin": "department_admin", officer: "officer", supervisor: "supervisor" };
 
 function RoleLogin() {
   const { role: routeRole } = useParams();
