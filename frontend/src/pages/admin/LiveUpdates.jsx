@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import PageHeader from "../../components/common/PageHeader";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
@@ -27,9 +27,16 @@ export default function LiveUpdates() {
     }, []);
 
     const version = Math.min((history.active_version || 1) + 1, 4);
-    const selectedNames = useMemo(() => files.map((file) => file.name).sort(), [files]);
+    const selectedNames = files.map((file) => file.name);
     const selectionValid = files.length === 4 &&
         REQUIRED_FILES.every((name) => selectedNames.filter((item) => item === name).length === 1);
+
+    const removeFile = (index) => {
+        setFiles((current) => current.filter((_, fileIndex) => fileIndex !== index));
+        setPreview(null);
+        setResult(null);
+        setError("");
+    };
 
     const chooseFiles = (event) => {
         setFiles(Array.from(event.target.files || []));
@@ -76,15 +83,15 @@ export default function LiveUpdates() {
         <>
             <PageHeader
                 title="Live Policy Updates"
-                subtitle="Upload the four configuration CSV files together to update departments, categories and rules."
+                subtitle="Import the configuration CSV files together to update departments, categories and rules."
             />
             <Notice tone="info" className="mb-5">
                 Active policy: V{history.active_version}. Next available version: V{version}.
             </Notice>
 
-            <Card title="Import policy CSV files">
+            <Card title="Import">
                 <label htmlFor="policy-csv-files" className="mb-2 block text-sm font-semibold text-slate-800">
-                    Select all four CSV files in one action
+                    Choose the configuration CSV files
                 </label>
                 <input
                     id="policy-csv-files"
@@ -95,27 +102,25 @@ export default function LiveUpdates() {
                     disabled={busy || history.active_version >= 4}
                     className="block w-full rounded-xl border border-beige bg-white p-3 text-sm"
                 />
-                <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
-                    <p className="font-semibold">Required files</p>
-                    <ul className="mt-2 space-y-1">
-                        {REQUIRED_FILES.map((name) => (
-                            <li key={name} className="flex items-center gap-2">
-                                <span className={selectedNames.includes(name) ? "text-emerald-700" : "text-slate-400"}>
-                                    {selectedNames.includes(name) ? "✓" : "○"}
-                                </span>
-                                {name}
-                            </li>
-                        ))}
-                    </ul>
-                    <p className="mt-2 text-xs text-slate-500">
-                        Do not select policy_cases.csv. It contains demo test cases, not live configuration.
-                    </p>
-                </div>
-
                 {files.length > 0 && (
-                    <p className="mt-3 text-xs text-slate-600">
-                        {files.length} file(s) selected · {selectionValid ? "File selection looks complete." : "Select exactly the four required filenames."}
-                    </p>
+                    <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+                        <div className="mb-2 flex items-center justify-between">
+                            <p className="font-semibold">Selected files ({files.length})</p>
+                            <p className="text-xs text-slate-500">Remove any unwanted file</p>
+                        </div>
+                        <ul className="space-y-2">
+                            {files.map((file, index) => (
+                                <li key={`${file.name}-${file.size}-${file.lastModified}-${index}`} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                                    <span className="min-w-0 truncate">{file.name}</span>
+                                    <button type="button" onClick={() => removeFile(index)} disabled={busy}
+                                        aria-label={`Remove ${file.name}`}
+                                        className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+                                        Remove
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
                 )}
 
                 <div className="mt-4 flex flex-wrap gap-2">
