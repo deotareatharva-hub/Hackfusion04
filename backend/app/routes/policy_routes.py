@@ -81,7 +81,9 @@ async def validate_csv_policy(
         name = Path(upload.filename or "").name
         if name in contents:
             raise HTTPException(status_code=422, detail=f"{name} was selected more than once.")
-        raw = await upload.read()
+        # Read at most one byte beyond the limit so oversized uploads cannot
+        # consume unbounded memory before the size check.
+        raw = await upload.read(5 * 1024 * 1024 + 1)
         if len(raw) > 5 * 1024 * 1024:
             raise HTTPException(status_code=413, detail=f"{name} exceeds the 5 MB file limit.")
         contents[name] = raw
@@ -127,7 +129,9 @@ async def activate_csv_policy(
         name = Path(upload.filename or "").name
         if name in contents:
             raise HTTPException(status_code=422, detail=f"{name} was selected more than once.")
-        raw = await upload.read()
+        # Read at most one byte beyond the limit so oversized uploads cannot
+        # consume unbounded memory before the size check.
+        raw = await upload.read(5 * 1024 * 1024 + 1)
         if len(raw) > 5 * 1024 * 1024:
             raise HTTPException(status_code=413, detail=f"{name} exceeds the 5 MB file limit.")
         contents[name] = raw
