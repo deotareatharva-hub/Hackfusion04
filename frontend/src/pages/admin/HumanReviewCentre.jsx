@@ -161,10 +161,9 @@ function HumanReviewCentre() {
         if (!primaryDepartmentCode) return;
         setConfirmedDependencies((current) => {
             const existing = current[item.id] || [];
-            const next = existing.filter((edge) => ![
-                edge.task_department_code,
-                edge.depends_on_department_code,
-            ].includes(primaryDepartmentCode));
+            const next = existing.filter(
+                (edge) => edge.task_department_code !== primaryDepartmentCode,
+            );
             return next.length === existing.length
                 ? current
                 : { ...current, [item.id]: next };
@@ -275,10 +274,9 @@ function HumanReviewCentre() {
         const selectedPriority = priorities[item.id] || item.recommended_priority || item.priority || "medium";
         const overrideReason = (overrideReasons[item.id] || "").trim();
         const primaryDepartmentCode = getPrimaryDepartmentCode(item, categoryCode);
-        const selectedDependencies = (confirmedDependencies[item.id] || []).filter((edge) => ![
-            edge.task_department_code,
-            edge.depends_on_department_code,
-        ].includes(primaryDepartmentCode));
+        const selectedDependencies = (confirmedDependencies[item.id] || []).filter(
+            (edge) => edge.task_department_code !== primaryDepartmentCode,
+        );
         if (action === "approve" && !categoryCode) {
             setError("Select the correct official category before approving this grievance.");
             return;
@@ -583,10 +581,8 @@ function HumanReviewCentre() {
                                                                 Check only prerequisites you approve. The primary department continues through the parent grievance workflow; additional departments receive separate tasks after approval.
                                                             </p>
                                                             {suggestedDependencies.map((dependency) => {
-                                                                const touchesPrimary = [
-                                                                    dependency.task_department_code,
-                                                                    dependency.depends_on_department_code,
-                                                                ].includes(primaryDepartmentCode);
+                                                                const primaryWorkflowMustWait = dependency.task_department_code === primaryDepartmentCode;
+                                                                const waitsForPrimaryWorkflow = dependency.depends_on_department_code === primaryDepartmentCode;
                                                                 const dependencyKey = dependency.task_department_code + ":" + dependency.depends_on_department_code;
                                                                 const checked = (confirmedDependencies[item.id] || []).some(
                                                                     (entry) => entry.task_department_code + ":" + entry.depends_on_department_code === dependencyKey,
@@ -597,7 +593,7 @@ function HumanReviewCentre() {
                                                                             type="checkbox"
                                                                             className="mt-0.5 h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-600"
                                                                             checked={checked}
-                                                                            disabled={touchesPrimary || busyId === item.id}
+                                                                            disabled={primaryWorkflowMustWait || busyId === item.id}
                                                                             onChange={(event) => toggleConfirmedDependency(item.id, {
                                                                                 task_department_code: dependency.task_department_code,
                                                                                 depends_on_department_code: dependency.depends_on_department_code,
@@ -611,7 +607,11 @@ function HumanReviewCentre() {
                                                                             </span>
                                                                             <span className="mt-1 block text-xs leading-5 text-slate-600">{dependency.reason}</span>
                                                                             <span className="mt-1 block text-[10px] text-slate-400">
-                                                                                {typeof dependency.confidence === "number" ? `${Math.round(dependency.confidence * 100)}% confidence` : "Confidence unavailable"} · {touchesPrimary ? "Primary department uses the parent grievance workflow; this link cannot be represented as a task dependency." : "Check to enforce this prerequisite."}
+                                                                                {typeof dependency.confidence === "number" ? `${Math.round(dependency.confidence * 100)}% confidence` : "Confidence unavailable"} · {primaryWorkflowMustWait
+                                                                                    ? "The primary grievance cannot wait on a secondary task in this workflow."
+                                                                                    : waitsForPrimaryWorkflow
+                                                                                        ? "Check to block this department task until the primary department approves its repair."
+                                                                                        : "Check to block this task until the prerequisite department task is approved."}
                                                                             </span>
                                                                         </span>
                                                                     </label>
