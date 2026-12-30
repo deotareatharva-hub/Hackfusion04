@@ -36,6 +36,10 @@ from app.services.field_verification import (
     require_human_verification_note,
     unavailable_field_verification,
 )
+from app.services.task_coordination import (
+    count_pending_required_tasks,
+    release_ready_tasks_after_parent_approval,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -275,6 +279,7 @@ def _resolution_payload(
     ).first()
     review_data = grievance.ai_review_data if grievance and isinstance(grievance.ai_review_data, dict) else {}
     field_verification = review_data.get("field_verification")
+    pending_department_tasks = count_pending_required_tasks(db, grievance.id) if grievance else 0
     photos = db.query(ResolutionPhoto).filter(
         ResolutionPhoto.resolution_id == resolution.id
     ).order_by(ResolutionPhoto.photo_type).all()
@@ -296,6 +301,7 @@ def _resolution_payload(
         "assigned_at": resolution.assigned_at or resolution.citizen_rework_requested_at or resolution.created_at,
         "updated_at": resolution.updated_at,
         "status": resolution.status,
+        "required_department_tasks_remaining": pending_department_tasks,
         "department_approved_at": resolution.department_approved_at,
         "department_approved_by_user_id": resolution.department_approved_by_user_id,
         "department_review_note": resolution.department_review_note,
@@ -1154,12 +1160,19 @@ def approve_resolution(
     if resolution.status != "awaiting_department":
         raise HTTPException(status_code=409, detail="This resolution is not waiting for department approval.")
     require_human_verification_note(grievance, data.review_note)
-    _require_department_tasks_completed(db, grievance.id)
+    # The primary department can approve its own repair while independent
+    # secondary work proceeds. Citizen confirmation remains gated until every
+    # required linked department task has been approved.
     resolution.department_approved_at = datetime.now(timezone.utc)
     resolution.department_approved_by_user_id = current_user.id
     resolution.department_review_note = data.review_note.strip() if data.review_note else None
     resolution.status = "awaiting_citizen"
     grievance.status = "awaiting_citizen"
+    db.flush()
+    released_department_task_ids = release_ready_tasks_after_parent_approval(
+        db, grievance, current_user
+    )
+    pending_department_tasks = count_pending_required_tasks(db, grievance.id)
 
     # Publish the officer's verified completion message to the local feed only
     # after this department approval. Sensitive/identity-hidden reports and
@@ -1182,8 +1195,20 @@ def approve_resolution(
                 message=resolution.resolution_message.strip(),
             ))
 
-    _notify_grievance_citizens(db, grievance, "resolution", "Resolution ready for your confirmation",
-            f"The department approved the officer's completion evidence for grievance #{grievance.id}. Review the message and photos.")
+    citizen_message = (
+        f"The primary department approved its repair work for grievance #{grievance.id}. "
+        f"{pending_department_tasks} linked department task(s) still need to be completed. "
+        "You can confirm the overall grievance after all required department work is approved."
+        if pending_department_tasks
+        else f"The department approved the officer's completion evidence for grievance #{grievance.id}. Review the message and photos."
+    )
+    _notify_grievance_citizens(
+        db,
+        grievance,
+        "resolution",
+        "Primary repair approved; linked work continuing" if pending_department_tasks else "Resolution ready for your confirmation",
+        citizen_message,
+    )
     email_event = queue_grievance_status_email_event(
         db, grievance, previous_grievance_status, grievance.status
     )
