@@ -263,7 +263,12 @@ def get_grievance_attachment(
     return Response(content=row.file_data, media_type=row.content_type, headers={"Content-Disposition": "inline"})
 
 
-def _resolution_payload(db: Session, resolution: Resolution) -> dict:
+def _resolution_payload(
+    db: Session,
+    resolution: Resolution,
+    *,
+    include_field_verification: bool = False,
+) -> dict:
     grievance = db.query(Grievance).filter(
         Grievance.id == resolution.grievance_id
     ).first()
@@ -306,7 +311,7 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
         "completed_by": completed_by,
         "citizen_confirmed_at": resolution.citizen_confirmed_at,
         "citizen_confirmed_by_user_id": resolution.citizen_confirmed_by_user_id,
-        "field_verification": field_verification,
+        "field_verification": field_verification if include_field_verification else None,
         "photos": [
             {
                 "id": photo.id,
@@ -460,7 +465,7 @@ def assign_grievance(
         and resolution.status == "assigned"
         and grievance.status == "assigned"
     ):
-        return _resolution_payload(db, resolution)
+        return _resolution_payload(db, resolution, include_field_verification=True)
 
     previous_officer_id = resolution.assigned_officer_id if resolution else None
     previous_grievance_status = grievance.status
@@ -587,7 +592,7 @@ def assign_grievance(
     background_tasks.add_task(dispatch_automation_event, automation_event.event_id)
     if citizen_status_event is not None:
         background_tasks.add_task(dispatch_automation_event, citizen_status_event.event_id)
-    result = _resolution_payload(db, resolution)
+    result = _resolution_payload(db, resolution, include_field_verification=True)
     result["automation_event_id"] = automation_event.event_id
     result["notification_status"] = "queued"
     result["activation_required"] = is_pending_activation
@@ -711,7 +716,13 @@ def get_grievance_resolution(
     resolution = db.query(Resolution).filter(
         Resolution.grievance_id == grievance.id
     ).first()
-    return {"resolution": _resolution_payload(db, resolution) if resolution else None}
+    return {
+        "resolution": _resolution_payload(
+            db,
+            resolution,
+            include_field_verification=current_user.role in {"system_admin", "department_admin", "officer"},
+        ) if resolution else None
+    }
 
 
 @router.get("/grievances/{grievance_id}/resolution-recommendations")
@@ -804,7 +815,7 @@ def start_resolution_work(
     if email_event is not None and background_tasks is not None:
         background_tasks.add_task(dispatch_automation_event, email_event.event_id)
     db.refresh(resolution)
-    return _resolution_payload(db, resolution)
+    return _resolution_payload(db, resolution, include_field_verification=True)
 
 
 @router.post("/grievances/{grievance_id}/photos")
@@ -977,7 +988,7 @@ def complete_resolution(
     if email_event is not None and background_tasks is not None:
         background_tasks.add_task(dispatch_automation_event, email_event.event_id)
     db.refresh(resolution)
-    return _resolution_payload(db, resolution)
+    return _resolution_payload(db, resolution, include_field_verification=True)
 
 
 class DepartmentApprovalRequest(BaseModel):
