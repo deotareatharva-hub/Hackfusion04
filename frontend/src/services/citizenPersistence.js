@@ -173,8 +173,13 @@ export async function savePendingSubmission(entry) {
 }
 
 export async function listPendingSubmissions(userId) {
-    const rows = await runTransaction(SUBMISSION_STORE, "readonly", (store) => store.getAll());
-    return (rows || [])
+    let rows = [];
+    try {
+        rows = await runTransaction(SUBMISSION_STORE, "readonly", (store) => store.getAll()) || [];
+    } catch {
+        // Draft recovery must still work when this browser cannot open IndexedDB.
+    }
+    return rows
         .filter((item) => Number(item.userId) === Number(userId))
         .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
 }
