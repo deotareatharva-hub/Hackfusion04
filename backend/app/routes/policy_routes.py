@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -15,7 +15,7 @@ from app.models.user import User
 from app.routes.grievance_routes import get_visible_grievances
 from app.security.untrusted_input import flag_followup_text, staff_view
 from app.services import live_policy
-
+from app.services.policy_csv import CsvPolicyValidationError, validate_policy_csv_files
 router = APIRouter(tags=["Live Policy"])
 SAMPLES_DIR = Path(__file__).resolve().parents[2] / "policy_updates"
 
@@ -56,6 +56,56 @@ def apply_update(payload: dict = Body(...), db: Session = Depends(get_db),
             status_code=exc.status_code,
             detail=f"{exc.message} Previous rules (version {live_policy.active_version(db)}) remain active.",
         ) from exc
+
+
+@router.post("/api/policy/csv/validate")
+async def validate_csv_policy(
+    version: int = Form(...),
+    files: list[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    _: User = Depends(_require_system_admin),
+):
+    """Validate a complete CSV snapshot without changing active policy or data."""
+    if version not in {2, 3, 4}:
+        raise HTTPException(status_code=422, detail="Only policy versions V2, V3 and V4 are supported.")
+    active = live_policy.active_version(db)
+    if version != active + 1:
+        raise HTTPException(
+            status_code=409,
+            detail=f"V{version} cannot be validated for activation while V{active} is active. Apply V{active + 1} first.",
+        )
+    if len(files) != 4:
+        raise HTTPException(status_code=422, detail="Select exactly four configuration CSV files together.")
+    contents = {}
+    for upload in files:
+        name = Path(upload.filename or "").name
+        if name in contents:
+            raise HTTPException(status_code=422, detail=f"{name} was selected more than once.")
+        raw = await upload.read()
+        if len(raw) > 5 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail=f"{name} exceeds the 5 MB file limit.")
+        contents[name] = raw
+    try:
+        snapshot = validate_policy_csv_files(contents, version)
+    except CsvPolicyValidationError as exc:
+        raise HTTPException(status_code=422, detail={
+            "message": "CSV validation failed. The active policy was not changed.",
+            "errors": exc.errors,
+        }) from exc
+
+    return {
+        "status": "valid",
+        "version": version,
+        "active_version": active,
+        "counts": {
+            "departments": len(snapshot["departments"]),
+            "fields": len(snapshot["fields"]),
+            "categories": len(snapshot["categories"]),
+            "local_rules": len(snapshot["local_rules"]),
+        },
+        "files": sorted(contents),
+        "message": f"All four CSV files passed validation. V{version} is ready for the activation step.",
+    }
 
 
 @router.get("/api/policy/form")
