@@ -574,6 +574,59 @@ def release_grievance_review(
     return {"success": True, "review_stage": "queued"}
 
 
+@router.get("/grievances/silent-citizens")
+def list_silent_citizen_cases(
+    db: Session = Depends(get_db),
+    system_admin: User = Depends(require_system_admin),
+):
+    """List unanswered information requests requiring follow-up or human attention."""
+    grievances = db.query(Grievance).filter(
+        Grievance.status == "pending_review",
+        Grievance.review_stage == "awaiting_citizen",
+    ).order_by(Grievance.created_at.asc()).all()
+    rows = []
+    for item in grievances:
+        request_event = next(
+            (
+                event for event in reversed(item.review_history or [])
+                if isinstance(event, dict) and event.get("action") == "information_requested"
+            ),
+            None,
+        )
+        if not request_event:
+            continue
+        metadata = request_event.get("metadata") if isinstance(request_event.get("metadata"), dict) else {}
+        if metadata.get("response"):
+            continue
+        triage = score_human_review_item(item)
+        urgent = (
+            bool(metadata.get("urgent_case"))
+            or str(item.priority or "").strip().lower() in {"urgent", "critical"}
+            or triage.get("triage_band") in {"P0", "P1"}
+        )
+        reminders = metadata.get("reminders_sent")
+        rows.append({
+            "grievance_id": item.id,
+            "title": item.title,
+            "priority": item.priority,
+            "triage_band": triage.get("triage_band"),
+            "urgent_case": urgent,
+            "human_attention_required": bool(metadata.get("human_attention_required")),
+            "request_note": metadata.get("request_note"),
+            "requested_at": metadata.get("requested_at") or request_event.get("occurred_at"),
+            "response_deadline_at": metadata.get("response_deadline_at"),
+            "reminder_count": len(reminders) if isinstance(reminders, list) else 0,
+            "silence_status": metadata.get("silence_status", "awaiting_response"),
+            "review_stage": item.review_stage,
+        })
+    rows.sort(key=lambda row: (
+        not row["human_attention_required"],
+        not row["urgent_case"],
+        row["response_deadline_at"] or "9999",
+    ))
+    return rows
+
+
 @router.post("/grievances/{grievance_id}/request-information")
 def request_grievance_information(
     grievance_id: int,
@@ -597,11 +650,30 @@ def request_grievance_information(
     if len(note) < 10:
         raise HTTPException(status_code=422, detail="Explain what information the citizen needs to provide.")
     now = datetime.now(timezone.utc)
+    triage = score_human_review_item(grievance, now=now)
+    urgent_case = (
+        str(grievance.priority or "").strip().lower() in {"urgent", "critical"}
+        or triage.get("triage_band") in {"P0", "P1"}
+    )
+    try:
+        response_deadline_hours = int(os.getenv("CITIZEN_RESPONSE_DEADLINE_HOURS", "72"))
+    except (TypeError, ValueError):
+        response_deadline_hours = 72
+    response_deadline_hours = max(1, min(720, response_deadline_hours))
     _append_review_history(
         grievance,
         system_admin,
         "information_requested",
-        {"request_note": note, "requested_at": now.isoformat()},
+        {
+            "request_note": note,
+            "requested_at": now.isoformat(),
+            "response_deadline_at": (now + timedelta(hours=response_deadline_hours)).isoformat(),
+            "reminder_intervals_hours": [24, 48],
+            "reminders_sent": [],
+            "silence_status": "awaiting_response",
+            "human_attention_required": False,
+            "urgent_case": urgent_case,
+        },
     )
     grievance.review_stage = "awaiting_citizen"
     db.add(Notification(
