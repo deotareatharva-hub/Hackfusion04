@@ -113,6 +113,7 @@ function HumanReviewCentre() {
     const [priorities, setPriorities] = useState({});
     const [notes, setNotes] = useState({});
     const [overrideReasons, setOverrideReasons] = useState({});
+    const [confirmedDependencies, setConfirmedDependencies] = useState({});
     const [informationRequests, setInformationRequests] = useState({});
     const [filter, setFilter] = useState("all");
     const [sortBy, setSortBy] = useState("priority");
@@ -141,6 +142,16 @@ function HumanReviewCentre() {
     useEffect(() => { load(); }, [load]);
 
     const update = (setter, id, value) => setter((current) => ({ ...current, [id]: value }));
+    const toggleConfirmedDependency = (itemId, dependency, checked) => {
+        const key = dependency.task_department_code + ":" + dependency.depends_on_department_code;
+        setConfirmedDependencies((current) => {
+            const existing = current[itemId] || [];
+            const next = checked
+                ? [...existing.filter((entry) => entry.task_department_code + ":" + entry.depends_on_department_code !== key), dependency]
+                : existing.filter((entry) => entry.task_department_code + ":" + entry.depends_on_department_code !== key);
+            return { ...current, [itemId]: next };
+        });
+    };
 
     const counts = useMemo(() => ({
         all: items.length,
@@ -256,6 +267,7 @@ function HumanReviewCentre() {
                 priority: selectedPriority,
                 priority_override_reason: overrideReason || null,
                 note: note || null,
+                confirmed_dependencies: action === "approve" ? (confirmedDependencies[item.id] || []) : [],
             });
             setMessage(response.data.message);
             await load();
@@ -503,22 +515,47 @@ function HumanReviewCentre() {
                                                     <div className="mt-3 rounded-lg border border-cyan-100 bg-white p-3">
                                                         <p className="text-xs font-bold text-slate-800">Suggested work order · requires confirmation</p>
                                                         <div className="mt-2 space-y-2">
-                                                            {suggestedDependencies.map((dependency) => (
-                                                                <div
-                                                                    key={`${dependency.task_department_code}-${dependency.depends_on_department_code}`}
-                                                                    className="rounded-md bg-slate-50 p-2.5"
-                                                                >
-                                                                    <p className="text-xs font-semibold text-slate-800">
-                                                                        {departmentNameByCode[dependency.task_department_code] || dependency.task_department_code}
-                                                                        <span className="mx-1 text-slate-400">waits for</span>
-                                                                        {departmentNameByCode[dependency.depends_on_department_code] || dependency.depends_on_department_code}
-                                                                    </p>
-                                                                    <p className="mt-1 text-xs leading-5 text-slate-600">{dependency.reason}</p>
-                                                                    <p className="mt-1 text-[10px] text-slate-400">
-                                                                        {typeof dependency.confidence === "number" ? `${Math.round(dependency.confidence * 100)}% confidence` : "Confidence unavailable"} · Human confirmation required
-                                                                    </p>
-                                                                </div>
-                                                            ))}
+                                                            <p className="mb-2 text-[11px] leading-5 text-slate-500">
+                                                                Check only prerequisites you approve. The primary department continues through the parent grievance workflow; additional departments receive separate tasks after approval.
+                                                            </p>
+                                                            {suggestedDependencies.map((dependency) => {
+                                                                const primaryDepartmentCode = multiDepartmentImpacts.find(
+                                                                    (impact) => impact.source === "official_category",
+                                                                )?.department_code;
+                                                                const touchesPrimary = [
+                                                                    dependency.task_department_code,
+                                                                    dependency.depends_on_department_code,
+                                                                ].includes(primaryDepartmentCode);
+                                                                const dependencyKey = dependency.task_department_code + ":" + dependency.depends_on_department_code;
+                                                                const checked = (confirmedDependencies[item.id] || []).some(
+                                                                    (entry) => entry.task_department_code + ":" + entry.depends_on_department_code === dependencyKey,
+                                                                );
+                                                                return (
+                                                                    <label key={dependencyKey} className="flex items-start gap-2 rounded-md bg-slate-50 p-2.5">
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-cyan-700 focus:ring-cyan-600"
+                                                                            checked={checked}
+                                                                            disabled={touchesPrimary || busyId === item.id}
+                                                                            onChange={(event) => toggleConfirmedDependency(item.id, {
+                                                                                task_department_code: dependency.task_department_code,
+                                                                                depends_on_department_code: dependency.depends_on_department_code,
+                                                                            }, event.target.checked)}
+                                                                        />
+                                                                        <span className="min-w-0 flex-1">
+                                                                            <span className="block text-xs font-semibold text-slate-800">
+                                                                                {departmentNameByCode[dependency.task_department_code] || dependency.task_department_code}
+                                                                                <span className="mx-1 text-slate-400">waits for</span>
+                                                                                {departmentNameByCode[dependency.depends_on_department_code] || dependency.depends_on_department_code}
+                                                                            </span>
+                                                                            <span className="mt-1 block text-xs leading-5 text-slate-600">{dependency.reason}</span>
+                                                                            <span className="mt-1 block text-[10px] text-slate-400">
+                                                                                {typeof dependency.confidence === "number" ? `${Math.round(dependency.confidence * 100)}% confidence` : "Confidence unavailable"} · {touchesPrimary ? "Primary department uses the parent grievance workflow; this link cannot be represented as a task dependency." : "Check to enforce this prerequisite."}
+                                                                            </span>
+                                                                        </span>
+                                                                    </label>
+                                                                );
+                                                            })}
                                                         </div>
                                                     </div>
                                                 )}

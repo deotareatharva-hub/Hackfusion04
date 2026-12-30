@@ -58,7 +58,8 @@ function RecommendationCard({
 }) {
     const existingDepartmentIds = new Set(recommendation.existing_department_ids || []);
     const availableImpacts = recommendation.impacts.filter(
-        (impact) => !existingDepartmentIds.has(impact.department_id),
+        (impact) => !existingDepartmentIds.has(impact.department_id)
+            && impact.department_id !== recommendation.primary_department_id,
     );
     const selectedCodes = new Set(selected || []);
     const existingTaskByDepartment = new Map();
@@ -123,6 +124,7 @@ function RecommendationCard({
 
                 <div className="grid gap-3 md:grid-cols-2">
                     {recommendation.impacts.map((impact) => {
+                        const isPrimaryDepartment = impact.department_id === recommendation.primary_department_id;
                         const alreadyExists = existingDepartmentIds.has(impact.department_id);
                         const checked = selectedCodes.has(impact.department_code);
                         return (
@@ -134,14 +136,15 @@ function RecommendationCard({
                                     <input
                                         type="checkbox"
                                         checked={checked}
-                                        disabled={!recommendation.can_create_tasks || alreadyExists || busy}
+                                        disabled={!recommendation.can_create_tasks || alreadyExists || isPrimaryDepartment || busy}
                                         onChange={(event) => toggleImpact(impact.department_code, event.target.checked)}
                                         className="mt-1 h-4 w-4 rounded border-slate-300 text-sage focus:ring-sage"
                                     />
                                     <span className="min-w-0 flex-1">
                                         <span className="flex flex-wrap items-center justify-between gap-2">
                                             <span className="text-sm font-bold text-slate-900">{impact.department_name}</span>
-                                            {alreadyExists && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Task already exists</span>}
+                                            {isPrimaryDepartment && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">Parent grievance workflow</span>}
+                                            {!isPrimaryDepartment && alreadyExists && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Task already exists</span>}
                                         </span>
                                         <span className="mt-1 block text-xs font-medium text-slate-500">{impact.service || impact.department_code}</span>
                                         <span className="mt-2 block text-sm leading-5 text-slate-700">{impact.work_summary}</span>
@@ -316,6 +319,24 @@ function DepartmentCoordination() {
                 existingTasksByDepartment.set(task.department_id, task);
             }
         });
+
+        const unresolvedDependency = confirmedEdges.find((edge) => {
+            const prerequisite = recommendation.impacts.find(
+                (impact) => impact.department_code === edge.depends_on_department_code,
+            );
+            const existingPrerequisite = prerequisite
+                ? existingTasksByDepartment.get(prerequisite.department_id)
+                : null;
+            return !pickedCodes.includes(edge.depends_on_department_code)
+                && !existingPrerequisite;
+        });
+        if (unresolvedDependency) {
+            setError(
+                "Dependency not applied: select " + unresolvedDependency.depends_on_department_code
+                + " or create its task first. The dependent task was not created.",
+            );
+            return;
+        }
 
         const pending = [...picked];
         const ordered = [];

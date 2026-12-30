@@ -414,6 +414,7 @@ def list_multi_department_recommendations(
             "status": grievance.status,
             "priority": grievance.priority,
             "category_code": grievance.category_code,
+            "primary_department_id": grievance.department_id,
             "sla_due_at": grievance.sla_due_at,
             "requires_human_review": grievance.requires_human_review,
             "detection_status": review_data.get("multi_department_detection_status"),

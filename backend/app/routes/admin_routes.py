@@ -23,7 +23,10 @@ from app.models.user import User
 from app.models.user_security import MFARecoveryCode, StaffInvitation, UserMFA
 from app.models.grievance import Grievance
 from app.models.grievance_category import GrievanceCategory
+from app.models.task_coordination import GrievanceTask, TaskDependency
+from app.models.audit_log import AuditLog
 from app.models.workflow import Notification
+from app.services.task_coordination import dependency_would_create_cycle
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
 from app.services.grievance_email_events import queue_grievance_status_email_event
 from app.services.incident_clustering import cluster_grievance
@@ -401,12 +404,18 @@ def invite_staff_users_bulk(
 
 
 
+class ConfirmedDepartmentDependency(BaseModel):
+    task_department_code: str = Field(min_length=1, max_length=32)
+    depends_on_department_code: str = Field(min_length=1, max_length=32)
+
+
 class GrievanceReviewRequest(BaseModel):
     action: str
     category_code: str | None = None
     priority: str | None = None
     note: str | None = Field(default=None, max_length=2000)
     priority_override_reason: str | None = Field(default=None, max_length=2000)
+    confirmed_dependencies: list[ConfirmedDepartmentDependency] = Field(default_factory=list, max_length=30)
 
 
 class GrievanceInformationRequest(BaseModel):
@@ -609,6 +618,251 @@ def request_grievance_information(
     }
 
 
+def _create_approved_department_tasks(
+    db: Session,
+    grievance: Grievance,
+    actor: User,
+    confirmed_dependencies: list[ConfirmedDepartmentDependency],
+) -> dict:
+    """Create tasks for additional departments after the System Admin approves.
+
+    The primary department remains the owner of the parent grievance and uses
+    the existing Resolution workflow. This avoids a duplicate primary-department
+    task while giving every additional affected department its own work item.
+    """
+    review_data = dict(grievance.ai_review_data or {})
+    if review_data.get("multi_department_detection_status") != "completed":
+        return {
+            "status": "skipped",
+            "reason": "multi_department_analysis_unavailable",
+            "created_task_ids": [],
+            "created_count": 0,
+            "unconfirmed_dependencies": [],
+        }
+
+    raw_impacts = review_data.get("multi_department_impacts")
+    if not isinstance(raw_impacts, list):
+        raw_impacts = []
+    active_departments = db.query(Department).filter(
+        Department.is_active.is_(True)
+    ).all()
+    department_by_code = {
+        str(item.department_code or "").strip().upper(): item
+        for item in active_departments
+    }
+    primary_department = db.query(Department).filter(
+        Department.id == grievance.department_id
+    ).first()
+    if primary_department is None:
+        raise HTTPException(
+            status_code=409,
+            detail="The approved primary department is missing from the department directory.",
+        )
+    primary_code = str(primary_department.department_code or "").strip().upper()
+
+    impacts_by_code: dict[str, tuple[dict, Department]] = {}
+    for impact in raw_impacts:
+        if not isinstance(impact, dict):
+            continue
+        code = str(impact.get("department_code") or "").strip().upper()
+        department = department_by_code.get(code)
+        if code and department is not None and code not in impacts_by_code:
+            impacts_by_code[code] = (impact, department)
+
+    additional_impacts = [
+        (code, impact, department)
+        for code, (impact, department) in impacts_by_code.items()
+        if department.id != grievance.department_id
+    ]
+    if not additional_impacts:
+        return {
+            "status": "single_department",
+            "reason": "no_additional_department_impacts",
+            "created_task_ids": [],
+            "created_count": 0,
+            "unconfirmed_dependencies": [],
+        }
+
+    suggestions = review_data.get("multi_department_suggested_dependencies")
+    if not isinstance(suggestions, list):
+        suggestions = []
+    suggested_pairs = {
+        (
+            str(edge.get("task_department_code") or "").strip().upper(),
+            str(edge.get("depends_on_department_code") or "").strip().upper(),
+        )
+        for edge in suggestions
+        if isinstance(edge, dict)
+    }
+    selected_pairs = [
+        (
+            item.task_department_code.strip().upper(),
+            item.depends_on_department_code.strip().upper(),
+        )
+        for item in confirmed_dependencies
+    ]
+    if len(set(selected_pairs)) != len(selected_pairs):
+        raise HTTPException(status_code=422, detail="A dependency can be confirmed only once.")
+    for waiting_code, prerequisite_code in selected_pairs:
+        if (waiting_code, prerequisite_code) not in suggested_pairs:
+            raise HTTPException(status_code=422, detail="Only dependencies suggested by the impact analysis can be confirmed.")
+        if waiting_code not in impacts_by_code or prerequisite_code not in impacts_by_code:
+            raise HTTPException(status_code=422, detail="A confirmed dependency must reference detected departments.")
+        if primary_code in {waiting_code, prerequisite_code}:
+            raise HTTPException(
+                status_code=422,
+                detail="Dependencies involving the primary department cannot be linked to secondary tasks. The primary department uses the parent grievance workflow.",
+            )
+
+    existing_tasks = db.query(GrievanceTask).filter(
+        GrievanceTask.grievance_id == grievance.id
+    ).order_by(GrievanceTask.created_at, GrievanceTask.id).all()
+    task_by_department: dict[int, GrievanceTask] = {}
+    for existing in existing_tasks:
+        current = task_by_department.get(existing.department_id)
+        if current is None or (current.status == "completed" and existing.status != "completed"):
+            task_by_department[existing.department_id] = existing
+
+    task_by_code: dict[str, GrievanceTask] = {}
+    created_task_ids: list[int] = []
+    deadline = grievance.sla_due_at or (datetime.now(timezone.utc) + timedelta(days=7))
+    task_priority = {
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "urgent": "critical",
+        "critical": "critical",
+    }.get(str(grievance.priority or "medium").lower(), "medium")
+
+    for code, impact, department in additional_impacts:
+        existing = task_by_department.get(department.id)
+        if existing is not None:
+            task_by_code[code] = existing
+            continue
+
+        service = str(impact.get("service") or department.name).strip()
+        work_summary = str(impact.get("work_summary") or "").strip()
+        evidence = str(impact.get("evidence") or "").strip()
+        description = "\n".join([
+            "Service: " + service,
+            "Proposed work: " + (work_summary or "Inspect and verify the reported impact."),
+            "Citizen evidence: " + evidence if evidence else "Basis: validated department impact; confirm exact work scope.",
+        ])[:5000]
+        task = GrievanceTask(
+            grievance_id=grievance.id,
+            title=(work_summary or service or department.name)[:200],
+            description=description,
+            department_id=department.id,
+            created_by_user_id=actor.id,
+            deadline=deadline,
+            status="ready",
+            priority=task_priority,
+            required_for_closure=True,
+        )
+        db.add(task)
+        db.flush()
+        task_by_department[department.id] = task
+        task_by_code[code] = task
+        created_task_ids.append(task.id)
+        db.add(AuditLog(
+            task_id=task.id,
+            grievance_id=grievance.id,
+            actor_user_id=actor.id,
+            action="task_created_after_human_review",
+            details={
+                "department_id": department.id,
+                "department_code": code,
+                "source": "validated_multi_department_impact",
+            },
+        ))
+        admin_ids = db.query(DepartmentAdmin.user_id).filter(
+            DepartmentAdmin.department_id == department.id
+        ).all()
+        for (admin_user_id,) in admin_ids:
+            db.add(Notification(
+                user_id=admin_user_id,
+                grievance_id=grievance.id,
+                task_id=task.id,
+                type="task",
+                title="New cross-department task received",
+                message=(
+                    "Grievance #" + str(grievance.id)
+                    + " includes work for your department. Assign an officer to task #"
+                    + str(task.id) + ": " + task.title
+                )[:1000],
+            ))
+
+    existing_edges = db.query(
+        TaskDependency.task_id,
+        TaskDependency.depends_on_task_id,
+    ).join(
+        GrievanceTask,
+        GrievanceTask.id == TaskDependency.task_id,
+    ).filter(
+        GrievanceTask.grievance_id == grievance.id
+    ).all()
+    graph_edges = [(waiting_id, prerequisite_id) for waiting_id, prerequisite_id in existing_edges]
+    confirmed_records = []
+    for waiting_code, prerequisite_code in selected_pairs:
+        waiting_task = task_by_code.get(waiting_code)
+        prerequisite_task = task_by_code.get(prerequisite_code)
+        if waiting_task is None or prerequisite_task is None:
+            raise HTTPException(status_code=422, detail="Both departments in a confirmed dependency must have a task.")
+        if waiting_task.status not in {"ready", "blocked"}:
+            raise HTTPException(
+                status_code=409,
+                detail="Dependencies cannot be added after the dependent task has started.",
+            )
+        if dependency_would_create_cycle(graph_edges, waiting_task.id, prerequisite_task.id):
+            raise HTTPException(status_code=422, detail="The confirmed dependency selection would create a cycle.")
+        existing_edge = db.query(TaskDependency.id).filter(
+            TaskDependency.task_id == waiting_task.id,
+            TaskDependency.depends_on_task_id == prerequisite_task.id,
+        ).first()
+        if existing_edge is None:
+            db.add(TaskDependency(
+                task_id=waiting_task.id,
+                depends_on_task_id=prerequisite_task.id,
+                created_by_user_id=actor.id,
+            ))
+            graph_edges.append((waiting_task.id, prerequisite_task.id))
+        if prerequisite_task.status != "completed":
+            waiting_task.status = "blocked"
+        confirmed_records.append({
+            "task_department_code": waiting_code,
+            "depends_on_department_code": prerequisite_code,
+        })
+
+    confirmed_set = set(selected_pairs)
+    unconfirmed = [
+        {
+            "task_department_code": str(edge.get("task_department_code") or "").strip().upper(),
+            "depends_on_department_code": str(edge.get("depends_on_department_code") or "").strip().upper(),
+            "reason": edge.get("reason") or "",
+        }
+        for edge in suggestions
+        if isinstance(edge, dict)
+        and (
+            str(edge.get("task_department_code") or "").strip().upper(),
+            str(edge.get("depends_on_department_code") or "").strip().upper(),
+        ) not in confirmed_set
+    ]
+    routing = {
+        "status": "completed",
+        "primary_department_id": grievance.department_id,
+        "created_task_ids": created_task_ids,
+        "created_count": len(created_task_ids),
+        "additional_department_ids": sorted(
+            department.id for _, _, department in additional_impacts
+        ),
+        "confirmed_dependencies": confirmed_records,
+        "unconfirmed_dependencies": unconfirmed,
+    }
+    review_data["department_task_routing"] = routing
+    grievance.ai_review_data = review_data
+    return routing
+
+
 @router.post("/grievances/{grievance_id}/review")
 def review_grievance(
     grievance_id: int,
@@ -640,6 +894,12 @@ def review_grievance(
         )
 
     previous_grievance_status = grievance.status
+    department_task_routing = {
+        "status": "not_applicable",
+        "created_task_ids": [],
+        "created_count": 0,
+        "unconfirmed_dependencies": [],
+    }
     try:
         category = None
         if action == "approve":
@@ -688,6 +948,12 @@ def review_grievance(
                     title="Reviewed grievance routed to your department",
                     message=f"System Admin approved grievance #{grievance.id} and sent it to your department queue.",
                 ))
+            department_task_routing = _create_approved_department_tasks(
+                db,
+                grievance,
+                system_admin,
+                payload.confirmed_dependencies,
+            )
         else:
             if not payload.note or not payload.note.strip():
                 raise HTTPException(status_code=422, detail="A rejection reason is required.")
@@ -734,10 +1000,18 @@ def review_grievance(
             background_tasks.add_task(dispatch_automation_event, email_event.event_id)
         db.refresh(grievance)
         return {
-            "message": "Grievance approved and routed." if action == "approve" else "Grievance rejected.",
+            "message": (
+                "Grievance approved and routed. Created "
+                + str(department_task_routing.get("created_count", 0))
+                + " additional department task(s)."
+                if action == "approve" and department_task_routing.get("created_count")
+                else "Grievance approved and routed." if action == "approve"
+                else "Grievance rejected."
+            ),
             "grievance_id": grievance.id,
             "status": grievance.status,
             "department_id": grievance.department_id,
+            "department_task_routing": department_task_routing,
             "incident_clustering": clustering_result,
         }
     except HTTPException:
