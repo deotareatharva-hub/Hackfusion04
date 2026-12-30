@@ -10,7 +10,8 @@ import logging
 import os
 from contextlib import contextmanager
 from functools import wraps
-from typing import Any, Iterator
+from inspect import iscoroutinefunction, signature
+from typing import Any, Callable, Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +180,197 @@ def trace_grievance_submission(function):
             return result
 
     return wrapped
+
+
+
+
+_SAFE_OPERATION_DIRECT_INPUTS = {
+    "grievance_id", "task_id", "escalation_id", "version", "limit", "trigger_type",
+}
+_SAFE_OPERATION_NESTED_INPUTS = {
+    "department_id", "to_department_id", "final_department_id",
+    "depends_on_task_id", "dependency_task_ids", "progress_percent",
+    "status", "decision", "version",
+}
+_SAFE_OPERATION_ENUMS = {
+    "trigger_type": {"sla_missed", "citizen_dispute"},
+    "status": {
+        "ready", "blocked", "in_progress", "awaiting_department",
+        "completed", "rework_required", "cancelled", "open",
+        "acknowledged", "resolved", "pending_review",
+    },
+    "decision": {"approve", "reject", "reassign", "accept", "decline"},
+}
+_SAFE_OPERATION_OUTPUTS = {
+    "status", "version", "active_version", "task_id", "grievance_id",
+    "escalation_id", "task_status", "requires_human_review",
+    "is_transfer_locked", "loop_detected", "blocked", "ready",
+    "risk_level", "risk_score", "active_cases_analyzed",
+    "high_risk_count", "medium_risk_count", "breached_count",
+    "risk_alerts_created", "recurring_patterns_detected",
+    "recurrence_alerts_created", "historical_completed_sample_size",
+    "processed_count", "warning_count", "history_match_count",
+    "visual_analysis_status", "visual_change", "consistency_with_report",
+    "photo_clarity", "escalated", "from_level", "to_level",
+    "trigger_type", "before_photo_available", "after_photo_available",
+}
+_SAFE_OPERATION_OUTPUT_ENUMS = {
+    "status": {
+        "applied", "already_applied", "valid", "completed",
+        "needs_human_review", "plausible_change", "transferred",
+        "created", "updated", "approved", "rejected", "ready",
+        "blocked", "in_progress", "awaiting_department",
+        "rework_required", "cancelled", "pending_review",
+    },
+    "risk_level": {"low", "medium", "high", "breached", "moderate"},
+    "visual_analysis_status": {"completed", "unavailable", "failed"},
+    "visual_change": {"visible", "not_visible", "uncertain"},
+    "consistency_with_report": {"consistent", "inconsistent", "uncertain"},
+    "photo_clarity": {"clear", "unclear", "uncertain"},
+    "from_level": {"duty_officer", "supervisor", "senior_officer", "human_intervention"},
+    "to_level": {"duty_officer", "supervisor", "senior_officer", "human_intervention"},
+}
+
+
+def _safe_operation_input(function, args: tuple, kwargs: dict) -> dict:
+    """Summarize operation inputs using numeric IDs, counts and fixed enums only."""
+    try:
+        values = signature(function).bind_partial(*args, **kwargs).arguments
+    except Exception:
+        values = kwargs
+    result = {}
+
+    def add_value(key: str, value: Any) -> None:
+        if key == "dependency_task_ids" and isinstance(value, (list, tuple, set)):
+            result["dependency_count"] = len(value)
+        elif isinstance(value, bool):
+            result[key] = value
+        elif isinstance(value, (int, float)):
+            result[key] = value
+        elif isinstance(value, str) and key in _SAFE_OPERATION_ENUMS:
+            if value in _SAFE_OPERATION_ENUMS[key]:
+                result[key] = value
+
+    for key in _SAFE_OPERATION_DIRECT_INPUTS:
+        if key in values:
+            add_value(key, values[key])
+
+    for container_name in ("data", "payload", "snapshot"):
+        container = values.get(container_name)
+        if isinstance(container, dict):
+            nested = container
+        else:
+            nested = {
+                key: getattr(container, key)
+                for key in _SAFE_OPERATION_NESTED_INPUTS
+                if container is not None and hasattr(container, key)
+            }
+        for key in _SAFE_OPERATION_NESTED_INPUTS:
+            if key in nested:
+                add_value(key, nested[key])
+
+    return result
+
+
+def _safe_operation_output(result: Any, *args, **kwargs) -> dict:
+    """Return only allowlisted scalar outcomes and counts; never raw result text."""
+    if isinstance(result, dict):
+        summary = {}
+        for key in _SAFE_OPERATION_OUTPUTS:
+            value = result.get(key)
+            if isinstance(value, bool):
+                summary[key] = value
+            elif isinstance(value, (int, float)):
+                summary[key] = value
+            elif isinstance(value, str):
+                allowed = _SAFE_OPERATION_OUTPUT_ENUMS.get(key)
+                if allowed is not None and value in allowed:
+                    summary[key] = value
+        for source_key, target_key in (
+            ("cases", "updated_case_count"),
+            ("warnings", "warning_count"),
+            ("released_dependent_task_ids", "released_dependent_task_count"),
+        ):
+            value = result.get(source_key)
+            if isinstance(value, (list, tuple, set)):
+                summary[target_key] = len(value)
+        counts = result.get("counts")
+        if isinstance(counts, dict):
+            summary["counts"] = {
+                key: value for key, value in counts.items()
+                if key in {"departments", "fields", "categories", "local_rules"}
+                and isinstance(value, int) and not isinstance(value, bool)
+            }
+        return summary
+    if isinstance(result, bool):
+        return {"result": result}
+    if isinstance(result, (int, float)):
+        return {"count": result}
+    return {"status": "completed"}
+
+
+def trace_operation(
+    name: str,
+    *,
+    input_builder: Callable[..., dict] | None = None,
+    output_builder: Callable[..., dict] | None = None,
+    metadata: dict | None = None,
+):
+    """Trace a service/API operation with allowlisted summaries; supports async handlers."""
+    def decorate(function):
+        def build_input(args, kwargs):
+            try:
+                value = (
+                    input_builder(*args, **kwargs)
+                    if input_builder is not None
+                    else _safe_operation_input(function, args, kwargs)
+                )
+                return value if isinstance(value, dict) else {}
+            except Exception:
+                logger.debug("Could not build safe Langfuse input for '%s'.", name, exc_info=True)
+                return {}
+
+        def build_output(result, args, kwargs):
+            try:
+                value = (
+                    output_builder(result, *args, **kwargs)
+                    if output_builder is not None
+                    else _safe_operation_output(result, *args, **kwargs)
+                )
+                return value if isinstance(value, dict) else {"status": "completed"}
+            except Exception:
+                logger.debug("Could not build safe Langfuse output for '%s'.", name, exc_info=True)
+                return {"status": "completed"}
+
+        trace_metadata = {"operation": name, "privacy_mode": "allowlisted"}
+        if metadata:
+            trace_metadata.update(metadata)
+
+        if iscoroutinefunction(function):
+            @wraps(function)
+            async def async_wrapped(*args, **kwargs):
+                with observe_step(name, input_data=build_input(args, kwargs), metadata=trace_metadata) as observation:
+                    try:
+                        result = await function(*args, **kwargs)
+                    except Exception as exc:
+                        safe_update(observation, output={"status": "failed", "error_type": type(exc).__name__})
+                        raise
+                    safe_update(observation, output=build_output(result, args, kwargs))
+                    return result
+            return async_wrapped
+
+        @wraps(function)
+        def wrapped(*args, **kwargs):
+            with observe_step(name, input_data=build_input(args, kwargs), metadata=trace_metadata) as observation:
+                try:
+                    result = function(*args, **kwargs)
+                except Exception as exc:
+                    safe_update(observation, output={"status": "failed", "error_type": type(exc).__name__})
+                    raise
+                safe_update(observation, output=build_output(result, args, kwargs))
+                return result
+        return wrapped
+    return decorate
 
 
 

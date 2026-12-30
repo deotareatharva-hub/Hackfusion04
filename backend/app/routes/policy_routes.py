@@ -15,6 +15,7 @@ from app.models.user import User
 from app.routes.grievance_routes import get_visible_grievances
 from app.security.untrusted_input import flag_followup_text, staff_view
 from app.services import live_policy
+from app.services.observability import trace_operation
 from app.services.policy_csv import CsvPolicyValidationError, validate_policy_csv_files
 router = APIRouter(tags=["Live Policy"])
 SAMPLES_DIR = Path(__file__).resolve().parents[2] / "policy_updates"
@@ -47,6 +48,14 @@ def list_samples(_: User = Depends(_require_system_admin)):
 
 
 @router.post("/api/policy/updates")
+@trace_operation(
+    "live-policy.api-apply-update",
+    input_builder=lambda payload, db, admin: {
+        "version": payload.get("version") if isinstance(payload, dict) and isinstance(payload.get("version"), int) else None,
+        "change_count": len(payload.get("changes", [])) if isinstance(payload.get("changes"), list) else 0,
+    },
+    metadata={"feature": "live_policy"},
+)
 def apply_update(payload: dict = Body(...), db: Session = Depends(get_db),
                  admin: User = Depends(_require_system_admin)):
     try:
@@ -59,6 +68,14 @@ def apply_update(payload: dict = Body(...), db: Session = Depends(get_db),
 
 
 @router.post("/api/policy/csv/validate")
+@trace_operation(
+    "live-policy.csv-validation",
+    input_builder=lambda version, files, db, _: {
+        "version": version,
+        "selected_file_count": len(files),
+    },
+    metadata={"feature": "live_policy", "stage": "validation"},
+)
 async def validate_csv_policy(
     version: int = Form(...),
     files: list[UploadFile] = File(...),
@@ -111,6 +128,14 @@ async def validate_csv_policy(
 
 
 @router.post("/api/policy/csv/activate")
+@trace_operation(
+    "live-policy.csv-activation-api",
+    input_builder=lambda version, files, db, admin: {
+        "version": version,
+        "selected_file_count": len(files),
+    },
+    metadata={"feature": "live_policy", "stage": "activation"},
+)
 async def activate_csv_policy(
     version: int = Form(...),
     files: list[UploadFile] = File(...),

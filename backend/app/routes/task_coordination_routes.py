@@ -37,6 +37,7 @@ from app.schemas.task_coordination import (
     TaskProgressRequest,
     TaskTransferRequest,
 )
+from app.services.observability import trace_operation
 from app.services.task_coordination import (
     dependency_would_create_cycle,
     handoff_loop_detected,
@@ -525,6 +526,10 @@ def list_grievance_tasks(
 
 
 @router.post("/grievances/{grievance_id}/tasks", status_code=201)
+@trace_operation(
+    "department-coordination.task-create",
+    metadata={"feature": "department_coordination", "privacy_mode": "allowlisted"},
+)
 def create_grievance_task(
     grievance_id: int,
     data: GrievanceTaskCreate,
@@ -644,6 +649,10 @@ def get_department_task(
 
 
 @router.post("/tasks/{task_id}/dependencies", status_code=201)
+@trace_operation(
+    "department-coordination.dependency-add",
+    metadata={"feature": "department_coordination", "privacy_mode": "allowlisted"},
+)
 def add_task_dependency(
     task_id: int,
     data: TaskDependencyCreate,
@@ -700,6 +709,10 @@ def add_task_dependency(
 
 
 @router.post("/tasks/{task_id}/assign")
+@trace_operation(
+    "department-coordination.task-assign",
+    metadata={"feature": "department_coordination", "privacy_mode": "allowlisted"},
+)
 def assign_department_task(
     task_id: int,
     data: TaskAssignmentRequest,
@@ -735,6 +748,10 @@ def assign_department_task(
 
 
 @router.post("/tasks/{task_id}/progress")
+@trace_operation(
+    "department-coordination.task-progress",
+    metadata={"feature": "department_coordination", "privacy_mode": "allowlisted"},
+)
 def update_task_progress(
     task_id: int,
     data: TaskProgressRequest,
@@ -768,6 +785,10 @@ def update_task_progress(
 
 
 @router.post("/tasks/{task_id}/complete")
+@trace_operation(
+    "department-coordination.task-submit-for-approval",
+    metadata={"feature": "department_coordination", "privacy_mode": "allowlisted"},
+)
 def complete_department_task(
     task_id: int,
     data: TaskCompletionRequest,
@@ -816,6 +837,10 @@ def complete_department_task(
 
 
 @router.post("/tasks/{task_id}/approve")
+@trace_operation(
+    "department-coordination.task-approve-and-release-dependents",
+    metadata={"feature": "department_coordination", "privacy_mode": "allowlisted"},
+)
 def approve_department_task(
     task_id: int,
     data: TaskDepartmentReviewRequest,
@@ -861,6 +886,10 @@ def approve_department_task(
 
 
 @router.post("/tasks/{task_id}/request-rework")
+@trace_operation(
+    "department-coordination.task-rework-request",
+    metadata={"feature": "department_coordination", "privacy_mode": "allowlisted"},
+)
 def request_department_task_rework(
     task_id: int,
     data: TaskDepartmentReviewRequest,
@@ -902,6 +931,10 @@ def request_department_task_rework(
 
 
 @router.post("/tasks/{task_id}/transfer")
+@trace_operation(
+    "department-coordination.task-transfer-and-loop-check",
+    metadata={"feature": "department_coordination", "privacy_mode": "allowlisted"},
+)
 def transfer_department_task(
     task_id: int,
     data: TaskTransferRequest,
@@ -1129,6 +1162,10 @@ def list_task_escalations(
 
 
 @router.post("/escalations/{escalation_id}/decision")
+@trace_operation(
+    "department-coordination.transfer-escalation-decision",
+    metadata={"feature": "department_coordination", "privacy_mode": "allowlisted"},
+)
 def decide_task_escalation(
     escalation_id: int,
     data: TaskEscalationDecisionRequest,

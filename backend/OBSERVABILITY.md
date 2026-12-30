@@ -38,6 +38,13 @@ A submission trace contains nested observations for:
 - Incident detection and grouping
 - Grievance submission notification event
 - Final submission outcome (status, category, department, human-review flag)
+- Live policy JSON updates and CSV snapshot validation/activation (version and row counts)
+- Department task creation, dependency changes, assignment, progress, approvals, rework and transfers
+- Department transfer-loop escalation decisions and dependent-task release counts
+- Field-verification outcomes (photo availability, visual assessment enums, warning counts and human-review flag)
+- Grievance escalation transitions and scheduled SLA escalation counts
+- Predictive analysis aggregates (active cases, risk levels, recurrence and alert counts)
+- n8n webhook/email dispatch (delivery attempt metadata; existing receipt spans remain in place)
 
 The manual-category path also traces its historical retrieval and policy check.
 
@@ -49,8 +56,12 @@ complaint excerpts, and resolution text. Only lengths, non-sensitive category
 codes, policy flags, confidence, provider/model labels, safe historical case
 references, and workflow outcomes are recorded.
 
-Do not add raw grievance text, citizen identifiers, credentials, tokens, or
-unredacted provider prompts to Langfuse observations.
+Do not add raw grievance text, citizen identifiers, officer identifiers, credentials, tokens,
+uploaded image bytes, EXIF GPS coordinates, exact photo timestamps, free-text transfer/rework
+reasons, unredacted provider prompts, or visual descriptions to Langfuse observations.
+Operation spans use allowlisted numeric IDs/counts and fixed workflow enums only. Field
+verification traces record whether before/after photos exist and the assessment enums/counts;
+the persisted evidence report remains in the application database for authorized reviewers.
 
 ## Trace references and judge access
 

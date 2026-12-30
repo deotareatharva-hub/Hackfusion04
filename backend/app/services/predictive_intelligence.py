@@ -17,6 +17,7 @@ from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.sla_risk_alert import SlaRiskAlert
 from app.models.user import User
 from app.models.workflow import Notification, Resolution
+from app.services.observability import trace_operation
 from app.services.history_provenance import (
     is_verified_real_history_origin as _is_verified_real_history_origin,
     verified_real_history_filter,
@@ -1127,6 +1128,11 @@ def _persist_alert(db, alert):
         return False
 
 
+@trace_operation(
+    "predictive-intelligence.run-analysis",
+    input_builder=lambda db, now=None: {"analysis_scope": "active_cases_and_verified_history"},
+    metadata={"feature": "predictive_intelligence", "score_type": "rule_based_not_probability"},
+)
 def run_predictive_analysis(db, now=None):
     """Scheduled idempotent analysis. Unique keys prevent repeat notifications."""
     now = _utc(now or datetime.now(timezone.utc))

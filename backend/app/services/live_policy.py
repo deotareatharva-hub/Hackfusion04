@@ -18,6 +18,7 @@ from app.models.grievance_category import GrievanceCategory
 from app.models.policy import GrievancePolicyAnswer, GrievanceWorkOrder, PolicyUpdate
 from app.models.role_profiles import DepartmentAdmin
 from app.models.workflow import Notification, Resolution
+from app.services.observability import trace_operation
 
 CLOSED_STATUSES = ["resolved", "rejected", "closed", "cancelled"]
 # Department ownership can move only while no officer work has started.
@@ -403,6 +404,15 @@ def _apply_to_open_cases(db, spec: UpdateSpec) -> list:
     return results
 
 
+@trace_operation(
+    "live-policy.apply-update",
+    input_builder=lambda db, payload, user_id=None: {
+        "version": payload.get("version") if isinstance(payload, dict) and isinstance(payload.get("version"), int) else None,
+        "change_count": len(payload.get("changes", [])) if isinstance(payload, dict) and isinstance(payload.get("changes"), list) else 0,
+        "department_count": len(payload.get("departments", [])) if isinstance(payload, dict) and isinstance(payload.get("departments"), list) else 0,
+    },
+    metadata={"feature": "live_policy"},
+)
 def apply_update(db, payload, user_id: int | None) -> dict:
     """Apply one update atomically. A bad update leaves the previous rules active."""
     checksum = _checksum(payload)
@@ -445,6 +455,16 @@ def apply_update(db, payload, user_id: int | None) -> dict:
 
 
 
+@trace_operation(
+    "live-policy.csv-snapshot-activation",
+    input_builder=lambda db, snapshot, user_id=None: {
+        "version": snapshot.get("version") if isinstance(snapshot, dict) and isinstance(snapshot.get("version"), int) else None,
+        "department_count": len(snapshot.get("departments", [])) if isinstance(snapshot.get("departments"), list) else 0,
+        "category_count": len(snapshot.get("categories", [])) if isinstance(snapshot.get("categories"), list) else 0,
+        "local_rule_count": len(snapshot.get("local_rules", [])) if isinstance(snapshot.get("local_rules"), list) else 0,
+    },
+    metadata={"feature": "live_policy", "activation_mode": "atomic_csv_snapshot"},
+)
 def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
     """Apply a fully validated CSV policy snapshot as one atomic transaction."""
     checksum = _checksum(snapshot)

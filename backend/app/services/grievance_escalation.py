@@ -9,6 +9,7 @@ from app.models.role_profiles import DepartmentAdmin, Supervisor
 from app.models.user import User
 from app.models.workflow import Notification
 from app.services.live_policy import load_rules
+from app.services.observability import trace_operation
 
 
 LEVELS = ("duty_officer", "supervisor", "senior_officer", "human_intervention")
@@ -29,6 +30,22 @@ def _owner_for_level(db: Session, grievance: Grievance, level: str) -> int | Non
     return None
 
 
+@trace_operation(
+    "grievance-escalation.advance-level",
+    input_builder=lambda db, grievance, trigger_type, reason, now=None: {
+        "trigger_type": trigger_type if trigger_type in {"sla_missed", "citizen_dispute"} else "unknown",
+        "has_existing_deadline": bool(grievance.sla_due_at),
+        "current_status": grievance.status if grievance.status in {"submitted", "assigned", "in_progress", "pending_review"} else "other",
+    },
+    output_builder=lambda result, db, grievance, trigger_type, reason, now=None: {
+        "escalated": result is not None,
+        "from_level": getattr(result, "from_level", None) if getattr(result, "from_level", None) in LEVELS else None,
+        "to_level": getattr(result, "to_level", None) if getattr(result, "to_level", None) in LEVELS else None,
+        "trigger_type": trigger_type if trigger_type in {"sla_missed", "citizen_dispute"} else "unknown",
+        "requires_human_review": bool(grievance.requires_human_review),
+    },
+    metadata={"feature": "grievance_escalation"},
+)
 def escalate_grievance(db: Session, grievance: Grievance, trigger_type: str, reason: str, now: datetime | None = None) -> GrievanceEscalation | None:
     now = now or datetime.now(timezone.utc)
     latest = db.query(GrievanceEscalation).filter(
@@ -106,6 +123,12 @@ def escalate_grievance(db: Session, grievance: Grievance, trigger_type: str, rea
     return event
 
 
+@trace_operation(
+    "grievance-escalation.process-due",
+    input_builder=lambda db, now=None, limit=200: {"limit": limit},
+    output_builder=lambda result, db, now=None, limit=200: {"processed_count": result if isinstance(result, int) else 0},
+    metadata={"feature": "grievance_escalation", "trigger": "scheduled_sla_check"},
+)
 def process_due_escalations(db: Session, now: datetime | None = None, limit: int = 200) -> int:
     now = now or datetime.now(timezone.utc)
     due = db.query(Grievance).filter(

@@ -18,6 +18,7 @@ from typing import Any
 from PIL import ExifTags, Image, ImageFilter, ImageOps, ImageStat
 
 from app.security.untrusted_input import UNTRUSTED_INPUT_SYSTEM_INSTRUCTION
+from app.services.observability import trace_operation
 
 
 logger = logging.getLogger(__name__)
@@ -847,6 +848,25 @@ def build_field_verification_report(
     }
 
 
+@trace_operation(
+    "field-verification.assess-resolution-evidence",
+    input_builder=lambda db, grievance, resolution: {
+        "assessment_stage": "department_completion_review",
+    },
+    output_builder=lambda result, db, grievance, resolution: {
+        "status": result.get("status") if isinstance(result, dict) and result.get("status") in {"needs_human_review", "plausible_change"} else "completed",
+        "requires_human_review": bool(result.get("requires_human_review")) if isinstance(result, dict) else False,
+        "warning_count": len(result.get("warnings", [])) if isinstance(result, dict) and isinstance(result.get("warnings"), list) else 0,
+        "history_match_count": result.get("history_match_count", 0) if isinstance(result, dict) and isinstance(result.get("history_match_count", 0), int) else 0,
+        "visual_analysis_status": (result.get("visual_assessment") or {}).get("status") if isinstance(result, dict) and (result.get("visual_assessment") or {}).get("status") in {"completed", "unavailable", "failed"} else "unavailable",
+        "visual_change": (result.get("visual_assessment") or {}).get("visual_change") if isinstance(result, dict) and (result.get("visual_assessment") or {}).get("visual_change") in {"visible", "not_visible", "uncertain"} else "uncertain",
+        "consistency_with_report": (result.get("visual_assessment") or {}).get("consistency_with_report") if isinstance(result, dict) and (result.get("visual_assessment") or {}).get("consistency_with_report") in {"consistent", "inconsistent", "uncertain"} else "uncertain",
+        "photo_clarity": (result.get("visual_assessment") or {}).get("photo_clarity") if isinstance(result, dict) and (result.get("visual_assessment") or {}).get("photo_clarity") in {"clear", "unclear", "uncertain"} else "uncertain",
+        "before_photo_available": bool((result.get("photo_checks") or {}).get("before", {}).get("available")) if isinstance(result, dict) else False,
+        "after_photo_available": bool((result.get("photo_checks") or {}).get("after", {}).get("available")) if isinstance(result, dict) else False,
+    },
+    metadata={"feature": "field_verification", "ai_is_advisory": True},
+)
 def assess_resolution_evidence(db: Any, grievance: Any, resolution: Any) -> dict:
     """Assess a submitted completion and persist the report in existing JSON data."""
     from sqlalchemy.orm.attributes import flag_modified
