@@ -60,7 +60,15 @@ function FieldVerificationPanel({ assessment, compact = false }) {
                                 </p>
                                 <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
                                     <Clock3 size={12} />
-                                    {check.capture_timestamp_available ? "EXIF capture time available" : "EXIF capture time missing"}
+                                    Device-reported capture: {check.capture_timestamp
+                                        ? new Date(check.capture_timestamp).toLocaleString()
+                                        : "not present in image metadata"}
+                                </p>
+                                <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                                    <Clock3 size={12} />
+                                    Server upload: {check.uploaded_at
+                                        ? new Date(check.uploaded_at).toLocaleString()
+                                        : "not available"}
                                 </p>
                                 <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
                                     <MapPin size={12} />
