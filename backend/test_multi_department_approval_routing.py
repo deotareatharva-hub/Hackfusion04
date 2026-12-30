@@ -14,7 +14,15 @@ from app.models.audit_log import AuditLog
 from app.models.department import Department
 from app.models.grievance import Grievance
 from app.models.role_profiles import DepartmentAdmin
-from app.models.task_coordination import GrievanceTask, TaskDependency
+from app.models.task_coordination import (
+    GrievanceTask,
+    TaskDependency,
+    TaskParentDependency,
+)
+from app.services.task_coordination import (
+    release_ready_tasks_after_parent_approval,
+    task_dependencies_complete,
+)
 from app.models.user import User
 from app.models.workflow import Notification
 from app.routes.admin_routes import (
@@ -35,6 +43,7 @@ TEST_TABLES = [
     DepartmentAdmin.__table__,
     GrievanceTask.__table__,
     TaskDependency.__table__,
+    TaskParentDependency.__table__,
     AuditLog.__table__,
     Notification.__table__,
 ]
@@ -235,7 +244,7 @@ class ApprovedDepartmentTaskRoutingTests(unittest.TestCase):
         self.assertTrue(all(task.status == "ready" for task in tasks))
         self.assertEqual(len(result["unconfirmed_dependencies"]), 1)
 
-    def test_primary_department_dependency_stays_advisory_without_blocking_routing(self):
+    def test_secondary_task_waits_for_primary_grievance_then_releases(self):
         review_data = dict(self.grievance.ai_review_data or {})
         suggestions = list(review_data.get("multi_department_suggested_dependencies") or [])
         suggestions.append({
@@ -268,16 +277,39 @@ class ApprovedDepartmentTaskRoutingTests(unittest.TestCase):
             GrievanceTask.grievance_id == self.grievance.id
         ).all()
         task_by_department = {task.department_id: task for task in tasks}
+        road_task = task_by_department[self.roads.id]
+        electricity_task = task_by_department[self.electricity.id]
+
         self.assertEqual(result["created_count"], 2)
         self.assertEqual(self.db.query(TaskDependency).count(), 1)
-        self.assertEqual(task_by_department[self.roads.id].status, "ready")
-        self.assertEqual(task_by_department[self.electricity.id].status, "blocked")
-        primary_link = next(
-            item for item in result["unconfirmed_dependencies"]
-            if item["task_department_code"] == "ROADS"
-            and item["depends_on_department_code"] == "WATER"
+        self.assertEqual(self.db.query(TaskParentDependency).count(), 1)
+        self.assertEqual(road_task.status, "blocked")
+        self.assertEqual(electricity_task.status, "blocked")
+        self.assertFalse(task_dependencies_complete(self.db, road_task.id))
+        self.assertEqual(
+            {item["dependency_type"] for item in result["confirmed_dependencies"]},
+            {"parent_grievance_workflow",},
         )
-        self.assertIn("primary department", primary_link["reason"].lower())
+
+        # The secondary task becomes ready only after the Department Admin
+        # approves the primary grievance's repair; its own prerequisite chain
+        # still remains enforced.
+        self.grievance.status = "awaiting_citizen"
+        released = release_ready_tasks_after_parent_approval(
+            self.db,
+            self.grievance,
+            self.system_admin,
+        )
+        self.db.commit()
+
+        self.assertEqual(released, [road_task.id])
+        self.assertEqual(road_task.status, "ready")
+        self.assertEqual(electricity_task.status, "blocked")
+        self.assertTrue(task_dependencies_complete(self.db, road_task.id))
+        self.assertTrue(self.db.query(Notification).filter(
+            Notification.task_id == road_task.id,
+            Notification.title == "Department task is ready",
+        ).count() >= 1)
 
 
 if __name__ == "__main__":
