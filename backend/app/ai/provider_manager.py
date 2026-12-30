@@ -154,7 +154,7 @@ def generate_intake_result(
                         "role": "system",
                         "content": (
                             UNTRUSTED_INPUT_SYSTEM_INSTRUCTION
-                            + "\\n\\nYou are the GrievSathi multilingual grievance intake assistant. "
+                            + chr(10) + chr(10) + "You are the GrievSathi multilingual grievance intake assistant. "
                             + "Return only a JSON object matching the provided schema. "
                             + "Do not include Markdown or extra text."
                         ),
