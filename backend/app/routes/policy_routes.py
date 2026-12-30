@@ -200,7 +200,11 @@ def add_case_answers(grievance_id: int, data: AnswersRequest, db: Session = Depe
         raise HTTPException(status_code=403, detail="Only the complainant can add these details.")
     missing = {f["key"] for f in live_policy.missing_fields(db, case)}
     # Only missing details are accepted; saved answers are never overwritten.
-    new_answers = {k: v.strip()[:500] for k, v in data.answers.items() if k in missing and v.strip()}
+    candidate_answers = {k: v for k, v in data.answers.items() if k in missing}
+    try:
+        new_answers = live_policy.validate_policy_answers(db, case, candidate_answers)
+    except live_policy.UpdateRejected as exc:
+        raise HTTPException(status_code=422, detail=exc.message) from exc
     if new_answers:
         try:
             live_policy.save_answers(db, case.id, new_answers)
