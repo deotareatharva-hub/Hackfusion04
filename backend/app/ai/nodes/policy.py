@@ -1,6 +1,7 @@
 from app.ai.state import GrievanceState
 from app.database import SessionLocal
 from app.models.grievance_category import GrievanceCategory
+from app.security.untrusted_input import apply_security_policy
 
 
 # These terms identify complaints that need additional human scrutiny.
@@ -179,6 +180,10 @@ def policy_agent(state: GrievanceState) -> GrievanceState:
         state["policy_flags"] = sorted(set(policy_flags))
         state["requires_human_review"] = requires_human_review
         state["human_review_reason"] = " ".join(human_review_reasons)
+        apply_security_policy(state)
+        requires_human_review = bool(state.get("requires_human_review"))
+        state["policy_flags"] = sorted(set(state.get("policy_flags") or []))
+        state["human_review_reason"] = str(state.get("human_review_reason") or "")
         state["policy_decision"] = (
             "HUMAN_REVIEW" if requires_human_review
             else "ELIGIBLE_FOR_AUTOMATED_PROCESSING"
