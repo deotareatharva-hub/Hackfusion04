@@ -170,6 +170,30 @@ class LivePolicyTests(unittest.TestCase):
         self.assertEqual(second.to_level, "senior_officer")
         self.assertEqual(second.next_deadline, supervisor_deadline + timedelta(hours=9))
 
+    def test_csv_dynamic_answer_types_and_constraints_are_enforced(self):
+        snapshot = self.csv_snapshot()
+        snapshot["fields"] = [
+            {"field_id": "age", "prompt": "Age", "type": "integer", "constraint": "1..120"},
+            {"field_id": "consent", "prompt": "Consent", "type": "boolean", "constraint": ""},
+            {"field_id": "site_type", "prompt": "Site type", "type": "enum", "constraint": "Road|Footpath"},
+        ]
+        snapshot["categories"][0]["required_fields"] = "age|consent|site_type"
+        live_policy.apply_csv_snapshot(self.db, snapshot, None)
+        self.assertEqual(
+            live_policy.validate_policy_answers(
+                self.db, self.case, {"age": "21", "consent": "True", "site_type": "Road"}
+            ),
+            {"age": "21", "consent": "true", "site_type": "Road"},
+        )
+        for invalid in (
+            {"age": "21.5"},
+            {"age": "121"},
+            {"consent": "yes"},
+            {"site_type": "Highway"},
+        ):
+            with self.assertRaises(live_policy.UpdateRejected):
+                live_policy.validate_policy_answers(self.db, self.case, invalid)
+
     def test_csv_snapshot_out_of_order_does_not_mutate_database(self):
         with self.assertRaises(live_policy.UpdateRejected):
             live_policy.apply_csv_snapshot(self.db, self.csv_snapshot(version=3), None)
