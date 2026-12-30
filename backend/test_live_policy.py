@@ -163,11 +163,12 @@ class LivePolicyTests(unittest.TestCase):
         self.db.flush()
         self.assertEqual(first.to_level, "supervisor")
         self.assertEqual(first.next_deadline, now + timedelta(hours=6))
+        supervisor_deadline = now + timedelta(hours=6)
         second = escalate_grievance(self.db, self.case, "sla_missed", "Supervisor deadline missed",
-                                    now + timedelta(hours=6))
+                                    supervisor_deadline)
         self.db.flush()
         self.assertEqual(second.to_level, "senior_officer")
-        self.assertEqual(second.next_deadline, now + timedelta(hours=9))
+        self.assertEqual(second.next_deadline, supervisor_deadline + timedelta(hours=9))
 
     def test_csv_snapshot_out_of_order_does_not_mutate_database(self):
         with self.assertRaises(live_policy.UpdateRejected):
