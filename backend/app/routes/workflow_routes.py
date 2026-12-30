@@ -32,6 +32,7 @@ from app.services.resolution_recommendations import build_resolution_recommendat
 from app.services.field_verification import (
     assess_resolution_evidence,
     build_photo_metadata,
+    has_photo_uploaded_after_request,
     require_human_verification_note,
     unavailable_field_verification,
 )
@@ -911,7 +912,13 @@ def upload_resolution_photo(
     prior_metadata = stored_photo_metadata.get(photo_type)
     if photo is not None and prior_metadata and prior_metadata.get("fingerprint"):
         prior_sha = (prior_metadata.get("fingerprint") or {}).get("sha256")
-        if prior_sha and prior_sha != photo_metadata["fingerprint"]["sha256"]:
+        evidence_request_pending = (
+            (review_data.get("field_verification_request") or {}).get("status") == "requested"
+        )
+        if prior_sha and (
+            prior_sha != photo_metadata["fingerprint"]["sha256"]
+            or evidence_request_pending
+        ):
             photo_history = list(review_data.get("field_verification_photo_history") or [])
             photo_history.append({
                 "photo_type": photo_type,
@@ -966,6 +973,16 @@ def complete_resolution(
     previous_grievance_status = grievance.status
     if resolution.status != "in_progress" or not resolution.start_at:
         raise HTTPException(status_code=409, detail="Start the task before submitting completion.")
+    review_data_before_completion = dict(grievance.ai_review_data or {})
+    evidence_request = review_data_before_completion.get("field_verification_request") or {}
+    if evidence_request.get("status") == "requested" and not has_photo_uploaded_after_request(
+        review_data_before_completion.get("field_verification_photo_metadata") or {},
+        evidence_request.get("requested_at"),
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="The department requested additional photo evidence. Upload at least one new or replacement before/after photo before resubmitting completion.",
+        )
     _require_department_tasks_completed(db, grievance.id)
     resolution.resolution_message = data.resolution_message.strip()
     resolution.completed_at = datetime.now(timezone.utc)
