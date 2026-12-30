@@ -296,6 +296,7 @@ class ApprovedDepartmentTaskRoutingTests(unittest.TestCase):
         # approves the primary grievance's repair; its own prerequisite chain
         # still remains enforced.
         self.grievance.status = "awaiting_citizen"
+        self.db.flush()
         released = release_ready_tasks_after_parent_approval(
             self.db,
             self.grievance,
