@@ -15,6 +15,7 @@ from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.workflow import AutomationOutbox
 from app.services.observability import flush_observability, observe_step, safe_update
+from app.services.citizen_followups import process_due_citizen_followups
 from app.services.automation_outbox import (
     apply_delivery_receipt,
     dispatch_automation_event,
@@ -45,6 +46,22 @@ def _verify_n8n_secret(provided_secret: str | None) -> None:
         )
     if not provided_secret or not hmac.compare_digest(provided_secret, expected_secret):
         raise HTTPException(status_code=401, detail="Invalid automation callback credential.")
+
+
+@router.post("/citizen-followups/run")
+def run_citizen_followup_scheduler(
+    background_tasks: BackgroundTasks,
+    provided_secret: str | None = Header(default=None, alias="X-GrievSathi-Secret"),
+    db: Session = Depends(get_db),
+):
+    """Process due citizen reminders; call periodically from the existing n8n schedule."""
+    _verify_n8n_secret(provided_secret)
+    result = process_due_citizen_followups(db)
+    db.commit()
+    event_ids = result.pop("automation_event_ids", [])
+    for event_id in event_ids:
+        background_tasks.add_task(dispatch_automation_event, event_id)
+    return {**result, "queued_email_events": len(event_ids)}
 
 
 @router.post("/receipt")
