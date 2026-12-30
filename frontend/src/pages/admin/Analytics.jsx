@@ -13,6 +13,7 @@ import { groupCount, grievancesToCsv } from "../../utils/grievance";
 import { computeSlaSummary } from "../../utils/sla";
 import { STATUS_GROUP_COLOR, STATUS_GROUP_LABEL, countByGroup, normalizePriority } from "../../utils/status";
 import PredictiveInsightsPanel from "../../components/dashboard/PredictiveInsightsPanel";
+import HotspotPreventionPanel from "../../components/dashboard/HotspotPreventionPanel";
 
 function Analytics() {
     const { grievances, loading, error, reload } = useGrievanceData();
@@ -50,6 +51,7 @@ function Analytics() {
 
             <div className="mb-6">
                 <PredictiveInsightsPanel scope="admin" />
+                <HotspotPreventionPanel />
             </div>
 
             {grievances.length === 0 ? (
