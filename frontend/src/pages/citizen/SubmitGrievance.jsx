@@ -195,21 +195,7 @@ function SubmitGrievance() {
         window.clearTimeout(draftTimerRef.current);
         draftTimerRef.current = window.setTimeout(async () => {
             try {
-                let local = await saveLocalDraft(user.id, data, activeDraftRef.current || {});
-                if (navigator.onLine) {
-                    try {
-                        const serverData = { ...data, photos: [] };
-                        const response = local.serverDraftId
-                            ? await api.put("/api/grievance-drafts/" + local.serverDraftId, { data: serverData })
-                            : await api.post("/api/grievance-drafts/", { data: serverData });
-                        local = await saveLocalDraft(user.id, data, {
-                            ...local,
-                            serverDraftId: response.data.id,
-                        });
-                    } catch {
-                        // The IndexedDB copy remains the source for offline recovery.
-                    }
-                }
+                const local = await saveLocalDraft(user.id, data, activeDraftRef.current || {});
                 activeDraftRef.current = local;
                 setActiveDraft(local);
                 await refreshLocalState();
