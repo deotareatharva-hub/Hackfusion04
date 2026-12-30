@@ -553,6 +553,10 @@ def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
             ).order_by(GrievanceEscalation.id.desc()).with_for_update().first()
             if latest_escalation is not None:
                 case.sla_due_at = latest_escalation.next_deadline
+                if latest_escalation.to_level == "human_intervention":
+                    case.requires_human_review = True
+                    case.review_stage = "queued"
+                    case.status = "pending_review"
             elif case.created_at:
                 case.sla_due_at = _utc(case.created_at) + timedelta(days=effective_sla)
             protected = bool(category.sensitive or category.identity_hiding or

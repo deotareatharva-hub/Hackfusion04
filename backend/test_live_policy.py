@@ -214,8 +214,8 @@ class LivePolicyTests(unittest.TestCase):
         self.db.refresh(self.case)
         order = self.db.query(GrievanceWorkOrder).filter_by(grievance_id=self.case.id).one()
         self.assertEqual(result["status"], "applied")
-        self.assertEqual(self.case.sla_due_at, active_deadline)
-        self.assertEqual(order.due_at, active_deadline)
+        self.assertEqual(self.case.sla_due_at.replace(tzinfo=timezone.utc), active_deadline)
+        self.assertEqual(order.due_at.replace(tzinfo=timezone.utc), active_deadline)
         self.assertEqual(self.case.sla_days_snapshot, 3)
 
     def test_policy_activation_preserves_terminal_human_intervention_state(self):

@@ -37,6 +37,15 @@ def escalate_grievance(db: Session, grievance: Grievance, trigger_type: str, rea
     from_level = latest.to_level if latest else "duty_officer"
     if from_level == "human_intervention":
         return None
+    # A repeated scheduler delivery must not advance the case again before
+    # the newly assigned escalation deadline has actually elapsed.
+    if (
+        trigger_type == "sla_missed"
+        and latest is not None
+        and latest.next_deadline is not None
+        and now < latest.next_deadline
+    ):
+        return latest
     to_level = LEVELS[LEVELS.index(from_level) + 1]
     old_deadline = grievance.sla_due_at
     # V4 policy may define separate supervisor and senior-officer timers.
