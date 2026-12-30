@@ -139,6 +139,15 @@ class LivePolicyTests(unittest.TestCase):
         self.assertEqual(self.db.query(GrievanceWorkOrder).count(), 1)
         self.assertEqual(live_policy.active_version(self.db), 2)
 
+    def test_csv_activation_preserves_full_existing_review_history(self):
+        self.case.review_history = [{"action": "legacy", "index": i} for i in range(125)]
+        self.db.commit()
+        live_policy.apply_csv_snapshot(self.db, self.csv_snapshot(), None)
+        self.db.refresh(self.case)
+        self.assertEqual(len(self.case.review_history), 126)
+        self.assertEqual(self.case.review_history[0]["index"], 0)
+        self.assertEqual(self.case.review_history[-1]["action"], "policy_updated")
+
     def test_csv_snapshot_repeat_is_idempotent(self):
         snapshot = self.csv_snapshot()
         live_policy.apply_csv_snapshot(self.db, snapshot, None)
