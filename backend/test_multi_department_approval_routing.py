@@ -235,26 +235,49 @@ class ApprovedDepartmentTaskRoutingTests(unittest.TestCase):
         self.assertTrue(all(task.status == "ready" for task in tasks))
         self.assertEqual(len(result["unconfirmed_dependencies"]), 1)
 
-    def test_dependency_to_primary_department_is_rejected(self):
-        with self.assertRaises(Exception):
-            _create_approved_department_tasks(
-                self.db,
-                self.grievance,
-                self.system_admin,
-                [
-                    ConfirmedDepartmentDependency(
-                        task_department_code="ROADS",
-                        depends_on_department_code="WATER",
-                    )
-                ],
-            )
-        self.db.rollback()
-        self.assertEqual(
-            self.db.query(GrievanceTask).filter(
-                GrievanceTask.grievance_id == self.grievance.id
-            ).count(),
-            0,
+    def test_primary_department_dependency_stays_advisory_without_blocking_routing(self):
+        review_data = dict(self.grievance.ai_review_data or {})
+        suggestions = list(review_data.get("multi_department_suggested_dependencies") or [])
+        suggestions.append({
+            "task_department_code": "ROADS",
+            "depends_on_department_code": "WATER",
+            "reason": "Road restoration must wait for the primary water repair.",
+            "confidence": 0.88,
+        })
+        review_data["multi_department_suggested_dependencies"] = suggestions
+        self.grievance.ai_review_data = review_data
+
+        result = _create_approved_department_tasks(
+            self.db,
+            self.grievance,
+            self.system_admin,
+            [
+                ConfirmedDepartmentDependency(
+                    task_department_code="ELECTRIC",
+                    depends_on_department_code="ROADS",
+                ),
+                ConfirmedDepartmentDependency(
+                    task_department_code="ROADS",
+                    depends_on_department_code="WATER",
+                ),
+            ],
         )
+        self.db.commit()
+
+        tasks = self.db.query(GrievanceTask).filter(
+            GrievanceTask.grievance_id == self.grievance.id
+        ).all()
+        task_by_department = {task.department_id: task for task in tasks}
+        self.assertEqual(result["created_count"], 2)
+        self.assertEqual(self.db.query(TaskDependency).count(), 1)
+        self.assertEqual(task_by_department[self.roads.id].status, "ready")
+        self.assertEqual(task_by_department[self.electricity.id].status, "blocked")
+        primary_link = next(
+            item for item in result["unconfirmed_dependencies"]
+            if item["task_department_code"] == "ROADS"
+            and item["depends_on_department_code"] == "WATER"
+        )
+        self.assertIn("primary department", primary_link["reason"].lower())
 
 
 if __name__ == "__main__":
