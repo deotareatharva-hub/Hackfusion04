@@ -11,6 +11,7 @@ import { LoadingState } from "../../components/common/Loading";
 import { EmptyState, ErrorState } from "../../components/common/States";
 import { StatusBadge } from "../../components/common/StatusBadge";
 import AIResolutionAssistant from "../../components/dashboard/AIResolutionAssistant";
+import FieldVerificationPanel from "../../components/grievance/FieldVerificationPanel";
 import useGrievance from "../../hooks/useGrievance";
 import { getErrorMessage } from "../../utils/errors";
 import { formatGrievanceId, parseGrievanceId } from "../../utils/format";
@@ -49,6 +50,24 @@ function PhotoEvidence({ photo }) {
     );
 }
 
+
+function requestBrowserLocation() {
+    return new Promise((resolve) => {
+        if (!navigator.geolocation) {
+            resolve(null);
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            (position) => resolve({
+                latitude: position.coords.latitude,
+                longitude: position.coords.longitude,
+                accuracy_m: position.coords.accuracy,
+            }),
+            () => resolve(null),
+            { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+        );
+    });
+}
 
 function UpdateStatus() {
     const { id: rawId } = useParams();
@@ -105,12 +124,22 @@ function UpdateStatus() {
             const formData = new FormData();
             formData.append("photo_type", photoType);
             formData.append("file", file);
+            const browserLocation = await requestBrowserLocation();
+            if (browserLocation) {
+                formData.append("latitude", String(browserLocation.latitude));
+                formData.append("longitude", String(browserLocation.longitude));
+                formData.append("location_accuracy_m", String(browserLocation.accuracy_m));
+            }
             await api.post(
                 `/api/workflow/grievances/${id}/photos`,
                 formData,
                 { headers: { "Content-Type": "multipart/form-data" } }
             );
-            setSuccess(`${photoType === "before" ? "Before-work" : "After-work"} photo uploaded.`);
+            setSuccess(
+                (photoType === "before" ? "Before-work" : "After-work")
+                + " photo uploaded."
+                + (browserLocation ? " Browser location was attached." : " No browser location was available; the photo can still be reviewed.")
+            );
             await loadTask();
         } catch (err) {
             setActionError(getErrorMessage(err));
@@ -203,6 +232,7 @@ function UpdateStatus() {
             {canEdit && (
                 <>
                     <Card title="Before and after work proof" subtitle="Upload one photo for each stage. JPG, PNG or WEBP, up to 5 MB per photo.">
+                        <Notice tone="info">When you select a photo, your browser may ask to share the current location. This is optional. The server records upload time; an image capture time is used only when it exists in the photo metadata.</Notice>
                         <div className="grid gap-5 md:grid-cols-2">
                             <div className="space-y-3">
                                 <div className="flex items-center gap-2 text-sm font-semibold"><Camera size={17}/> Before work</div>
@@ -244,6 +274,10 @@ function UpdateStatus() {
                         </form>
                     </Card>
                 </>
+            )}
+
+            {resolution?.field_verification && ["awaiting_department", "awaiting_citizen", "resolved"].includes(resolution.status) && (
+                <FieldVerificationPanel assessment={resolution.field_verification} />
             )}
 
             {resolution && ["awaiting_department", "awaiting_citizen", "resolved"].includes(resolution.status) && (
