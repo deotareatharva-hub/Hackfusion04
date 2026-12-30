@@ -222,7 +222,8 @@ class LivePolicyTests(unittest.TestCase):
         self.assertEqual(result["status"], "applied")
         self.assertEqual(self.case.sla_due_at.replace(tzinfo=timezone.utc), active_deadline)
         self.assertEqual(order.due_at.replace(tzinfo=timezone.utc), active_deadline)
-        self.assertEqual(self.case.sla_days_snapshot, 3)
+        # No location supplied: category default SLA applies while the active escalation deadline is preserved.
+        self.assertEqual(self.case.sla_days_snapshot, 5)
 
     def test_policy_activation_preserves_terminal_human_intervention_state(self):
         self.case.status = "pending_review"
