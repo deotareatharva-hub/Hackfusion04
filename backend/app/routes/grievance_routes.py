@@ -515,8 +515,11 @@ def create_grievance(
             GrievanceCategory.category_code == category_code
         ).first()
 
+    # Resolve the active taluka-specific CSV override before deciding review/routing.
+    policy = live_policy.effective_policy(db, category, grievance_data.location) if category else None
     requires_review = bool(
-        state.get("requires_human_review")
+        (policy and policy.get("require_review"))
+        or state.get("requires_human_review")
         or state.get("errors")
         or not category
         or state.get("category_match_status") != "matched"
@@ -563,8 +566,7 @@ def create_grievance(
         "audit_actions": state.get("audit_actions", []),
     }
     submitted_at = datetime.now(timezone.utc)
-    # Live rules: new complaints follow the latest applied update immediately.
-    policy = live_policy.effective_policy(db, category) if category else None
+    # New complaints use the same resolved policy used by the routing decision above.
     sla_days_snapshot = policy["sla_days"] if policy else None
     new_grievance = Grievance(
         citizen_id=current_user.id,
