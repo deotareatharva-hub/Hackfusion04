@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getToken } from "./tokenStore";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 
@@ -16,10 +17,10 @@ const api = axios.create({
 });
 
 // Attach only the full-access JWT. Temporary MFA tokens are passed explicitly
-// by the authentication context and are never written to localStorage.
+// by the authentication context and are never written to browser storage.
 api.interceptors.request.use(
     (config) => {
-        const token = localStorage.getItem("grievsathi_token");
+        const token = getToken();
 
         // Axios must let the browser set the multipart boundary for FormData.
         // The instance-wide JSON default otherwise causes file uploads to be

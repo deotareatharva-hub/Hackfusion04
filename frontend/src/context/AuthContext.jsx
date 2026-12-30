@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import api from "../services/api";
+import { clearToken, getToken, setToken } from "../services/tokenStore";
 
 const AuthContext = createContext(null);
 
@@ -33,7 +34,7 @@ export function AuthProvider({ children }) {
     useEffect(() => {
         let cancelled = false;
         const restoreSession = async () => {
-            const token = localStorage.getItem("grievsathi_token");
+            const token = getToken();
             const requestVersion = sessionVersionRef.current;
 
             if (!token) {
@@ -51,7 +52,7 @@ export function AuthProvider({ children }) {
                 }
             } catch {
                 if (!cancelled && requestVersion === sessionVersionRef.current) {
-                    localStorage.removeItem("grievsathi_token");
+                    clearToken();
                     setUser(null);
                 }
             } finally {
@@ -72,7 +73,7 @@ export function AuthProvider({ children }) {
         }
         // Invalidate any older session-restoration request before saving this login.
         sessionVersionRef.current += 1;
-        localStorage.setItem("grievsathi_token", accessToken);
+        setToken(accessToken);
         const account = toAccount(backendUser);
         setUser(account);
         setIsLoading(false);
@@ -119,7 +120,7 @@ export function AuthProvider({ children }) {
     const logout = useCallback(() => {
         // Prevent an in-flight /me request from restoring a previous account.
         sessionVersionRef.current += 1;
-        localStorage.removeItem("grievsathi_token");
+        clearToken();
         setUser(null);
         setIsLoading(false);
     }, []);
