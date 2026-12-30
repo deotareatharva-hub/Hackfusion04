@@ -94,6 +94,69 @@ class LivePolicyTests(unittest.TestCase):
         second = add_case_answers(self.case.id, AnswersRequest(answers={"nearest_landmark": "Changed"}), self.db, self.citizen)
         self.assertEqual(second["answers"][0]["value"], "Bus stand")
 
+
+    def csv_snapshot(self, version=2):
+        return {
+            "kind": "csv_policy_snapshot",
+            "version": version,
+            "departments": [{
+                "department_id": "D001", "department_name": "Public Works",
+                "service_scope": "Road maintenance", "jurisdiction_type": "taluka",
+                "jurisdiction_mapping": "Nanded", "contact_email_demo": "",
+                "contact_channel": "email", "mock_webhook_id": "mock-d001",
+                "is_real_contact": "False", "notes": "Synthetic demo",
+            }],
+            "fields": [{
+                "field_id": "nearest_landmark", "prompt": "Nearest landmark",
+                "type": "text", "constraint": "",
+            }],
+            "categories": [{
+                "category_id": "C001", "category": "Roads", "subcategory": "Potholes",
+                "responsible_department_id": "D001", "responsible_department": "Public Works",
+                "default_assignee": "Demo Officer", "sla_days": "5",
+                "sensitive": "False", "identity_hiding": "False",
+                "default_priority": "medium", "auto_resolution_allowed": "True",
+                "policy_note": "Synthetic policy", "required_fields": "nearest_landmark",
+                "evidence_mode": "before_after", "escalation_hours": "24|12",
+            }],
+            "local_rules": [{
+                "category_id": "C001", "taluka": "Nanded", "department_id": "D001",
+                "sla_days": "3", "require_review": "True",
+            }],
+        }
+
+    def test_csv_snapshot_activation_recalculates_sla_and_preserves_case(self):
+        self.case.location = "Maharashtra, Nanded, Nanded, Nanded, Shivaji Nagar"
+        original_id = self.case.id
+        result = live_policy.apply_csv_snapshot(self.db, self.csv_snapshot(), None)
+        self.db.refresh(self.case)
+        self.assertEqual(result["status"], "applied")
+        self.assertEqual(self.case.id, original_id)
+        self.assertEqual(self.case.status, "submitted")
+        self.assertEqual(self.case.sla_days_snapshot, 3)
+        self.assertEqual(self.due(), (self.submitted + timedelta(days=3)).replace(tzinfo=None))
+        self.assertTrue(self.case.requires_human_review)
+        self.assertEqual(self.db.query(GrievanceWorkOrder).count(), 1)
+        self.assertEqual(live_policy.active_version(self.db), 2)
+
+    def test_csv_snapshot_repeat_is_idempotent(self):
+        snapshot = self.csv_snapshot()
+        live_policy.apply_csv_snapshot(self.db, snapshot, None)
+        again = live_policy.apply_csv_snapshot(self.db, snapshot, None)
+        self.assertEqual(again["status"], "already_applied")
+        self.assertEqual(self.db.query(PolicyUpdate).filter_by(status="applied").count(), 1)
+        self.assertEqual(self.db.query(GrievanceWorkOrder).count(), 1)
+        self.assertEqual(len(self.case.review_history), 1)
+
+    def test_csv_snapshot_out_of_order_does_not_mutate_database(self):
+        with self.assertRaises(live_policy.UpdateRejected):
+            live_policy.apply_csv_snapshot(self.db, self.csv_snapshot(version=3), None)
+        self.db.refresh(self.case)
+        self.assertEqual(live_policy.active_version(self.db), 1)
+        self.assertEqual(self.case.sla_days_snapshot, 5)
+        self.assertEqual(self.db.query(GrievanceWorkOrder).count(), 0)
+        self.assertEqual(self.db.query(PolicyUpdate).count(), 0)
+
     def test_started_work_is_not_reassigned(self):
         self.case.status = "in_progress"
         self.db.commit()
