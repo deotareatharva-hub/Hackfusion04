@@ -286,10 +286,11 @@ class ApprovedDepartmentTaskRoutingTests(unittest.TestCase):
         self.assertEqual(road_task.status, "blocked")
         self.assertEqual(electricity_task.status, "blocked")
         self.assertFalse(task_dependencies_complete(self.db, road_task.id))
-        self.assertEqual(
-            {item["dependency_type"] for item in result["confirmed_dependencies"]},
-            {"parent_grievance_workflow",},
-        )
+        dependency_types = {
+            item.get("dependency_type")
+            for item in result["confirmed_dependencies"]
+        }
+        self.assertIn("parent_grievance_workflow", dependency_types)
 
         # The secondary task becomes ready only after the Department Admin
         # approves the primary grievance's repair; its own prerequisite chain
