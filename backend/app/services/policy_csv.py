@@ -129,6 +129,10 @@ def validate_policy_csv_files(files: dict[str, bytes], version: int) -> dict:
     field_ids = {r.get("field_id", "") for r in fields}
 
     for i, row in enumerate(departments, start=2):
+        for column in ("department_name", "service_scope", "jurisdiction_type", "jurisdiction_mapping"):
+            if not row.get(column, "").strip():
+                errors.append({"file": "department_directory.csv", "row": i,
+                               "message": f"{column} must not be empty."})
         _bool(row.get("is_real_contact", ""), "department_directory.csv", i, "is_real_contact", errors)
         if row.get("is_real_contact", "").lower() == "true":
             errors.append({"file": "department_directory.csv", "row": i,
@@ -161,6 +165,10 @@ def validate_policy_csv_files(files: dict[str, bytes], version: int) -> dict:
                                "message": "integer constraint must use min..max whole-number bounds."})
 
     for i, row in enumerate(categories, start=2):
+        for column in ("category", "subcategory", "responsible_department_id", "responsible_department"):
+            if not row.get(column, "").strip():
+                errors.append({"file": "grievance_category_master.csv", "row": i,
+                               "message": f"{column} must not be empty."})
         if row.get("responsible_department_id") not in department_ids:
             errors.append({"file": "grievance_category_master.csv", "row": i,
                            "message": "responsible_department_id does not exist in department_directory.csv."})
@@ -171,7 +179,10 @@ def validate_policy_csv_files(files: dict[str, bytes], version: int) -> dict:
         if (sensitive or hiding) and auto:
             errors.append({"file": "grievance_category_master.csv", "row": i,
                            "message": "Sensitive or identity-hidden categories cannot allow automatic resolution."})
-        required = [x for x in row.get("required_fields", "").split("|") if x]
+        required = [x.strip() for x in row.get("required_fields", "").split("|") if x.strip()]
+        if len(required) != len(set(required)):
+            errors.append({"file": "grievance_category_master.csv", "row": i,
+                           "message": "required_fields must not contain duplicate field IDs."})
         unknown = sorted(set(required) - field_ids)
         if unknown:
             errors.append({"file": "grievance_category_master.csv", "row": i,
