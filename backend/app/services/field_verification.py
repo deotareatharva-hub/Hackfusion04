@@ -603,6 +603,9 @@ def build_field_verification_report(
         for candidate in previous_fingerprints or []:
             if not isinstance(candidate, dict):
                 continue
+            candidate_type = candidate.get("photo_type")
+            if candidate_type and candidate_type != photo_type:
+                continue
             similarity = compare_photo_fingerprints(fingerprint, candidate.get("fingerprint"))
             if similarity:
                 prior_matches.append({
@@ -856,6 +859,14 @@ def assess_resolution_evidence(db: Any, grievance: Any, resolution: Any) -> dict
             photo_metadata[photo_type] = metadata
 
     previous_fingerprints = []
+    for historical_photo in review_data.get("field_verification_photo_history", []):
+        if not isinstance(historical_photo, dict):
+            continue
+        if isinstance(historical_photo.get("fingerprint"), dict):
+            previous_fingerprints.append({
+                "photo_type": historical_photo.get("photo_type"),
+                "fingerprint": historical_photo["fingerprint"],
+            })
     previous_grievances = (
         db.query(Grievance)
         .filter(Grievance.id != grievance.id)
