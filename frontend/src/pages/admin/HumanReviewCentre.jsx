@@ -143,6 +143,34 @@ function HumanReviewCentre() {
     useEffect(() => { load(); }, [load]);
 
     const update = (setter, id, value) => setter((current) => ({ ...current, [id]: value }));
+
+    const getPrimaryDepartmentCode = (item, categoryCodeOverride) => {
+        const categoryCode = categoryCodeOverride ?? selections[item.id] ?? item.category_code ?? "";
+        const selectedCategory = categories.find((category) => category.category_code === categoryCode);
+        const primaryDepartmentId = selectedCategory?.responsible_department_id;
+        if (primaryDepartmentId == null) return null;
+        const impacts = item.ai_review_data?.multi_department_impacts || [];
+        return impacts.find(
+            (impact) => Number(impact.department_id) === Number(primaryDepartmentId),
+        )?.department_code || null;
+    };
+
+    const updateCategorySelection = (item, categoryCode) => {
+        update(setSelections, item.id, categoryCode);
+        const primaryDepartmentCode = getPrimaryDepartmentCode(item, categoryCode);
+        if (!primaryDepartmentCode) return;
+        setConfirmedDependencies((current) => {
+            const existing = current[item.id] || [];
+            const next = existing.filter((edge) => ![
+                edge.task_department_code,
+                edge.depends_on_department_code,
+            ].includes(primaryDepartmentCode));
+            return next.length === existing.length
+                ? current
+                : { ...current, [item.id]: next };
+        });
+    };
+
     const toggleConfirmedDependency = (itemId, dependency, checked) => {
         const key = dependency.task_department_code + ":" + dependency.depends_on_department_code;
         setConfirmedDependencies((current) => {
@@ -246,6 +274,11 @@ function HumanReviewCentre() {
         const note = (notes[item.id] || "").trim();
         const selectedPriority = priorities[item.id] || item.recommended_priority || item.priority || "medium";
         const overrideReason = (overrideReasons[item.id] || "").trim();
+        const primaryDepartmentCode = getPrimaryDepartmentCode(item, categoryCode);
+        const selectedDependencies = (confirmedDependencies[item.id] || []).filter((edge) => ![
+            edge.task_department_code,
+            edge.depends_on_department_code,
+        ].includes(primaryDepartmentCode));
         if (action === "approve" && !categoryCode) {
             setError("Select the correct official category before approving this grievance.");
             return;
@@ -268,9 +301,15 @@ function HumanReviewCentre() {
                 priority: selectedPriority,
                 priority_override_reason: overrideReason || null,
                 note: note || null,
-                confirmed_dependencies: action === "approve" ? (confirmedDependencies[item.id] || []) : [],
+                confirmed_dependencies: action === "approve" ? selectedDependencies : [],
             });
-            setMessage(response.data.message);
+            const unconfirmedCount = response.data.department_task_routing?.unconfirmed_dependencies?.length || 0;
+            setMessage(
+                response.data.message
+                + (unconfirmedCount
+                    ? " " + unconfirmedCount + " suggested dependency link(s) remain advisory and were not enforced."
+                    : "")
+            );
             await load();
         } catch (err) {
             setError(getErrorMessage(err));
@@ -375,6 +414,7 @@ function HumanReviewCentre() {
                             const suggestedDependencies = Array.isArray(evidence.multi_department_suggested_dependencies)
                                 ? evidence.multi_department_suggested_dependencies
                                 : [];
+                            const primaryDepartmentCode = getPrimaryDepartmentCode(item);
                             const departmentNameByCode = Object.fromEntries(
                                 multiDepartmentImpacts.map((impact) => [
                                     impact.department_code,
@@ -549,9 +589,6 @@ function HumanReviewCentre() {
                                                                 Check only prerequisites you approve. The primary department continues through the parent grievance workflow; additional departments receive separate tasks after approval.
                                                             </p>
                                                             {suggestedDependencies.map((dependency) => {
-                                                                const primaryDepartmentCode = multiDepartmentImpacts.find(
-                                                                    (impact) => impact.source === "official_category",
-                                                                )?.department_code;
                                                                 const touchesPrimary = [
                                                                     dependency.task_department_code,
                                                                     dependency.depends_on_department_code,
@@ -702,7 +739,7 @@ function HumanReviewCentre() {
                                                         <select
                                                             className="mt-1 w-full rounded-lg border border-beige bg-white px-3 py-2.5 text-sm font-normal"
                                                             value={selections[item.id] ?? item.category_code ?? ""}
-                                                            onChange={(event) => update(setSelections, item.id, event.target.value)}
+                                                            onChange={(event) => updateCategorySelection(item, event.target.value)}
                                                         >
                                                             <option value="">Select category</option>
                                                             {categories.map((category) => (
