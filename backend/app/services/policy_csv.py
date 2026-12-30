@@ -72,6 +72,9 @@ def _unique(rows, key, filename, errors, composite=False):
     seen = set()
     for row_no, row in enumerate(rows, start=2):
         value = (row.get(key, ""), row.get("taluka", "")) if composite else row.get(key, "")
+        if (not value[0] or (composite and not value[1])):
+            errors.append({"file": filename, "row": row_no + 2,
+                           "message": f"{key} and taluka must not be empty." if composite else f"{key} must not be empty."})
         if value in seen:
             errors.append({"file": filename, "row": row_no, "message": f"Duplicate key: {value}."})
         seen.add(value)
@@ -132,16 +135,25 @@ def validate_policy_csv_files(files: dict[str, bytes], version: int) -> dict:
                            "message": "Real contacts are not allowed in the synthetic demo policy."})
 
     for i, row in enumerate(fields, start=2):
+        if not row.get("prompt", ""):
+            errors.append({"file": "fields.csv", "row": i, "message": "prompt must not be empty."})
         kind = row.get("type", "").lower()
         if kind not in ALLOWED_FIELD_TYPES:
             errors.append({"file": "fields.csv", "row": i,
                            "message": "type must be text, integer, boolean or enum."})
         constraint = row.get("constraint", "")
-        if kind == "enum" and not [x for x in constraint.split("|") if x]:
-            errors.append({"file": "fields.csv", "row": i, "message": "enum fields require pipe-separated choices."})
+        if kind == "enum":
+            choices = [x.strip() for x in constraint.split("|") if x.strip()]
+            if not choices:
+                errors.append({"file": "fields.csv", "row": i, "message": "enum fields require pipe-separated choices."})
+            elif len(choices) != len(set(choices)):
+                errors.append({"file": "fields.csv", "row": i, "message": "enum choices must be unique."})
         if kind == "integer" and constraint:
             try:
-                low, high = [int(x) for x in constraint.split("..", 1)]
+                bounds = constraint.split("..", 1)
+                if len(bounds) != 2 or not all(part.strip() for part in bounds):
+                    raise ValueError
+                low, high = [int(x) for x in bounds]
                 if low > high:
                     raise ValueError
             except ValueError:
@@ -179,6 +191,8 @@ def validate_policy_csv_files(files: dict[str, bytes], version: int) -> dict:
                                "message": "escalation_hours must contain two positive hour values separated by |."})
 
     for i, row in enumerate(local_rules, start=2):
+        if not row.get("taluka", "").strip():
+            errors.append({"file": "local_rules.csv", "row": i, "message": "taluka must not be empty."})
         if row.get("category_id") not in category_ids:
             errors.append({"file": "local_rules.csv", "row": i, "message": "Unknown category_id."})
         if row.get("department_id") not in department_ids:

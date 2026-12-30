@@ -97,6 +97,40 @@ class PolicyCsvValidationTests(unittest.TestCase):
         self.assertTrue(any(item["file"] == "fields.csv" and item["row"] == 2
                             and "more values" in item["message"] for item in caught.exception.errors))
 
+
+    def test_empty_primary_keys_are_rejected(self):
+        files = valid_files()
+        files["fields.csv"] = csv_bytes(
+            "field_id,prompt,type,constraint",
+            [",Nearest landmark,text,"],
+        )
+        with self.assertRaises(CsvPolicyValidationError) as caught:
+            validate_policy_csv_files(files, 2)
+        self.assertTrue(any(item["file"] == "fields.csv" and "must not be empty" in item["message"]
+                            for item in caught.exception.errors))
+
+    def test_empty_local_rule_taluka_is_rejected(self):
+        files = valid_files()
+        files["local_rules.csv"] = csv_bytes(
+            "category_id,taluka,department_id,sla_days,require_review",
+            ["C001,,D001,3,True"],
+        )
+        with self.assertRaises(CsvPolicyValidationError) as caught:
+            validate_policy_csv_files(files, 2)
+        self.assertTrue(any(item["file"] == "local_rules.csv" and "taluka must not be empty" in item["message"]
+                            for item in caught.exception.errors))
+
+    def test_duplicate_enum_choices_are_rejected(self):
+        files = valid_files()
+        files["fields.csv"] = csv_bytes(
+            "field_id,prompt,type,constraint",
+            ["nearest_landmark,Nearest landmark,enum,road|road|park"],
+        )
+        with self.assertRaises(CsvPolicyValidationError) as caught:
+            validate_policy_csv_files(files, 2)
+        self.assertTrue(any(item["file"] == "fields.csv" and "choices must be unique" in item["message"]
+                            for item in caught.exception.errors))
+
     def test_unknown_department_reference_is_rejected(self):
         files = valid_files()
         files["grievance_category_master.csv"] = csv_bytes(
