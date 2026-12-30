@@ -17,19 +17,21 @@ from app.services.field_verification import (
 
 
 def sample_image(kind="repair"):
-    image = Image.new("RGB", (256, 256), "white")
+    scale = 2.5
+    image = Image.new("RGB", (640, 640), "white")
     draw = ImageDraw.Draw(image)
+    box = lambda values: tuple(round(value * scale) for value in values)
     if kind == "repair":
-        draw.rectangle((40, 45, 215, 210), fill=(40, 110, 170))
-        draw.rectangle((70, 80, 185, 180), fill=(225, 180, 70))
-        draw.line((20, 230, 235, 20), fill=(10, 30, 60), width=8)
+        draw.rectangle(box((40, 45, 215, 210)), fill=(40, 110, 170))
+        draw.rectangle(box((70, 80, 185, 180)), fill=(225, 180, 70))
+        draw.line(box((20, 230, 235, 20)), fill=(10, 30, 60), width=20)
     elif kind == "after":
-        draw.rectangle((40, 45, 215, 210), fill=(40, 110, 170))
-        draw.rectangle((70, 80, 185, 180), fill=(60, 170, 90))
-        draw.line((20, 230, 235, 20), fill=(10, 30, 60), width=8)
+        draw.rectangle(box((40, 45, 215, 210)), fill=(40, 110, 170))
+        draw.rectangle(box((70, 80, 185, 180)), fill=(60, 170, 90))
+        draw.line(box((20, 230, 235, 20)), fill=(10, 30, 60), width=20)
     else:
-        draw.ellipse((35, 35, 220, 220), fill=(180, 45, 70))
-        draw.line((20, 20, 235, 235), fill=(20, 20, 20), width=12)
+        draw.ellipse(box((35, 35, 220, 220)), fill=(180, 45, 70))
+        draw.line(box((20, 20, 235, 235)), fill=(20, 20, 20), width=30)
     buffer = BytesIO()
     image.save(buffer, format="JPEG", quality=92)
     return buffer.getvalue()
