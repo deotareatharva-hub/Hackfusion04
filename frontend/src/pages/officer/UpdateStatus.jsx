@@ -185,6 +185,13 @@ function UpdateStatus() {
             <Button to={`/officer/grievances/${rawId}`} variant="ghost" size="sm" icon={ArrowLeft}>Back to grievance</Button>
             <PageHeader title="Resolution Task" subtitle={`${formatGrievanceId(id)} · ${grievance.title}`} />
 
+            {resolution?.field_verification_request?.status === "requested" && (
+                <Notice tone="warn" title="Department requested additional evidence">
+                    <p>{resolution.field_verification_request.note}</p>
+                    <p className="mt-1">Review the department's request, replace or improve the relevant work photo, and submit the completion again. Upload time and available location information will be checked; metadata alone is not proof.</p>
+                </Notice>
+            )}
+
             <Card>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
