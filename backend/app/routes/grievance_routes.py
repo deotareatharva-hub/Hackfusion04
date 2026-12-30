@@ -306,6 +306,11 @@ def create_grievance(
     if current_user.role != "citizen":
         raise HTTPException(status_code=403, detail="Only citizens can submit grievances.")
 
+    # Direct route-unit-test calls do not run FastAPI dependency injection,
+    # so a missing Header parameter arrives as its Header descriptor default.
+    if not isinstance(idempotency_key, str):
+        idempotency_key = None
+
     submission_attempt = None
     if idempotency_key is not None:
         normalized_key = idempotency_key.strip()
