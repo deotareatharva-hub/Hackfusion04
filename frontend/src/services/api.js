@@ -21,6 +21,17 @@ api.interceptors.request.use(
     (config) => {
         const token = localStorage.getItem("grievsathi_token");
 
+        // Axios must let the browser set the multipart boundary for FormData.
+        // The instance-wide JSON default otherwise causes file uploads to be
+        // sent with an incorrect Content-Type in some browser/Axios combinations.
+        if (typeof FormData !== "undefined" && config.data instanceof FormData) {
+            config.headers.delete?.("Content-Type");
+            if (config.headers && typeof config.headers === "object") {
+                delete config.headers["Content-Type"];
+                delete config.headers["content-type"];
+            }
+        }
+
         if (token && !config.headers.Authorization) {
             config.headers.Authorization = `Bearer ${token}`;
         }
