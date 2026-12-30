@@ -192,6 +192,12 @@ class LivePolicyTests(unittest.TestCase):
         self.db.flush()
         self.assertEqual(first.to_level, "supervisor")
         self.assertEqual(first.next_deadline, now + timedelta(hours=6))
+        duplicate = escalate_grievance(
+            self.db, self.case, "sla_missed", "Duplicate scheduler delivery", now
+        )
+        self.db.flush()
+        self.assertEqual(duplicate.id, first.id)
+        self.assertEqual(self.db.query(GrievanceEscalation).count(), 1)
         supervisor_deadline = now + timedelta(hours=6)
         second = escalate_grievance(self.db, self.case, "sla_missed", "Supervisor deadline missed",
                                     supervisor_deadline)
