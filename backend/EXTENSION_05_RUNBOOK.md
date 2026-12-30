@@ -46,6 +46,26 @@ Environment variables:
 
 Keep the deadline greater than the reminder thresholds.
 
+## Demo checklist
+
+### Connectivity-loss submission
+
+1. Open the citizen form and enter a report with a photo.
+2. In browser developer tools, set network to Offline before pressing Submit.
+3. Confirm the wizard reports that the submission is saved locally and pending sync.
+4. Restore network access. The online event/periodic retry sends the queued payload with the original `Idempotency-Key`.
+5. Confirm the citizen sees one grievance reference and that retrying the same queued entry returns that same grievance.
+6. In PostgreSQL, verify one `submission_attempts` row for the citizen/key pair and one linked `grievances` row.
+
+### Silent citizen
+
+1. Submit a grievance and, as System Admin, request additional information.
+2. Leave the citizen response unanswered.
+3. For a demo environment, set `CITIZEN_FIRST_REMINDER_HOURS=1`, `CITIZEN_SECOND_REMINDER_HOURS=2`, and `CITIZEN_RESPONSE_DEADLINE_HOURS=3` before creating the request.
+4. Trigger the protected scheduler endpoint from n8n (or an authenticated test request) after each threshold.
+5. Show the citizen reminder and the System Admin Silent citizens and follow-up panel.
+6. Verify the grievance remains in its existing pending-review workflow; no timeout marks it resolved or closed.
+
 ## Offline retry contract
 
 The browser must persist the submission payload and generated idempotency key in IndexedDB before attempting the request. On reconnect, retry the exact payload with the exact same key. Never create a new key on retry. The server's unique constraint is the final duplicate-prevention guard.
