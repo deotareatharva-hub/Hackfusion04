@@ -345,6 +345,15 @@ function CitizenGrievanceDetailView({ grievance }) {
                             <div className="mt-3 rounded-xl border border-amber-200 bg-white/80 p-3 text-sm leading-6 text-slate-700">
                                 {reviewInformation.request_note}
                             </div>
+                            <div className="mt-3 rounded-xl border border-amber-100 bg-white/70 p-3 text-xs leading-5 text-amber-950/80">
+                                {reviewInformation.response_deadline_at && (
+                                    <p><strong>Requested response by:</strong> {formatDateTime(reviewInformation.response_deadline_at)}</p>
+                                )}
+                                {Number(reviewInformation.reminder_count || 0) > 0 && (
+                                    <p className="mt-1">{reviewInformation.reminder_count} reminder(s) have been sent.</p>
+                                )}
+                                <p className="mt-1 font-medium">Not replying does not mean that you agree the issue is fixed. Your grievance will not be automatically closed or marked resolved because you are silent.</p>
+                            </div>
                             {reviewInformation.pending ? (
                                 <form onSubmit={submitReviewResponse} className="mt-4 space-y-3">
                                     <label className="block text-sm font-semibold text-slate-800">
