@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
     ArrowLeft, ArrowRight, BadgeCheck, ClipboardList, FilePlus2,
@@ -12,6 +12,10 @@ import { getCategories } from "../../services/categoryService";
 import GuidedGrievanceWizard from "../../components/citizen/GuidedGrievanceWizard";
 import { useAuth } from "../../context/AuthContext";
 import { useLocale } from "../../context/LocaleContext";
+import {
+    deleteLocalDraft, deletePendingSubmission, listLocalDrafts,
+    listPendingSubmissions, saveLocalDraft, savePendingSubmission,
+} from "../../services/citizenPersistence";
 
 function SubmitGrievance() {
     const { user } = useAuth();
@@ -24,6 +28,26 @@ function SubmitGrievance() {
     const [submitError, setSubmitError] = useState("");
     const [submitted, setSubmitted] = useState(null);
     const [supported, setSupported] = useState(null);
+    const [activeDraft, setActiveDraft] = useState(null);
+    const [savedDrafts, setSavedDrafts] = useState([]);
+    const [pendingSubmissions, setPendingSubmissions] = useState([]);
+    const [draftMessage, setDraftMessage] = useState("");
+    const [syncMessage, setSyncMessage] = useState("");
+    const [syncing, setSyncing] = useState(false);
+    const draftTimerRef = useRef(null);
+    const syncInProgressRef = useRef(false);
+    const submissionKeyRef = useRef(null);
+
+    const refreshLocalState = useCallback(async () => {
+        if (!user?.id) return;
+        const [drafts, pending] = await Promise.all([
+            listLocalDrafts(user.id),
+            listPendingSubmissions(user.id),
+        ]);
+        setSavedDrafts(drafts);
+        setPendingSubmissions(pending);
+        return { drafts, pending };
+    }, [user?.id]);
 
     useEffect(() => {
         let cancelled = false;
@@ -40,11 +64,198 @@ function SubmitGrievance() {
         return () => { cancelled = true; };
     }, []);
 
+    useEffect(() => {
+        if (!user?.id) return undefined;
+        let cancelled = false;
+        refreshLocalState().catch((error) => {
+            console.warn("Could not read citizen offline storage:", error);
+        });
+        if (navigator.onLine) {
+            api.get("/api/grievance-drafts/")
+                .then(async ({ data }) => {
+                    if (cancelled || !Array.isArray(data)) return;
+                    const local = await listLocalDrafts(user.id);
+                    const knownServerIds = new Set(local.map((item) => Number(item.serverDraftId)).filter(Boolean));
+                    for (const item of data) {
+                        if (knownServerIds.has(Number(item.id))) continue;
+                        await saveLocalDraft(user.id, item.data || {}, {
+                            id: "server-draft-" + item.id,
+                            serverDraftId: item.id,
+                        });
+                    }
+                    if (!cancelled) await refreshLocalState();
+                })
+                .catch(() => {
+                    // Local drafts remain available if server synchronisation is offline.
+                });
+        }
+        return () => { cancelled = true; };
+    }, [user?.id, refreshLocalState]);
+
+    const retryableSubmissionError = (error) => {
+        const status = error?.response?.status;
+        return !status || status === 409 || status >= 500;
+    };
+
+    const sendQueuedSubmission = useCallback(async (entry) => {
+        const response = await api.post("/api/grievances/", entry.payload, {
+            headers: { "Idempotency-Key": entry.idempotencyKey },
+        });
+        const grievance = response.data;
+        let uploadedCount = 0;
+        let uploadWarning = "";
+        const photos = Array.isArray(entry.photos) ? entry.photos : [];
+        for (const photo of photos) {
+            const body = new FormData();
+            body.append("file", photo);
+            if (entry.payload.latitude != null && entry.payload.longitude != null) {
+                body.append("latitude", String(entry.payload.latitude));
+                body.append("longitude", String(entry.payload.longitude));
+                if (entry.payload.location_accuracy_m != null) {
+                    body.append("location_accuracy_m", String(entry.payload.location_accuracy_m));
+                }
+            }
+            try {
+                await api.post("/api/workflow/grievances/" + grievance.id + "/attachments", body);
+                uploadedCount += 1;
+            } catch (uploadError) {
+                uploadWarning = "Grievance #" + grievance.id + " was created, but only " + uploadedCount + " of " + photos.length + " photos uploaded. You can retry adding evidence from the grievance page. " + getErrorMessage(uploadError);
+                break;
+            }
+        }
+
+        await deletePendingSubmission(entry.idempotencyKey);
+        if (entry.draftId) {
+            const local = await listLocalDrafts(user?.id);
+            const draft = local.find((item) => item.id === entry.draftId);
+            if (draft) {
+                await deleteLocalDraft(draft.id);
+                if (draft.serverDraftId && navigator.onLine) {
+                    api.delete("/api/grievance-drafts/" + draft.serverDraftId).catch(() => {});
+                }
+            }
+        }
+        await refreshLocalState();
+        return {
+            ...grievance,
+            attachment_count: uploadedCount,
+            attachment_warning: uploadWarning,
+        };
+    }, [user?.id, refreshLocalState]);
+
+    const syncPendingSubmissions = useCallback(async () => {
+        if (!user?.id || syncInProgressRef.current || !navigator.onLine) return;
+        syncInProgressRef.current = true;
+        setSyncing(true);
+        try {
+            const queue = await listPendingSubmissions(user.id);
+            for (const entry of queue) {
+                try {
+                    const grievance = await sendQueuedSubmission(entry);
+                    setSyncMessage("A pending submission was synchronised successfully. Grievance reference: #" + grievance.id + ".");
+                } catch (error) {
+                    if (retryableSubmissionError(error)) {
+                        setSyncMessage("A submission is still waiting for a reliable connection. GrievSathi will retry it using the same reference key.");
+                        break;
+                    }
+                    await deletePendingSubmission(entry.idempotencyKey);
+                    setSyncMessage("A pending submission needs your attention: " + getErrorMessage(error));
+                }
+            }
+        } finally {
+            await refreshLocalState().catch(() => {});
+            syncInProgressRef.current = false;
+            setSyncing(false);
+        }
+    }, [user?.id, sendQueuedSubmission, refreshLocalState]);
+
+    useEffect(() => {
+        const handleOnline = () => { syncPendingSubmissions(); };
+        window.addEventListener("online", handleOnline);
+        return () => window.removeEventListener("online", handleOnline);
+    }, [syncPendingSubmissions]);
+
+    const handleDraftChange = useCallback((data) => {
+        if (!user?.id) return;
+        window.clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = window.setTimeout(async () => {
+            try {
+                const local = await saveLocalDraft(user.id, data, activeDraft || {});
+                setActiveDraft(local);
+                await refreshLocalState();
+            } catch (error) {
+                setDraftMessage("Automatic saving is unavailable in this browser. Use Save draft and keep this page open.");
+            }
+        }, 700);
+    }, [user?.id, activeDraft, refreshLocalState]);
+
+    const handleSaveDraft = useCallback(async (data) => {
+        if (!user?.id) return;
+        try {
+            const local = await saveLocalDraft(user.id, data, activeDraft || {});
+            setActiveDraft(local);
+            let saved = local;
+            if (navigator.onLine) {
+                try {
+                    const serverPayload = { ...data, photos: [] };
+                    const response = local.serverDraftId
+                        ? await api.put("/api/grievance-drafts/" + local.serverDraftId, { data: serverPayload })
+                        : await api.post("/api/grievance-drafts/", { data: serverPayload });
+                    saved = await saveLocalDraft(user.id, data, {
+                        ...local,
+                        serverDraftId: response.data.id,
+                    });
+                    setDraftMessage("Draft saved securely and synchronised to your account.");
+                } catch {
+                    setDraftMessage("Draft saved on this device. Account synchronisation will retry when you are online.");
+                }
+            } else {
+                setDraftMessage("Draft saved on this device. It will synchronise when you reconnect.");
+            }
+            setActiveDraft(saved);
+            await refreshLocalState();
+        } catch (error) {
+            setDraftMessage("Could not save this draft: " + getErrorMessage(error));
+        }
+    }, [user?.id, activeDraft, refreshLocalState]);
+
+    const startNewDraft = () => {
+        setActiveDraft(null);
+        submissionKeyRef.current = null;
+        setDraftMessage("");
+        setSubmitError("");
+        setView("wizard");
+    };
+
+    const resumeDraft = (draft) => {
+        setActiveDraft(draft);
+        submissionKeyRef.current = null;
+        setDraftMessage("");
+        setSubmitError("");
+        setView("wizard");
+    };
+
+    const removeDraft = async (draft) => {
+        await deleteLocalDraft(draft.id);
+        if (draft.serverDraftId && navigator.onLine) {
+            try { await api.delete("/api/grievance-drafts/" + draft.serverDraftId); } catch { /* local deletion still succeeds */ }
+        }
+        await refreshLocalState();
+        if (activeDraft?.id === draft.id) setActiveDraft(null);
+    };
+
     const handleSubmit = async (payload) => {
         setSubmitting(true);
         setSubmitError("");
-        try {
-            const response = await api.post("/api/grievances/", {
+        const idempotencyKey = submissionKeyRef.current || globalThis.crypto?.randomUUID?.()
+            || ("grievsathi-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+        submissionKeyRef.current = idempotencyKey;
+        const entry = {
+            idempotencyKey,
+            userId: Number(user?.id),
+            draftId: activeDraft?.id || null,
+            createdAt: new Date().toISOString(),
+            payload: {
                 title: payload.title.trim(),
                 description: payload.description.trim(),
                 location: payload.location.trim(),
@@ -52,34 +263,27 @@ function SubmitGrievance() {
                 longitude: payload.gpsLocation?.longitude ?? null,
                 category_code: payload.category_code || null,
                 urgency: payload.urgency || "medium",
-            });
-            const grievance = response.data;
-            let uploadedCount = 0;
-            let uploadWarning = "";
-            for (const photo of payload.photos || []) {
-                const body = new FormData();
-                body.append("file", photo);
-                if (payload.gpsLocation) {
-                    body.append("latitude", String(payload.gpsLocation.latitude));
-                    body.append("longitude", String(payload.gpsLocation.longitude));
-                    body.append("location_accuracy_m", String(payload.gpsLocation.accuracy));
-                }
-                try {
-                    await api.post("/api/workflow/grievances/" + grievance.id + "/attachments", body);
-                    uploadedCount += 1;
-                } catch (uploadError) {
-                    uploadWarning = "Grievance #" + grievance.id + " was created, but only " + uploadedCount + " of " + payload.photos.length + " photos uploaded. You can retry adding evidence from the grievance page. " + getErrorMessage(uploadError);
-                    break;
-                }
-            }
-            setSubmitted({
-                ...grievance,
-                attachment_count: uploadedCount,
-                attachment_warning: uploadWarning
-            });
+            },
+            photos: payload.photos || [],
+        };
+        try {
+            // Persist the exact payload and key before the first network attempt.
+            await savePendingSubmission(entry);
+            await refreshLocalState();
+            const grievance = await sendQueuedSubmission(entry);
+            setSubmitted(grievance);
+            setActiveDraft(null);
+            submissionKeyRef.current = null;
             setView("success");
         } catch (error) {
-            setSubmitError(getErrorMessage(error));
+            await refreshLocalState().catch(() => {});
+            if (retryableSubmissionError(error)) {
+                setSubmitError("Your submission is safely saved on this device and is waiting for a connection. GrievSathi will retry automatically. Do not create a new submission for the same report.");
+            } else {
+                await deletePendingSubmission(idempotencyKey).catch(() => {});
+                await refreshLocalState().catch(() => {});
+                setSubmitError(getErrorMessage(error));
+            }
         } finally {
             setSubmitting(false);
         }
@@ -102,6 +306,10 @@ function SubmitGrievance() {
                     categoryError={categoryError}
                     submitting={submitting}
                     submitError={submitError}
+                    key={activeDraft?.id || "new-grievance"}
+                    initialDraft={activeDraft?.data || null}
+                    onDraftChange={handleDraftChange}
+                    onSaveDraft={handleSaveDraft}
                     onSubmit={handleSubmit}
                     onCancel={() => setView("home")}
                     onSupported={handleSupported}
@@ -230,7 +438,7 @@ function SubmitGrievance() {
                 <div className="grid gap-5 md:grid-cols-2">
                     <button
                         type="button"
-                        onClick={() => { setSubmitError(""); setView("wizard"); }}
+                        onClick={startNewDraft}
                         className="citizen-portal-card group relative overflow-hidden rounded-[1.5rem] border border-sage/25 bg-white p-6 text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-sage/55 hover:shadow-xl hover:shadow-sage/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sage/20 active:scale-[0.99] sm:p-7"
                     >
                         <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-sage-light/10 transition duration-500 group-hover:scale-150 group-hover:bg-sage-light/20" />
@@ -266,6 +474,51 @@ function SubmitGrievance() {
                     </Link>
                 </div>
             </div>
+
+            {(draftMessage || syncMessage || pendingSubmissions.length > 0 || savedDrafts.length > 0) && (
+                <section className="space-y-3">
+                    {draftMessage && <Notice tone="info">{draftMessage}</Notice>}
+                    {syncMessage && <Notice tone="info">{syncMessage}</Notice>}
+                    {pendingSubmissions.length > 0 && (
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h3 className="font-bold text-amber-950">Pending submissions ({pendingSubmissions.length})</h3>
+                                    <p className="mt-1 text-sm text-amber-900/80">Your reports are stored on this device. A retry uses the same submission key to prevent duplicate grievance numbers.</p>
+                                </div>
+                                <Button variant="secondary" onClick={syncPendingSubmissions} disabled={syncing || !navigator.onLine}>
+                                    {syncing ? "Synchronising…" : "Retry now"}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                    {savedDrafts.length > 0 && (
+                        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                            <div className="flex items-center justify-between gap-3">
+                                <div>
+                                    <h3 className="font-bold text-slate-900">Saved drafts ({savedDrafts.length})</h3>
+                                    <p className="mt-1 text-sm text-slate-500">Continue an unfinished grievance without starting again.</p>
+                                </div>
+                                <span className="rounded-full bg-sage-light/20 px-3 py-1 text-xs font-semibold text-sage">Private to your account</span>
+                            </div>
+                            <div className="mt-4 space-y-2">
+                                {savedDrafts.map((draft) => (
+                                    <div key={draft.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                                        <div className="min-w-0">
+                                            <p className="truncate text-sm font-semibold text-slate-800">{draft.data?.answers?.issue || "Unfinished grievance"}</p>
+                                            <p className="mt-1 text-xs text-slate-500">Last saved {new Date(draft.updatedAt || Date.now()).toLocaleString()}</p>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <button type="button" onClick={() => resumeDraft(draft)} className="rounded-lg bg-sage px-3 py-2 text-xs font-semibold text-white hover:bg-sage/90">Resume</button>
+                                            <button type="button" onClick={() => removeDraft(draft)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-white">Delete</button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </section>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-3">
                 {[
