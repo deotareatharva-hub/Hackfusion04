@@ -808,6 +808,8 @@ def build_field_verification_report(
                 "dimensions": (metadata_by_type.get(photo_type) or {}).get("dimensions"),
                 "quality": (metadata_by_type.get(photo_type) or {}).get("quality"),
                 "capture_timestamp_available": bool((metadata_by_type.get(photo_type) or {}).get("exif_captured_at")),
+                "capture_timestamp": (metadata_by_type.get(photo_type) or {}).get("exif_captured_at"),
+                "uploaded_at": (metadata_by_type.get(photo_type) or {}).get("uploaded_at"),
                 "location_source": (_effective_location(metadata_by_type.get(photo_type) or {}) or {}).get("source"),
             }
             for photo_type in ("before", "after")
