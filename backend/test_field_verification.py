@@ -11,6 +11,7 @@ from app.services.field_verification import (
     build_photo_metadata,
     compare_photo_fingerprints,
     haversine_distance_m,
+    has_photo_uploaded_after_request,
     require_human_verification_note,
     unavailable_field_verification,
 )
@@ -207,6 +208,20 @@ class FieldVerificationTests(unittest.TestCase):
         self.assertEqual(report["status"], "plausible_change")
         self.assertTrue(report["ai_cannot_prove_completion"])
         self.assertTrue(report["matches"])
+
+    def test_new_photo_upload_is_required_after_department_evidence_request(self):
+        request_time = "2026-12-30T10:00:00+00:00"
+        old_metadata = {
+            "before": {"uploaded_at": "2026-12-30T08:00:00+00:00"},
+            "after": {"uploaded_at": "2026-12-30T09:00:00+00:00"},
+        }
+        new_metadata = {
+            **old_metadata,
+            "after": {"uploaded_at": "2026-12-30T10:05:00+00:00"},
+        }
+        self.assertFalse(has_photo_uploaded_after_request(old_metadata, request_time))
+        self.assertTrue(has_photo_uploaded_after_request(new_metadata, request_time))
+        self.assertFalse(has_photo_uploaded_after_request(new_metadata, None))
 
     def test_department_admin_must_note_human_review_when_flagged(self):
         grievance = SimpleNamespace(ai_review_data={
