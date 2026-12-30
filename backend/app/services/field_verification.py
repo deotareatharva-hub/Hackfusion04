@@ -312,6 +312,28 @@ def _warning(code: str, title: str, detail: str) -> dict:
     return {"code": code, "title": title, "detail": detail}
 
 
+def has_photo_uploaded_after_request(photo_metadata: dict, requested_at: str | None) -> bool:
+    """Require a newly uploaded/replaced work photo after an evidence request."""
+    request_time = _normalise_datetime(requested_at)
+    if request_time is None or not isinstance(photo_metadata, dict):
+        return False
+    for item in photo_metadata.values():
+        if not isinstance(item, dict):
+            continue
+        uploaded_time = _normalise_datetime(item.get("uploaded_at"))
+        if uploaded_time is None:
+            continue
+        first = request_time
+        second = uploaded_time
+        # Stored server times are offset-aware. Be conservative if any older
+        # record is naive: do not treat it as proof of a post-request upload.
+        if (first.tzinfo is None) != (second.tzinfo is None):
+            continue
+        if second > first:
+            return True
+    return False
+
+
 def unavailable_field_verification(error_type: str = "ASSESSMENT_UNAVAILABLE") -> dict:
     """Safe fallback: preserve completion, but send evidence for human review."""
     return {
