@@ -17,6 +17,7 @@ import ObservabilityTraceLink from "./ObservabilityTraceLink";
 import { formatDate, formatDateTime, formatGrievanceId } from "../../utils/format";
 import { getSlaInfo } from "../../utils/sla";
 import { getStatusMeta } from "../../utils/status";
+import { maskPersonalIdentifiers } from "../../utils/privacy";
 
 function Row({ label, children }) {
     return (
@@ -41,6 +42,7 @@ function GrievanceDetailView({ grievance: g, role, actions, compact = false }) {
     const resolved = getStatusMeta(g.status).group === "resolved";
     const hideIdentity = g.identityHiding && role !== "citizen";
     const history = g.overrideHistory || [];
+    const displayProtectedText = (value) => hideIdentity ? maskPersonalIdentifiers(value) : value;
 
     return (
         <div className="space-y-6">
@@ -49,7 +51,7 @@ function GrievanceDetailView({ grievance: g, role, actions, compact = false }) {
                 <div className="flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
                     <div className="min-w-0">
                         <p className="text-sm font-semibold text-sage">Grievance {formatGrievanceId(g.id)}</p>
-                        <h2 className="mt-1 text-xl font-bold text-slate-800">{g.title}</h2>
+                        <h2 className="mt-1 text-xl font-bold text-slate-800">{displayProtectedText(g.title)}</h2>
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                             <StatusBadge status={g.status} />
                             <PriorityBadge priority={g.priority} />
@@ -73,12 +75,12 @@ function GrievanceDetailView({ grievance: g, role, actions, compact = false }) {
             <div className="grid gap-6 lg:grid-cols-3">
                 <div className="space-y-6 lg:col-span-2">
                     <Card title="Complaint Information" icon={FileText}>
-                        <p className="whitespace-pre-line text-sm leading-6 text-slate-700">{g.description}</p>
+                        <p className="whitespace-pre-line text-sm leading-6 text-slate-700">{displayProtectedText(g.description)}</p>
                         <dl className="mt-6 grid gap-5 border-t border-beige/70 pt-5 sm:grid-cols-2">
                             <Row label="Location">
                                 <span className="inline-flex items-center gap-1.5">
                                     <MapPin size={14} className="text-sage" />
-                                    {g.location || "Not provided"}
+                                    {displayProtectedText(g.location) || "Not provided"}
                                 </span>
                             </Row>
                             <Row label="Submitted by">

@@ -11,6 +11,7 @@ import { PriorityBadge, SensitiveBadge, StatusBadge } from "../common/StatusBadg
 import { PAGE_SIZE } from "../../config/constants";
 import { formatDate, formatGrievanceId } from "../../utils/format";
 import { getStatusMeta } from "../../utils/status";
+import { maskPersonalIdentifiers } from "../../utils/privacy";
 import { useLocale } from "../../context/LocaleContext";
 
 // Shared searchable / filterable grievance table used by citizen, officer and admin.
@@ -70,7 +71,7 @@ function GrievanceListPanel({
             className: "max-w-xs",
             render: (g) => (
                 <div>
-                    <p className="truncate font-medium text-slate-800">{g.title}</p>
+                    <p className="truncate font-medium text-slate-800">{g.identityHiding ? maskPersonalIdentifiers(g.title) : g.title}</p>
                     {g.is_sensitive && <SensitiveBadge />}
                 </div>
             ),

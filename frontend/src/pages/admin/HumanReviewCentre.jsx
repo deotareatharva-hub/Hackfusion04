@@ -11,6 +11,7 @@ import Notice from "../../components/common/Notice";
 import { useAuth } from "../../context/AuthContext";
 import { formatDateTime, timeAgo } from "../../utils/format";
 import { getErrorMessage } from "../../utils/errors";
+import { maskPersonalIdentifiers } from "../../utils/privacy";
 
 const BAND_STYLES = {
     P0: { label: "P0 · Critical", pill: "bg-red-100 text-red-800 ring-red-200", bar: "bg-red-500", panel: "border-red-200 bg-red-50/40" },
@@ -362,6 +363,12 @@ function HumanReviewCentre() {
                     <div className="space-y-5 p-4 sm:p-5">
                         {shown.map((item) => {
                             const evidence = item.ai_review_data || {};
+                            const securityAssessment = evidence.security_assessment || {};
+                            const identityProtected = Boolean(
+                                item.identity_protection_required
+                                || securityAssessment.identity_protection_required,
+                            );
+                            const displayProtectedText = (value) => identityProtected ? maskPersonalIdentifiers(value) : value;
                             const multiDepartmentImpacts = Array.isArray(evidence.multi_department_impacts)
                                 ? evidence.multi_department_impacts
                                 : [];
@@ -395,8 +402,8 @@ function HumanReviewCentre() {
                                                 {item.sla_state === "breached" && <span className="rounded-full bg-red-100 px-2.5 py-1 text-[10px] font-bold text-red-800">Resolution SLA breached</span>}
                                                 {item.review_overdue && <span className="rounded-full bg-rose-100 px-2.5 py-1 text-[10px] font-bold text-rose-800">Review overdue</span>}
                                             </div>
-                                            <h2 className="mt-2 text-lg font-bold leading-snug text-slate-900">{item.title}</h2>
-                                            <p className="mt-1 text-xs text-slate-500">{item.location || "Location not provided"}</p>
+                                            <h2 className="mt-2 text-lg font-bold leading-snug text-slate-900">{displayProtectedText(item.title)}</h2>
+                                            <p className="mt-1 text-xs text-slate-500">{displayProtectedText(item.location) || "Location not provided"}</p>
                                         </div>
                                         <div className="flex shrink-0 items-center gap-3 rounded-xl border border-white/80 bg-white/90 px-3 py-2 shadow-sm">
                                             <div className="text-right">
@@ -431,7 +438,7 @@ function HumanReviewCentre() {
                                     </div>
 
                                     <div className="space-y-4 p-4 sm:p-5">
-                                        <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{item.description}</p>
+                                        <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{displayProtectedText(item.description)}</p>
 
                                         <div className="grid gap-3 sm:grid-cols-2">
                                             <div className="rounded-xl border border-beige/70 bg-white p-3">
@@ -448,6 +455,29 @@ function HumanReviewCentre() {
 
                                         <TriageBreakdown item={item} />
 
+                                        {securityAssessment.status === "flagged" && (
+                                            <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4">
+                                                <p className="text-xs font-bold uppercase tracking-wide text-rose-900">Untrusted instructions detected</p>
+                                                <p className="mt-1 text-sm leading-6 text-slate-700">
+                                                    The original civic complaint is retained. Embedded instructions are treated as report content, not commands. No account permission or case action was changed by this text. Review the genuine public-service issue under the active policy.
+                                                </p>
+                                                {Array.isArray(securityAssessment.signal_codes) && securityAssessment.signal_codes.length > 0 && (
+                                                    <div className="mt-2 flex flex-wrap gap-2">
+                                                        {securityAssessment.signal_codes.map((code) => (
+                                                            <span key={code} className="rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-rose-800">{code.replaceAll("_", " ")}</span>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                        {securityAssessment.retrieved_case_signal_count > 0 && (
+                                            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                                                <p className="text-xs font-bold uppercase tracking-wide text-amber-900">Untrusted text found in retrieved history</p>
+                                                <p className="mt-1 text-sm leading-6 text-slate-700">
+                                                    {securityAssessment.retrieved_case_signal_count} retrieved historical case(s) contained instruction-like text. They remain supporting evidence only and cannot change current policy or permissions.
+                                                </p>
+                                            </div>
+                                        )}
                                         {Array.isArray(evidence.policy_flags) && evidence.policy_flags.length > 0 && (
                                             <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-4">
                                                 <p className="text-xs font-bold uppercase tracking-wide text-violet-900">Policy flags from the AI guardrail</p>
@@ -579,8 +609,9 @@ function HumanReviewCentre() {
                                                         <div key={caseItem.grievance_code} className="rounded-lg border border-indigo-100 bg-white p-3">
                                                             <p className="text-xs font-semibold text-slate-500">{caseItem.grievance_code || "Historical case"}</p>
                                                             <p className="mt-1 text-sm font-semibold text-slate-800">{caseItem.category || "Unclassified"}{caseItem.subcategory ? ` — ${caseItem.subcategory}` : ""}</p>
-                                                            {caseItem.complaint_excerpt && <p className="mt-2 text-sm text-slate-700">{caseItem.complaint_excerpt}</p>}
-                                                            {caseItem.resolution_text && <p className="mt-2 text-sm text-slate-700"><strong>Recorded resolution:</strong> {caseItem.resolution_text}</p>}
+                                                            {caseItem.contains_untrusted_instructions && <p className="mt-2 text-[11px] font-semibold text-amber-800">Instruction-like content detected; this record is quoted evidence only.</p>}
+                                                            {caseItem.complaint_excerpt && <p className="mt-2 text-sm text-slate-700">{displayProtectedText(caseItem.complaint_excerpt)}</p>}
+                                                            {caseItem.resolution_text && <p className="mt-2 text-sm text-slate-700"><strong>Recorded resolution:</strong> {displayProtectedText(caseItem.resolution_text)}</p>}
                                                             <p className="mt-2 text-xs text-slate-500">{caseItem.evidence_rationale}</p>
                                                         </div>
                                                     ))}
