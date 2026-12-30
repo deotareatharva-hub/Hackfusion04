@@ -119,14 +119,19 @@ def _exif_location(exif: Any) -> dict | None:
 
 
 def _dhash(image: Image.Image) -> str:
-    sample = image.convert("L").resize((9, 8), Image.Resampling.LANCZOS)
-    pixels = list(sample.getdata())
+    """A compact RGB difference hash; colour changes can matter for repair proof."""
     bits = 0
-    for row in range(8):
-        for column in range(8):
-            if pixels[row * 9 + column] > pixels[row * 9 + column + 1]:
-                bits |= 1 << (row * 8 + column)
-    return f"{bits:016x}"
+    shift = 0
+    rgb = image.convert("RGB")
+    for channel in range(3):
+        sample = rgb.getchannel(channel).resize((9, 8), Image.Resampling.LANCZOS)
+        pixels = list(sample.getdata())
+        for row in range(8):
+            for column in range(8):
+                if pixels[row * 9 + column] > pixels[row * 9 + column + 1]:
+                    bits |= 1 << shift
+                shift += 1
+    return f"{bits:048x}"
 
 
 def _fingerprint_variants(image: Image.Image) -> list[str]:
@@ -239,9 +244,12 @@ def compare_photo_fingerprints(left: dict | None, right: dict | None) -> dict | 
     if not distances:
         return None
     best = min(distances)
-    if best <= 4:
+    # Keep this threshold deliberately strict. Photos from the same work site
+    # can have similar composition while showing a real repair-related colour
+    # or surface change. A close hash is a lead only, not a fraud conclusion.
+    if best <= 1:
         return {"match_type": "perceptual_duplicate", "hamming_distance": best}
-    if best <= 8:
+    if best <= 2:
         return {"match_type": "possible_cropped_or_reencoded_copy", "hamming_distance": best}
     return None
 
