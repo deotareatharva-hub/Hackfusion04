@@ -303,13 +303,7 @@ function HumanReviewCentre() {
                 note: note || null,
                 confirmed_dependencies: action === "approve" ? selectedDependencies : [],
             });
-            const unconfirmedCount = response.data.department_task_routing?.unconfirmed_dependencies?.length || 0;
-            setMessage(
-                response.data.message
-                + (unconfirmedCount
-                    ? " " + unconfirmedCount + " suggested dependency link(s) remain advisory and were not enforced."
-                    : "")
-            );
+            setMessage(response.data.message);
             await load();
         } catch (err) {
             setError(getErrorMessage(err));
