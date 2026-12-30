@@ -14,7 +14,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useLocale } from "../../context/LocaleContext";
 import {
     deleteLocalDraft, deletePendingSubmission, listLocalDrafts,
-    listPendingSubmissions, saveLocalDraft, savePendingSubmission,
+    listPendingSubmissions, saveDraftSnapshot, saveLocalDraft, savePendingSubmission,
 } from "../../services/citizenPersistence";
 
 function SubmitGrievance() {
@@ -217,33 +217,41 @@ function SubmitGrievance() {
 
     const handleDraftChange = useCallback((data) => {
         if (!user?.id) return;
-        // Keep the debounce short: the previous 700ms window could be interrupted
-        // by a refresh before the first IndexedDB transaction even started.
+
+        // Create/reuse one draft ID and synchronously persist the current answers
+        // before starting the asynchronous IndexedDB write.
+        const backup = saveDraftSnapshot(user.id, data, activeDraftRef.current || {});
+        activeDraftRef.current = backup;
+        setActiveDraft(backup);
         const sequence = ++draftSaveSequenceRef.current;
-        const backup = {
-            id: activeDraftRef.current?.id || "draft-" + user.id + "-active",
-            data: { ...data, photos: [] },
-            updatedAt: new Date().toISOString(),
-        };
+
         try {
-            // localStorage writes synchronously, covering the refresh-before-IDB race.
-            localStorage.setItem("grievsathi-draft-backup-v1:" + user.id, JSON.stringify(backup));
-        } catch (error) {
-            setDraftMessage("Browser storage is full or blocked. Use Save draft before refreshing.");
+            localStorage.setItem("grievsathi-draft-backup-v1:" + user.id, JSON.stringify({
+                id: backup.id,
+                data: { ...data, photos: [] },
+                updatedAt: backup.updatedAt,
+            }));
+        } catch {
+            // saveDraftSnapshot has its own guarded localStorage write; IndexedDB
+            // remains available as the full-data store when possible.
         }
+
         window.clearTimeout(draftTimerRef.current);
         draftTimerRef.current = window.setTimeout(async () => {
             try {
-                const local = await saveLocalDraft(user.id, data, activeDraftRef.current || {});
+                const local = await saveLocalDraft(user.id, data, backup);
                 if (sequence !== draftSaveSequenceRef.current) return;
                 activeDraftRef.current = local;
                 setActiveDraft(local);
-                setDraftMessage("");
+                setDraftMessage(local.storageMode === "indexeddb"
+                    ? "Draft automatically saved on this device."
+                    : "Draft text saved on this device. Photo files need IndexedDB permission to persist.");
+                await refreshLocalState();
             } catch (error) {
                 setDraftMessage("Automatic saving failed: " + getErrorMessage(error) + ". Please use Save draft before leaving this page.");
             }
         }, 150);
-    }, [user?.id]);
+    }, [user?.id, refreshLocalState]);
 
     const handleSaveDraft = useCallback(async (data) => {
         if (!user?.id) return;
