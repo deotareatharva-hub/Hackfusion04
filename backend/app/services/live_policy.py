@@ -535,7 +535,7 @@ def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
             upsert_work_order(db, case, version)
             rules = load_rules(db)
             missing = missing_fields(db, case, rules)
-            case.review_history = (list(case.review_history or []) + [{
+            case.review_history = list(case.review_history or []) + [{
                 "action": "policy_updated",
                 "occurred_at": datetime.now(timezone.utc).isoformat(),
                 "metadata": {
@@ -545,7 +545,7 @@ def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
                     "previous_sla_due_at": _utc(previous_due_at).isoformat() if previous_due_at else None,
                     "sla_due_at": _utc(case.sla_due_at).isoformat() if case.sla_due_at else None,
                 },
-            }])[-100:]
+            }]
             message = f"The rules for grievance #{case.id} changed (version {version})."
             if missing:
                 message += " Please add: " + ", ".join(f["label"] for f in missing) + "."
