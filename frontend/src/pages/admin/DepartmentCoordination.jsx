@@ -249,22 +249,34 @@ function DepartmentCoordination() {
     const [loading, setLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
     const [error, setError] = useState("");
+    const [loadWarning, setLoadWarning] = useState("");
     const [message, setMessage] = useState("");
 
     const load = useCallback(async () => {
         setLoading(true);
         setError("");
+        setLoadWarning("");
         try {
-            const [recommendationResponse, taskResponse, escalationResponse, departmentResponse] = await Promise.all([
+            const results = await Promise.allSettled([
                 api.get("/api/coordination/recommendations"),
                 api.get("/api/coordination/tasks"),
                 api.get("/api/coordination/escalations"),
                 api.get("/api/departments/"),
             ]);
-            setRecommendations(recommendationResponse.data || []);
-            setTasks(taskResponse.data || []);
-            setEscalations(escalationResponse.data || []);
-            setDepartments(departmentResponse.data || []);
+            if (results[0].status === "rejected") throw results[0].reason;
+            if (results[1].status === "rejected") throw results[1].reason;
+            setRecommendations(results[0].value.data || []);
+            setTasks(results[1].value.data || []);
+            setEscalations(results[2].status === "fulfilled" ? (results[2].value.data || []) : []);
+            setDepartments(results[3].status === "fulfilled" ? (results[3].value.data || []) : []);
+            const unavailable = results.slice(2)
+                .map((result, index) => result.status === "rejected"
+                    ? ["ownership escalations", "department directory"][index]
+                    : null)
+                .filter(Boolean);
+            if (unavailable.length) {
+                setLoadWarning("Core coordination data loaded, but " + unavailable.join(" and ") + " could not be loaded. Refresh to retry.");
+            }
         } catch (err) {
             setError(getErrorMessage(err));
         } finally {
@@ -416,6 +428,7 @@ function DepartmentCoordination() {
             />
 
             {error && <Notice tone="error">{error}</Notice>}
+            {loadWarning && <Notice tone="warn">{loadWarning}</Notice>}
             {message && <Notice tone="success">{message}</Notice>}
 
             {loading && !tasks.length && !recommendations.length ? (

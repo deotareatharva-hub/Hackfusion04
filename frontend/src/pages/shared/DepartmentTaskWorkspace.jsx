@@ -306,11 +306,13 @@ function DepartmentTaskWorkspace() {
     const [loading, setLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
     const [error, setError] = useState("");
+    const [loadWarning, setLoadWarning] = useState("");
     const [message, setMessage] = useState("");
 
     const load = useCallback(async () => {
         setLoading(true);
         setError("");
+        setLoadWarning("");
         try {
             const requests = [api.get("/api/coordination/tasks")];
             if (isDepartmentAdmin) {
@@ -320,12 +322,22 @@ function DepartmentTaskWorkspace() {
                     api.get("/api/coordination/escalations"),
                 );
             }
-            const responses = await Promise.all(requests);
-            setTasks(responses[0].data || []);
+            const results = await Promise.allSettled(requests);
+            if (results[0].status === "rejected") throw results[0].reason;
+            setTasks(results[0].value.data || []);
             if (isDepartmentAdmin) {
-                setOfficers(responses[1].data || []);
-                setDepartments(responses[2].data || []);
-                setEscalations(responses[3].data || []);
+                const optionalResults = results.slice(1);
+                setOfficers(optionalResults[0].status === "fulfilled" ? (optionalResults[0].value.data || []) : []);
+                setDepartments(optionalResults[1].status === "fulfilled" ? (optionalResults[1].value.data || []) : []);
+                setEscalations(optionalResults[2].status === "fulfilled" ? (optionalResults[2].value.data || []) : []);
+                const unavailable = optionalResults
+                    .map((result, index) => result.status === "rejected"
+                        ? ["officer roster", "department directory", "ownership escalations"][index]
+                        : null)
+                    .filter(Boolean);
+                if (unavailable.length) {
+                    setLoadWarning("Tasks loaded, but supporting information could not be loaded: " + unavailable.join(", ") + ". Refresh to retry.");
+                }
             }
         } catch (err) {
             setError(getErrorMessage(err));
@@ -484,6 +496,7 @@ function DepartmentTaskWorkspace() {
             />
 
             {error && <Notice tone="error">{error}</Notice>}
+            {loadWarning && <Notice tone="warn">{loadWarning}</Notice>}
             {message && <Notice tone="success">{message}</Notice>}
 
             {isDepartmentAdmin && escalations.length > 0 && (

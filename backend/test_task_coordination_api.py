@@ -593,6 +593,17 @@ class DepartmentTaskApiIntegrationTests(unittest.TestCase):
         self.assertEqual(escalations.status_code, 200, escalations.text)
         self.assertIn(escalation_id, [row["id"] for row in escalations.json()])
 
+        self._act_as("water_admin")
+        water_escalations = self.client.get("/api/coordination/escalations")
+        self.assertEqual(water_escalations.status_code, 200, water_escalations.text)
+        self.assertIn(escalation_id, [row["id"] for row in water_escalations.json()])
+
+        self._act_as("roads_admin")
+        roads_escalations = self.client.get("/api/coordination/escalations")
+        self.assertEqual(roads_escalations.status_code, 200, roads_escalations.text)
+        self.assertIn(escalation_id, [row["id"] for row in roads_escalations.json()])
+
+        self._act_as("system_admin")
         decision = self.client.post(
             f"/api/coordination/escalations/{escalation_id}/decision",
             json={
