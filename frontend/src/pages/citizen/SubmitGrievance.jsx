@@ -113,11 +113,12 @@ function SubmitGrievance() {
         for (const photo of photos) {
             const body = new FormData();
             body.append("file", photo);
-            if (entry.payload.latitude != null && entry.payload.longitude != null) {
-                body.append("latitude", String(entry.payload.latitude));
-                body.append("longitude", String(entry.payload.longitude));
-                if (entry.payload.location_accuracy_m != null) {
-                    body.append("location_accuracy_m", String(entry.payload.location_accuracy_m));
+            const photoLocation = entry.photoLocation || entry.payload;
+            if (photoLocation.latitude != null && photoLocation.longitude != null) {
+                body.append("latitude", String(photoLocation.latitude));
+                body.append("longitude", String(photoLocation.longitude));
+                if (photoLocation.accuracy != null) {
+                    body.append("location_accuracy_m", String(photoLocation.accuracy));
                 }
             }
             try {
@@ -157,7 +158,15 @@ function SubmitGrievance() {
             for (const entry of queue) {
                 try {
                     const grievance = await sendQueuedSubmission(entry);
-                    setSyncMessage("A pending submission was synchronised successfully. Grievance reference: #" + grievance.id + ".");
+                    if (view === "wizard") {
+                        setSubmitted(grievance);
+                        activeDraftRef.current = null;
+                        setActiveDraft(null);
+                        submissionKeyRef.current = null;
+                        setView("success");
+                    } else {
+                        setSyncMessage("A pending submission was synchronised successfully. Grievance reference: #" + grievance.id + ".");
+                    }
                 } catch (error) {
                     if (retryableSubmissionError(error)) {
                         setSyncMessage("A submission is still waiting for a reliable connection. GrievSathi will retry it using the same reference key.");
@@ -172,7 +181,7 @@ function SubmitGrievance() {
             syncInProgressRef.current = false;
             setSyncing(false);
         }
-    }, [user?.id, sendQueuedSubmission, refreshLocalState]);
+    }, [user?.id, sendQueuedSubmission, refreshLocalState, view]);
 
     useEffect(() => {
         const handleOnline = () => { syncPendingSubmissions(); };
@@ -243,6 +252,7 @@ function SubmitGrievance() {
     }, [user?.id, refreshLocalState]);
 
     const startNewDraft = () => {
+        window.clearTimeout(draftTimerRef.current);
         activeDraftRef.current = null;
         setActiveDraft(null);
         submissionKeyRef.current = null;
@@ -252,6 +262,7 @@ function SubmitGrievance() {
     };
 
     const resumeDraft = (draft) => {
+        window.clearTimeout(draftTimerRef.current);
         activeDraftRef.current = draft;
         setActiveDraft(draft);
         submissionKeyRef.current = null;
@@ -306,6 +317,7 @@ function SubmitGrievance() {
                 createdAt: new Date().toISOString(),
                 payload: normalizedPayload,
                 photos: payload.photos || [],
+                photoLocation: payload.gpsLocation || null,
             };
 
             // Persist the exact payload and key before the first network attempt.
