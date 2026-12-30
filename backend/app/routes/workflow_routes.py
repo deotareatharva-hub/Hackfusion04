@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -11,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.database import get_db
 from app.dependencies import get_current_user
@@ -27,8 +29,15 @@ from app.services.automation_outbox import dispatch_automation_event, queue_auto
 from app.services.staff_invitations import build_staff_invitation_url
 from app.services.grievance_email_events import queue_grievance_status_email_event
 from app.services.resolution_recommendations import build_resolution_recommendation
+from app.services.field_verification import (
+    assess_resolution_evidence,
+    build_photo_metadata,
+    require_human_verification_note,
+    unavailable_field_verification,
+)
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/workflow", tags=["Grievance workflow"])
 notifications_router = APIRouter(prefix="/api/notifications", tags=["Notifications"])
 
@@ -255,6 +264,11 @@ def get_grievance_attachment(
 
 
 def _resolution_payload(db: Session, resolution: Resolution) -> dict:
+    grievance = db.query(Grievance).filter(
+        Grievance.id == resolution.grievance_id
+    ).first()
+    review_data = grievance.ai_review_data if grievance and isinstance(grievance.ai_review_data, dict) else {}
+    field_verification = review_data.get("field_verification")
     photos = db.query(ResolutionPhoto).filter(
         ResolutionPhoto.resolution_id == resolution.id
     ).order_by(ResolutionPhoto.photo_type).all()
@@ -292,6 +306,7 @@ def _resolution_payload(db: Session, resolution: Resolution) -> dict:
         "completed_by": completed_by,
         "citizen_confirmed_at": resolution.citizen_confirmed_at,
         "citizen_confirmed_by_user_id": resolution.citizen_confirmed_by_user_id,
+        "field_verification": field_verification,
         "photos": [
             {
                 "id": photo.id,
@@ -797,6 +812,9 @@ def upload_resolution_photo(
     grievance_id: int,
     photo_type: str = Form(...),
     file: UploadFile = File(...),
+    latitude: float | None = Form(default=None),
+    longitude: float | None = Form(default=None),
+    location_accuracy_m: float | None = Form(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -817,6 +835,14 @@ def upload_resolution_photo(
         raise HTTPException(status_code=413, detail="Each proof photo must be 5 MB or smaller.")
     if not _matches_image_signature(file.content_type, file_data):
         raise HTTPException(status_code=415, detail="The uploaded file does not contain a valid JPG, PNG, or WEBP image.")
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(status_code=422, detail="Latitude and longitude must be provided together.")
+    if latitude is not None and (not -90 <= latitude <= 90 or not -180 <= longitude <= 180):
+        raise HTTPException(status_code=422, detail="GPS coordinates are invalid.")
+    if location_accuracy_m is not None and (
+        location_accuracy_m < 0 or location_accuracy_m > 100000
+    ):
+        raise HTTPException(status_code=422, detail="GPS accuracy is invalid.")
 
     photo = db.query(ResolutionPhoto).filter(
         ResolutionPhoto.resolution_id == resolution.id,
@@ -842,6 +868,40 @@ def upload_resolution_photo(
         photo.file_data = file_data
         photo.uploaded_by_user_id = current_user.id
         photo.uploaded_at = datetime.now(timezone.utc)
+
+    db.flush()
+    uploaded_at = photo.uploaded_at or datetime.now(timezone.utc)
+    browser_location = (
+        {
+            "latitude": latitude,
+            "longitude": longitude,
+            "accuracy_m": location_accuracy_m,
+        }
+        if latitude is not None and longitude is not None
+        else None
+    )
+    photo_metadata = build_photo_metadata(
+        file_data,
+        browser_location=browser_location,
+        uploaded_at=uploaded_at,
+    )
+    if not photo_metadata.get("image_readable"):
+        db.rollback()
+        raise HTTPException(
+            status_code=415,
+            detail="The uploaded file could not be decoded as a readable JPG, PNG, or WEBP image.",
+        )
+    photo_metadata["photo_id"] = photo.id
+    review_data = dict(grievance.ai_review_data or {})
+    stored_photo_metadata = dict(review_data.get("field_verification_photo_metadata") or {})
+    stored_photo_metadata[photo_type] = photo_metadata
+    review_data["field_verification_photo_metadata"] = stored_photo_metadata
+    # A replacement photo invalidates the previous assessment so the reviewer
+    # never sees a stale result for a different file.
+    review_data.pop("field_verification", None)
+    grievance.ai_review_data = review_data
+    flag_modified(grievance, "ai_review_data")
+
     db.commit()
     db.refresh(photo)
     return {
@@ -850,6 +910,8 @@ def upload_resolution_photo(
         "file_name": photo.file_name,
         "file_size": photo.file_size,
         "uploaded_at": photo.uploaded_at,
+        "has_location": browser_location is not None or photo_metadata.get("exif_location") is not None,
+        "has_capture_timestamp": bool(photo_metadata.get("exif_captured_at")),
     }
 
 
@@ -873,10 +935,41 @@ def complete_resolution(
     resolution.completed_by_user_id = current_user.id
     resolution.status = "awaiting_department"
     grievance.status = "awaiting_department"
-    _notify_grievance_citizens(db, grievance, "resolution", "Officer submitted completion evidence",
-                               f"The officer submitted completion details for grievance #{grievance.id}. The department will review the proof before asking you to confirm.")
-    _notify_department_admins(db, grievance.department_id, grievance.id, "resolution",
-                              "Resolution evidence needs approval", f"Grievance #{grievance.id} is waiting for department review of the officer's completion evidence.")
+    try:
+        field_verification = assess_resolution_evidence(db, grievance, resolution)
+    except Exception as exc:
+        # Never discard a legitimate completion because the optional analyzer
+        # failed. Keep the completion pending for a human reviewer instead.
+        logger.exception(
+            "Field verification failed for grievance_id=%s error_type=%s",
+            grievance.id,
+            type(exc).__name__,
+        )
+        field_verification = unavailable_field_verification(type(exc).__name__)
+        review_data = dict(grievance.ai_review_data or {})
+        review_data["field_verification"] = field_verification
+        grievance.ai_review_data = review_data
+        flag_modified(grievance, "ai_review_data")
+    citizen_review_message = (
+        f"The officer submitted completion details for grievance #{grievance.id}. "
+        "The department will review the proof before asking you to confirm."
+    )
+    _notify_grievance_citizens(
+        db, grievance, "resolution", "Officer submitted completion evidence",
+        citizen_review_message,
+    )
+    department_review_message = (
+        f"Grievance #{grievance.id} is waiting for department review of the officer's completion evidence."
+        + (
+            " Field verification raised concerns; inspect the original complaint and work photos before approval."
+            if field_verification.get("requires_human_review")
+            else " The visual comparison is advisory; review the photos before approval."
+        )
+    )
+    _notify_department_admins(
+        db, grievance.department_id, grievance.id, "resolution",
+        "Resolution evidence needs approval", department_review_message,
+    )
     email_event = queue_grievance_status_email_event(
         db, grievance, previous_grievance_status, grievance.status
     )
@@ -909,6 +1002,7 @@ def approve_resolution(
     previous_grievance_status = grievance.status
     if resolution.status != "awaiting_department":
         raise HTTPException(status_code=409, detail="This resolution is not waiting for department approval.")
+    require_human_verification_note(grievance, data.review_note)
     _require_department_tasks_completed(db, grievance.id)
     resolution.department_approved_at = datetime.now(timezone.utc)
     resolution.department_approved_by_user_id = current_user.id
