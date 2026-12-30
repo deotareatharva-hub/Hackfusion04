@@ -143,7 +143,7 @@ def _get_resolution(db: Session, grievance_id: int) -> Resolution:
 
 
 def _require_department_tasks_completed(db: Session, grievance_id: int) -> None:
-    """Prevent the existing single-resolution workflow bypassing required sub-tasks."""
+    """Keep final citizen confirmation blocked until all required sub-tasks are approved."""
     pending_ids = [
         task_id
         for (task_id,) in db.query(GrievanceTask.id).filter(
@@ -1029,7 +1029,10 @@ def complete_resolution(
             status_code=422,
             detail="This grievance policy requires a work note of at least 20 characters.",
         )
-    _require_department_tasks_completed(db, grievance.id)
+    # The primary department must be able to submit its own work for review.
+    # Approval moves the parent grievance to awaiting_citizen and releases
+    # child tasks that explicitly depend on that approval. The final citizen
+    # confirmation endpoint retains the required-task completion gate.
     resolution.resolution_message = data.resolution_message.strip()
     resolution.completed_at = datetime.now(timezone.utc)
     resolution.completed_by_user_id = current_user.id
