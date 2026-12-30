@@ -20,6 +20,7 @@ from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.task_coordination import (
     GrievanceTask,
     TaskDependency,
+    TaskParentDependency,
     TaskEscalation,
     TaskTransferHistory,
 )
@@ -38,6 +39,7 @@ from app.schemas.task_coordination import (
 from app.services.task_coordination import (
     dependency_would_create_cycle,
     handoff_loop_detected,
+    task_dependencies_complete,
 )
 
 
@@ -176,13 +178,7 @@ def _notify_system_admins(
 
 
 def _dependencies_complete(db: Session, task_id: int) -> bool:
-    statuses = (
-        db.query(GrievanceTask.status)
-        .join(TaskDependency, TaskDependency.depends_on_task_id == GrievanceTask.id)
-        .filter(TaskDependency.task_id == task_id)
-        .all()
-    )
-    return all(status == "completed" for (status,) in statuses)
+    return task_dependencies_complete(db, task_id)
 
 
 def _refresh_ready_dependents(db: Session, completed_task: GrievanceTask) -> list[int]:
@@ -243,10 +239,30 @@ def _task_payload(db: Session, task: GrievanceTask) -> dict:
         ).first()
         if prerequisite:
             dependencies.append({
+                "dependency_type": "department_task",
                 "task_id": prerequisite.id,
                 "title": prerequisite.title,
                 "department_id": prerequisite.department_id,
                 "status": prerequisite.status,
+            })
+    parent_dependency_rows = db.query(TaskParentDependency).filter(
+        TaskParentDependency.task_id == task.id
+    ).order_by(TaskParentDependency.id).all()
+    for dependency in parent_dependency_rows:
+        parent = db.query(Grievance).filter(
+            Grievance.id == dependency.depends_on_grievance_id
+        ).first()
+        if parent:
+            parent_department = db.query(Department).filter(
+                Department.id == parent.department_id
+            ).first() if parent.department_id else None
+            dependencies.append({
+                "dependency_type": "parent_grievance_workflow",
+                "grievance_id": parent.id,
+                "title": "Primary grievance workflow",
+                "department_id": parent.department_id,
+                "department_name": parent_department.name if parent_department else None,
+                "status": parent.status,
             })
     return {
         "id": task.id,
