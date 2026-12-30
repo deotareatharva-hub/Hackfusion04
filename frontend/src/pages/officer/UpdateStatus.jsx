@@ -172,6 +172,7 @@ function UpdateStatus() {
 
     const beforePhoto = resolution?.photos?.find((photo) => photo.photo_type === "before");
     const afterPhoto = resolution?.photos?.find((photo) => photo.photo_type === "after");
+    const evidenceRequested = resolution?.field_verification_request?.status === "requested";
     const canEdit = resolution?.status === "in_progress";
 
     if (id == null) return <EmptyState title="Invalid grievance ID" />;
@@ -245,7 +246,7 @@ function UpdateStatus() {
                                 <div className="flex items-center gap-2 text-sm font-semibold"><Camera size={17}/> Before work</div>
                                 {beforePhoto ? <PhotoEvidence photo={beforePhoto} /> : <Notice tone="info">Before-work photo not uploaded yet.</Notice>}
                                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-beige px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-cream">
-                                    <Upload size={16}/>{uploadingType === "before" ? "Uploading…" : "Upload before photo"}
+                                    <Upload size={16}/>{uploadingType === "before" ? "Uploading…" : beforePhoto ? "Replace before photo" : "Upload before photo"}
                                     <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={Boolean(uploadingType)} onChange={(event) => uploadPhoto("before", event.target.files?.[0])}/>
                                 </label>
                             </div>
@@ -253,7 +254,7 @@ function UpdateStatus() {
                                 <div className="flex items-center gap-2 text-sm font-semibold"><Camera size={17}/> After work</div>
                                 {afterPhoto ? <PhotoEvidence photo={afterPhoto} /> : <Notice tone="info">After-work photo not uploaded yet.</Notice>}
                                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-beige px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-cream">
-                                    <Upload size={16}/>{uploadingType === "after" ? "Uploading…" : "Upload after photo"}
+                                    <Upload size={16}/>{uploadingType === "after" ? "Uploading…" : afterPhoto ? "Replace after photo" : "Upload after photo"}
                                     <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={Boolean(uploadingType)} onChange={(event) => uploadPhoto("after", event.target.files?.[0])}/>
                                 </label>
                             </div>
@@ -263,7 +264,7 @@ function UpdateStatus() {
                     <Card title="Submit work completion">
                         <form onSubmit={submitCompletion} className="space-y-4">
                             <Textarea
-                                label="Work completed and resolution details"
+                                label={evidenceRequested ? "Work completed and additional evidence details" : "Work completed and resolution details"}
                                 required
                                 rows={5}
                                 minLength={10}
@@ -272,10 +273,14 @@ function UpdateStatus() {
                                 onChange={(event) => setMessage(event.target.value)}
                                 placeholder="Describe the work performed and how the grievance was addressed."
                             />
-                            <Notice tone="info">Photos are optional. You can submit the completion details without uploading images. The department admin will review the resolution before citizen confirmation.</Notice>
+                            {evidenceRequested ? (
+                                <Notice tone="warn">The Department Admin requested additional photo evidence. Upload at least one new or replacement before/after photo before resubmitting.</Notice>
+                            ) : (
+                                <Notice tone="info">Photos are optional for the initial submission. The department admin will review the resolution before citizen confirmation.</Notice>
+                            )}
                             <div className="flex justify-end">
                                 <Button type="submit" icon={CheckCircle2} loading={saving} disabled={message.trim().length < 10 || saving || Boolean(uploadingType)}>
-                                    Submit completion for citizen review
+                                    {evidenceRequested ? "Resubmit updated evidence" : "Submit completion for department review"}
                                 </Button>
                             </div>
                         </form>
