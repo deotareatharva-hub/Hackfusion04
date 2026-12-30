@@ -42,16 +42,26 @@ def _parse_csv(filename: str, raw: bytes, errors: list) -> list[dict]:
         return []
     try:
         reader = csv.DictReader(io.StringIO(decoded, newline=""))
-        headers = set(reader.fieldnames or [])
+        raw_headers = reader.fieldnames or []
+        normalized_headers = [(header or "").strip() for header in raw_headers]
+        if len(normalized_headers) != len(set(normalized_headers)):
+            errors.append({"file": filename, "row": 1, "message": "Column names must be unique; duplicate header found."})
+            return []
+        reader.fieldnames = normalized_headers
+        headers = set(normalized_headers)
         missing = sorted(REQUIRED_FILES[filename] - headers)
         if missing:
             errors.append({"file": filename, "row": 1, "message": "Missing columns: " + ", ".join(missing)})
             return []
         rows = []
         for line, row in enumerate(reader, start=2):
-            if not any((value or "").strip() for value in row.values()):
+            if None in row:
+                errors.append({"file": filename, "row": line, "message": "This row contains more values than the header defines."})
                 continue
-            rows.append({(key or "").strip(): (value or "").strip() for key, value in row.items()})
+            normalized = {(key or "").strip(): (value or "").strip() for key, value in row.items()}
+            if not any(normalized.values()):
+                continue
+            rows.append(normalized)
         return rows
     except csv.Error as exc:
         errors.append({"file": filename, "row": 1, "message": f"Malformed CSV: {exc}"})
