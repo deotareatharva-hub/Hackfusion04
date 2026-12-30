@@ -18,6 +18,7 @@ from app.models.role_profiles import (
     Citizen,
     DepartmentAdmin,
     Officer,
+    Supervisor,
     SystemAdmin,
 )
 from app.models.user import User
@@ -120,6 +121,9 @@ def list_users(
                 Officer.user_id == user.id
             ).first()
             department_id = profile.department_id if profile else department_id
+        elif user.role == "supervisor":
+            profile = db.query(Supervisor).filter(Supervisor.user_id == user.id).first()
+            department_id = profile.department_id if profile else department_id
 
         department = None
         if department_id:
@@ -153,10 +157,10 @@ def _create_staff_invitation(
     background_tasks: BackgroundTasks | None = None,
 ):
     """Create a pending staff account and a one-time activation link."""
-    if payload.role not in {"department_admin", "officer"}:
+    if payload.role not in {"department_admin", "officer", "supervisor"}:
         raise HTTPException(
             status_code=400,
-            detail="Only department_admin and officer accounts can be invited here.",
+            detail="Only department_admin, supervisor and officer accounts can be invited here.",
         )
 
     department = db.query(Department).filter(

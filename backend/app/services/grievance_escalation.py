@@ -1,0 +1,94 @@
+from datetime import datetime, timedelta, timezone
+import os
+
+from sqlalchemy.orm import Session
+
+from app.models.grievance import Grievance
+from app.models.grievance_escalation import GrievanceEscalation
+from app.models.role_profiles import DepartmentAdmin, Supervisor
+from app.models.workflow import Notification
+
+
+LEVELS = ("duty_officer", "supervisor", "senior_officer", "human_intervention")
+
+
+def _notify(db: Session, user_id: int | None, grievance_id: int, title: str, message: str) -> None:
+    if user_id is not None:
+        db.add(Notification(user_id=user_id, grievance_id=grievance_id, type="escalation", title=title, message=message))
+
+
+def _owner_for_level(db: Session, grievance: Grievance, level: str) -> int | None:
+    if level == "supervisor":
+        profile = db.query(Supervisor).filter(Supervisor.department_id == grievance.department_id).order_by(Supervisor.created_at.asc()).first()
+        return profile.user_id if profile else None
+    if level == "senior_officer":
+        profile = db.query(DepartmentAdmin).filter(DepartmentAdmin.department_id == grievance.department_id).first()
+        return profile.user_id if profile else None
+    return None
+
+
+def escalate_grievance(db: Session, grievance: Grievance, trigger_type: str, reason: str, now: datetime | None = None) -> GrievanceEscalation | None:
+    now = now or datetime.now(timezone.utc)
+    latest = db.query(GrievanceEscalation).filter(
+        GrievanceEscalation.grievance_id == grievance.id
+    ).order_by(GrievanceEscalation.id.desc()).first()
+    from_level = latest.to_level if latest else "duty_officer"
+    if from_level == "human_intervention":
+        return None
+    to_level = LEVELS[LEVELS.index(from_level) + 1]
+    old_deadline = grievance.sla_due_at
+    hours = max(1, int(os.getenv("GRIEVANCE_ESCALATION_HOURS", "24")))
+    next_deadline = None if to_level == "human_intervention" else now + timedelta(hours=hours)
+    trigger_basis = old_deadline.isoformat() if old_deadline else f"dispute-{getattr(grievance, 'updated_at', now).isoformat()}"
+    trigger_key = f"g{grievance.id}:{trigger_type}:{from_level}:{trigger_basis}"
+    existing = db.query(GrievanceEscalation).filter(GrievanceEscalation.trigger_key == trigger_key).first()
+    if existing:
+        return existing
+
+    previous_owner = latest.new_owner_user_id if latest else grievance.assigned_officer_id
+    new_owner = _owner_for_level(db, grievance, to_level)
+    event = GrievanceEscalation(
+        grievance_id=grievance.id,
+        trigger_key=trigger_key,
+        trigger_type=trigger_type,
+        from_level=from_level,
+        to_level=to_level,
+        previous_owner_user_id=previous_owner,
+        new_owner_user_id=new_owner,
+        reason=reason,
+        previous_deadline=old_deadline,
+        next_deadline=next_deadline,
+    )
+    db.add(event)
+    grievance.sla_due_at = next_deadline
+    if to_level == "human_intervention":
+        grievance.requires_human_review = True
+        grievance.review_stage = "queued"
+        data = dict(grievance.ai_review_data or {})
+        data["human_intervention_required"] = True
+        data["escalation_reason"] = reason
+        grievance.ai_review_data = data
+    elif new_owner:
+        _notify(db, new_owner, grievance.id, f"Grievance #{grievance.id} escalated to you", reason)
+    else:
+        _notify(db, None, grievance.id, "", "")
+        admins = db.query(DepartmentAdmin.user_id).filter(DepartmentAdmin.department_id == grievance.department_id).all()
+        for (admin_id,) in admins:
+            _notify(db, admin_id, grievance.id, f"Grievance #{grievance.id} escalated", reason)
+    return event
+
+
+def process_due_escalations(db: Session, now: datetime | None = None, limit: int = 200) -> int:
+    now = now or datetime.now(timezone.utc)
+    due = db.query(Grievance).filter(
+        Grievance.sla_due_at.is_not(None),
+        Grievance.sla_due_at <= now,
+        Grievance.status.notin_(( "resolved", "rejected", "closed" )),
+    ).order_by(Grievance.sla_due_at.asc()).with_for_update(skip_locked=True).limit(limit).all()
+    processed = 0
+    for grievance in due:
+        event = escalate_grievance(db, grievance, "sla_missed", f"Service deadline missed at {grievance.sla_due_at.isoformat()}.", now)
+        if event:
+            processed += 1
+    db.commit()
+    return processed

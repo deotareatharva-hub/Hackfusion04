@@ -20,10 +20,12 @@ from app.dependencies import get_current_user
 from app.models.department import Department
 from app.models.grievance import Grievance
 from app.models.task_coordination import GrievanceTask
-from app.models.role_profiles import DepartmentAdmin, Officer
+from app.models.role_profiles import DepartmentAdmin, Officer, Supervisor
 from app.models.user import User
 from app.models.user_security import StaffInvitation
 from app.models.workflow import AutomationOutbox, CommunityPost, GrievanceSupporter, Notification, Resolution, ResolutionPhoto
+from app.models.grievance_escalation import GrievanceEscalation
+from app.services.grievance_escalation import escalate_grievance
 from app.models.grievance_attachment import GrievanceAttachment
 from app.models.incident import Incident, IncidentGrievance
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
@@ -175,6 +177,14 @@ def _can_access_grievance(db: Session, user: User, grievance: Grievance) -> bool
         return grievance.assigned_officer_id == user.id
     if user.role == "department_admin":
         return grievance.department_id == _department_id_for_admin(db, user)
+    if user.role == "supervisor":
+        profile = db.query(Supervisor).filter(Supervisor.user_id == user.id).first()
+        if not profile or profile.department_id != grievance.department_id:
+            return False
+        return db.query(GrievanceEscalation.id).filter(
+            GrievanceEscalation.grievance_id == grievance.id,
+            GrievanceEscalation.new_owner_user_id == user.id,
+        ).first() is not None
     return False
 
 
@@ -1336,11 +1346,13 @@ def request_resolution_rework(
     resolution.department_review_note = None
     resolution.citizen_confirmed_at = None
     resolution.citizen_confirmed_by_user_id = None
-    # Previous proof belongs to the completed attempt, not the new rework cycle.
-    db.query(ResolutionPhoto).filter(
-        ResolutionPhoto.resolution_id == resolution.id
-    ).delete(synchronize_session=False)
+    # Preserve all earlier before/after proof as part of the grievance record.
+    # New evidence is uploaded as a later attempt; do not delete historical photos.
     grievance.status = "assigned"
+    escalation = escalate_grievance(
+        db, grievance, "citizen_dispute", reason,
+        now=rework_assigned_at,
+    )
     incident_link = db.query(IncidentGrievance).filter(
         IncidentGrievance.grievance_id == grievance.id,
         IncidentGrievance.link_status == "confirmed",
@@ -1364,6 +1376,9 @@ def request_resolution_rework(
         "Citizen requested further work",
         f"A citizen requested additional work on grievance #{grievance.id}.",
     )
+    if escalation and escalation.new_owner_user_id:
+        _notify(db, escalation.new_owner_user_id, grievance.id, "escalation",
+                f"Grievance #{grievance.id} escalated to {escalation.to_level}", reason)
 
     email_event = queue_grievance_status_email_event(
         db, grievance, previous_grievance_status, grievance.status

@@ -50,6 +50,12 @@ export const NAVIGATION = {
         { name: "Notifications", to: "/officer/notifications", icon: Bell },
     ],
 
+    supervisor: [
+        { name: "Dashboard", to: "/supervisor", icon: LayoutDashboard, end: true },
+        { name: "Escalated Grievances", to: "/supervisor/queue", icon: AlertTriangle },
+        { name: "Notifications", to: "/supervisor/notifications", icon: Bell },
+    ],
+
     system_admin: [
         { name: "Dashboard", to: "/admin", icon: LayoutDashboard, end: true },
         { name: "All Grievances", to: "/admin/grievances", icon: FileText },

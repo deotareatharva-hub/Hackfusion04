@@ -110,6 +110,15 @@ class Officer(Base):
     )
 
 
+class Supervisor(Base):
+    __tablename__ = "supervisors"
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class SystemAdmin(Base):
     __tablename__ = "system_admins"
 

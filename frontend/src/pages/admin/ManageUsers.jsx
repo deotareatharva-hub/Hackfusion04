@@ -57,6 +57,7 @@ function normalizeStaffRole(value) {
         return "department_admin";
     }
     if (role === "officer") return "officer";
+    if (role === "supervisor") return "supervisor";
     return "";
 }
 
@@ -184,6 +185,7 @@ function ManageUsers() {
             "full_name,email,role,department",
             "Asha Patil,asha@example.com,department_admin,Water Supply Department",
             "Rahul More,rahul@example.com,officer,Water Supply Department",
+            "Neha Joshi,neha@example.com,supervisor,Water Supply Department",
         ].join("\n");
         const fileUrl = window.URL.createObjectURL(
             new Blob([csv], { type: "text/csv;charset=utf-8;" })
@@ -564,7 +566,7 @@ function ManageUsers() {
                 </div>
             </Card>
 
-            <Card title={form.role === "officer" ? "Register officer" : "Invite department admin"} subtitle={form.role === "officer" ? "Register an officer and generate a one-time activation link immediately. The email is queued for delivery." : "Generate a one-time activation link for the department administrator."}>
+            <Card title={form.role === "officer" ? "Register officer" : form.role === "supervisor" ? "Invite supervisor" : "Invite department admin"} subtitle={form.role === "officer" ? "Register an officer and generate a one-time activation link immediately. The email is queued for delivery." : form.role === "supervisor" ? "Generate a one-time activation link for the department supervisor." : "Generate a one-time activation link for the department administrator."}>
                 <form onSubmit={submitInvitation} className="grid gap-4 md:grid-cols-2">
                     <label className="block text-sm font-medium text-slate-700">
                         Full name
@@ -593,7 +595,7 @@ function ManageUsers() {
                         <p className="mb-2 block text-sm font-semibold text-slate-700">
                             Choose the staff account type
                         </p>
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid gap-3 sm:grid-cols-3">
                             <button
                                 type="button"
                                 aria-pressed={form.role === "department_admin"}
@@ -645,6 +647,27 @@ function ManageUsers() {
                                     Handle assigned grievances and submit progress updates.
                                 </span>
                             </button>
+                            <button
+                                type="button"
+                                aria-pressed={form.role === "supervisor"}
+                                onClick={() => {
+                                    setForm({ ...form, role: "supervisor" });
+                                    setInvitationUrl("");
+                                    setInvitedRole("");
+                                    setSuccess("");
+                                    setCopied(false);
+                                }}
+                                className={`rounded-2xl border p-4 text-left transition ${form.role === "supervisor" ? "border-sage bg-sage/5 ring-2 ring-sage/20" : "border-slate-200 bg-white hover:border-sage/60"}`}
+                            >
+                                <span className="flex items-center justify-between">
+                                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-700">
+                                        <ClipboardList size={20} />
+                                    </span>
+                                    {form.role === "supervisor" && <Check size={18} className="text-sage" />}
+                                </span>
+                                <span className="mt-3 block font-semibold text-slate-800">Invite Supervisor</span>
+                                <span className="mt-1 block text-xs leading-5 text-slate-500">Review escalated cases and monitor officer follow-up.</span>
+                            </button>
                         </div>
                     </div>
                     <label className="block text-sm font-medium text-slate-700">
@@ -671,7 +694,7 @@ function ManageUsers() {
                             className="inline-flex items-center gap-2 rounded-xl bg-sage px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
                         >
                             <UserPlus size={17} />
-                            {submitting ? "Saving..." : (form.role === "officer" ? "Register Officer" : "Generate Department Admin invitation")}
+                            {submitting ? "Saving..." : (form.role === "officer" ? "Register Officer" : form.role === "supervisor" ? "Generate Supervisor invitation" : "Generate Department Admin invitation")}
                         </button>
                     </div>
                 </form>

@@ -14,7 +14,7 @@ from app.database import get_db
 from app.dependencies import (
     get_current_user,
 )
-from app.models.role_profiles import Citizen, DepartmentAdmin, Officer
+from app.models.role_profiles import Citizen, DepartmentAdmin, Officer, Supervisor
 from app.models.user import User
 from app.models.user_security import StaffInvitation
 from app.security.passwords import hash_password, verify_password
@@ -40,7 +40,7 @@ class StaffActivationRequest(BaseModel):
 class StaffLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=1024)
-    expected_role: Literal["system_admin", "department_admin", "officer"]
+    expected_role: Literal["system_admin", "department_admin", "officer", "supervisor"]
 
 
 def _user_response(user: User, db: Session) -> dict:
@@ -51,6 +51,9 @@ def _user_response(user: User, db: Session) -> dict:
         department_id = profile.department_id if profile else department_id
     elif user.role == "officer":
         profile = db.query(Officer).filter(Officer.user_id == user.id).first()
+        department_id = profile.department_id if profile else department_id
+    elif user.role == "supervisor":
+        profile = db.query(Supervisor).filter(Supervisor.user_id == user.id).first()
         department_id = profile.department_id if profile else department_id
 
     result = {
@@ -271,7 +274,7 @@ def activate_staff_account(
     if (
         not invitation.email
         or not invitation.full_name
-        or invitation.role not in {"department_admin", "officer"}
+        or invitation.role not in {"department_admin", "officer", "supervisor"}
         or not invitation.department_id
     ):
         raise HTTPException(
@@ -340,7 +343,7 @@ def activate_staff_account(
                     department_id=invitation.department_id,
                     created_by_user_id=invitation.created_by_user_id,
                 ))
-        else:
+        elif invitation.role == "officer":
             profile = db.query(Officer).filter(
                 Officer.user_id == user.id
             ).first()
@@ -355,6 +358,12 @@ def activate_staff_account(
                     activation_pending=False,
                     created_by_user_id=invitation.created_by_user_id,
                 ))
+        else:
+            profile = db.query(Supervisor).filter(Supervisor.user_id == user.id).first()
+            if profile:
+                profile.department_id = invitation.department_id
+            else:
+                db.add(Supervisor(user_id=user.id, department_id=invitation.department_id, created_by_user_id=invitation.created_by_user_id))
 
         invitation.user_id = user.id
         invitation.accepted_at = now

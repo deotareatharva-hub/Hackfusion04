@@ -29,6 +29,7 @@ import DepartmentResolutionApprovals from "./pages/department-admin/DepartmentRe
 import DepartmentTaskWorkspace from "./pages/shared/DepartmentTaskWorkspace";
 
 import OfficerDashboard from "./pages/officer/OfficerDashboard";
+import SupervisorDashboard from "./pages/supervisor/SupervisorDashboard";
 import AssignedGrievances from "./pages/officer/AssignedGrievances";
 import UpdateStatus from "./pages/officer/UpdateStatus";
 import ResolutionManagement from "./pages/officer/ResolutionManagement";
@@ -110,6 +111,15 @@ function App() {
                                     <Route path="/officer/resolutions" element={<ResolutionManagement />} />
                                     <Route path="/officer/tasks" element={<DepartmentTaskWorkspace />} />
                                     <Route path="/officer/notifications" element={<Notifications />} />
+                                </Route>
+                            </Route>
+
+                            <Route element={<ProtectedRoute roles={["supervisor"]} />}>
+                                <Route element={<DashboardLayout />}>
+                                    <Route path="/supervisor" element={<SupervisorDashboard />} />
+                                    <Route path="/supervisor/queue" element={<SupervisorDashboard />} />
+                                    <Route path="/supervisor/grievances/:id" element={<GrievanceDetails />} />
+                                    <Route path="/supervisor/notifications" element={<Notifications />} />
                                 </Route>
                             </Route>
 
