@@ -26,6 +26,7 @@ from app.models.user_security import StaffInvitation
 from app.models.workflow import AutomationOutbox, CommunityPost, GrievanceSupporter, Notification, Resolution, ResolutionPhoto
 from app.models.grievance_escalation import GrievanceEscalation
 from app.services.grievance_escalation import escalate_grievance
+from app.services.live_policy import load_rules
 from app.models.grievance_attachment import GrievanceAttachment
 from app.models.incident import Incident, IncidentGrievance
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
@@ -1007,6 +1008,26 @@ def complete_resolution(
         raise HTTPException(
             status_code=409,
             detail="The department requested additional photo evidence. Upload at least one new or replacement before/after photo before resubmitting completion.",
+        )
+    # Enforce the active CSV snapshot's resolution evidence mode at submission.
+    # The existing officer resolution message is the work-note field.
+    active_rule = load_rules(db).get(str(grievance.category_code or "").upper(), {})
+    evidence_mode = active_rule.get("evidence_mode", "default")
+    if evidence_mode == "before_after":
+        supplied_types = {
+            photo.photo_type for photo in db.query(ResolutionPhoto).filter(
+                ResolutionPhoto.resolution_id == resolution.id
+            ).all()
+        }
+        if not {"before", "after"}.issubset(supplied_types):
+            raise HTTPException(
+                status_code=409,
+                detail="This grievance policy requires both before-work and after-work photos before completion can be submitted.",
+            )
+    elif evidence_mode == "officer_note" and len(data.resolution_message.strip()) < 20:
+        raise HTTPException(
+            status_code=422,
+            detail="This grievance policy requires a work note of at least 20 characters.",
         )
     _require_department_tasks_completed(db, grievance.id)
     resolution.resolution_message = data.resolution_message.strip()
