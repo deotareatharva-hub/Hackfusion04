@@ -164,6 +164,30 @@ function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed, onA
         }
     };
 
+    const requestMoreEvidence = async () => {
+        const note = reviewNote.trim();
+        if (note.length < 10) {
+            setError("Explain what additional evidence is needed in at least 10 characters.");
+            return;
+        }
+        setConfirming(true);
+        setError("");
+        setSuccess("");
+        try {
+            const response = await api.post(
+                "/api/workflow/grievances/" + grievanceId + "/request-field-evidence",
+                { note },
+            );
+            setResolution(response.data.resolution);
+            setSuccess(response.data.message || "Additional evidence requested from the assigned officer.");
+            onApproved?.();
+        } catch (err) {
+            setError(getErrorMessage(err));
+        } finally {
+            setConfirming(false);
+        }
+    };
+
     const approve = async () => {
         if (resolution?.field_verification?.requires_human_review && reviewNote.trim().length < 10) {
             setError("Field verification needs human review. Add at least 10 characters describing what you inspected or what evidence you checked.");
@@ -274,19 +298,42 @@ function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed, onA
 
             {resolution.status === "awaiting_department" && role === "department_admin" && (
                 <div className="mt-5 space-y-4 border-t border-beige pt-5">
+                    {resolution.field_verification_request?.status === "resubmitted" && (
+                        <Notice tone="info" title="Additional evidence resubmitted">
+                            The officer has responded to the department's evidence request. Review the latest photos and the updated assessment.
+                        </Notice>
+                    )}
                     <Textarea
-                        label={resolution.field_verification?.requires_human_review ? "Human review note (required)" : "Department review note (optional)"}
+                        label={resolution.field_verification?.requires_human_review ? "Human review note / evidence request (required)" : "Department review note (optional)"}
                         rows={3}
                         value={reviewNote}
                         onChange={(event) => setReviewNote(event.target.value)}
                         placeholder={resolution.field_verification?.requires_human_review
-                            ? "Describe what you inspected, what matched, and what additional evidence or site check you considered."
+                            ? "Describe what you inspected. To request more evidence, specify which photo, timestamp, location detail or site check is needed."
                             : "Add a note for the audit record."}
                     />
                     {resolution.field_verification?.requires_human_review && (
-                        <Notice tone="warn">This evidence has unresolved signals. Inspect the original complaint and both work photos. Approval requires a written note of at least 10 characters; the note does not turn the AI assessment into proof.</Notice>
+                        <Notice tone="warn">
+                            The assessment has unresolved signals. You can request clearer evidence from the officer, or approve only after your own review. A written note is required for either decision.
+                        </Notice>
                     )}
-                    <div className="flex justify-end"><Button icon={CheckCircle2} onClick={approve} loading={confirming} disabled={Boolean(resolution.field_verification?.requires_human_review && reviewNote.trim().length < 10)}>Approve completion evidence</Button></div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        {resolution.field_verification?.requires_human_review && (
+                            <Button
+                                variant="secondary"
+                                icon={RotateCcw}
+                                onClick={requestMoreEvidence}
+                                loading={confirming}
+                                disabled={confirming || reviewNote.trim().length < 10}
+                            >Request more evidence</Button>
+                        )}
+                        <Button
+                            icon={CheckCircle2}
+                            onClick={approve}
+                            loading={confirming}
+                            disabled={confirming || Boolean(resolution.field_verification?.requires_human_review && reviewNote.trim().length < 10)}
+                        >Approve completion evidence</Button>
+                    </div>
                 </div>
             )}
 
