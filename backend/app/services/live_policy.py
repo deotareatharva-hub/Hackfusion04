@@ -124,23 +124,45 @@ def load_rules(db) -> dict:
     return rules
 
 
-def effective_policy(db, category) -> dict:
-    """The department, deadline and questions currently in force for a category."""
-    rule = load_rules(db).get(str(getattr(category, "category_code", "")).upper(), {})
+def effective_policy(db, category, location: str | None = None) -> dict:
+    """Resolve category defaults plus the active CSV local override for a new case."""
+    code = str(getattr(category, "category_code", "")).upper()
+    rule = load_rules(db).get(code, {})
     department_id = category.responsible_department_id
     department_name = getattr(category, "responsible_department", None)
+    sla_days = int(rule.get("sla_days") or category.sla_days)
+    require_review = False
     if rule.get("department_code"):
         department = db.query(Department).filter(
             Department.department_code == rule["department_code"]
         ).first()
         if department:
             department_id, department_name = department.id, department.name
+    updates = applied_updates(db)
+    snapshot_update = next(
+        (row for row in reversed(updates)
+         if isinstance(row.payload, dict) and row.payload.get("kind") == "csv_policy_snapshot"),
+        None,
+    )
+    if snapshot_update:
+        local = _local_rule_for_case(snapshot_update.payload, code, location)
+        if local:
+            department = db.query(Department).filter(
+                Department.department_code == local["department_id"]
+            ).first()
+            if department:
+                department_id, department_name = department.id, department.name
+            sla_days = int(local["sla_days"])
+            require_review = local["require_review"].lower() == "true"
     return {
         "department_id": department_id,
         "department_name": department_name,
-        "sla_days": int(rule.get("sla_days") or category.sla_days),
+        "sla_days": sla_days,
         "fields": rule.get("fields", []),
         "version": rule.get("version"),
+        "require_review": require_review,
+        "evidence_mode": rule.get("evidence_mode", "default"),
+        "escalation_hours": rule.get("escalation_hours", "24|12"),
     }
 
 
