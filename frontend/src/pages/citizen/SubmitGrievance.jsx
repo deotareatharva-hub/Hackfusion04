@@ -109,7 +109,15 @@ function SubmitGrievance() {
 
     const retryableSubmissionError = (error) => {
         const status = error?.response?.status;
-        return !status || status === 409 || status >= 500;
+        if (!status || status >= 500) return true;
+        if (status !== 409) return false;
+
+        // Only an explicit in-progress idempotency response is safe to retry.
+        // Other 409 responses (duplicate grievance, reused key with changed
+        // details, etc.) are real conflicts and must be shown to the citizen.
+        const detail = String(error?.response?.data?.detail || "").toLowerCase();
+        return detail.includes("still being processed")
+            || detail.includes("already being processed");
     };
 
     const sendQueuedSubmission = useCallback(async (entry) => {
