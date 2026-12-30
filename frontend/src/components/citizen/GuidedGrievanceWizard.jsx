@@ -323,12 +323,15 @@ function GuidedGrievanceWizard({
     onCancel,
     onSupported,
     onClearError,
+    onDraftChange,
+    onSaveDraft,
+    initialDraft = null,
     voiceGuidanceEnabled = true
 }) {
     const { language: appLanguage, setLanguage: setAppLanguage } = useLocale();
     const language = `${appLanguage}-IN`;
-    const [step, setStep] = useState(0);
-    const [answers, setAnswers] = useState({
+    const [step, setStep] = useState(() => Number.isInteger(initialDraft?.step) ? Math.max(0, Math.min(5, initialDraft.step)) : 0);
+    const [answers, setAnswers] = useState(() => ({
         issue: "",
         affected: "",
         affectedDetails: "",
@@ -339,16 +342,17 @@ function GuidedGrievanceWizard({
         taluka: "",
         landmark: "",
         duration: "",
-        impact: ""
-    });
+        impact: "",
+        ...(initialDraft?.answers || {})
+    }));
     const [locationStates, setLocationStates] = useState([]);
     const [locationDistricts, setLocationDistricts] = useState([]);
     const [locationCities, setLocationCities] = useState([]);
     const [locationTalukas, setLocationTalukas] = useState([]);
     const [locationLoading, setLocationLoading] = useState({ states: false, districts: false, cities: false, talukas: false });
     const [locationLoadError, setLocationLoadError] = useState("");
-    const [selectedCategoryCode, setSelectedCategoryCode] = useState("");
-    const [urgency, setUrgency] = useState("medium");
+    const [selectedCategoryCode, setSelectedCategoryCode] = useState(initialDraft?.selectedCategoryCode || "");
+    const [urgency, setUrgency] = useState(initialDraft?.urgency || "medium");
     const [aiDraft, setAiDraft] = useState(null);
     const [gateNotice, setGateNotice] = useState(null);
     const [checkingComplaint, setCheckingComplaint] = useState(false);
@@ -356,9 +360,17 @@ function GuidedGrievanceWizard({
     const [speechMessage, setSpeechMessage] = useState("");
     const [listeningField, setListeningField] = useState("");
     const [autoRead, setAutoRead] = useState(voiceGuidanceEnabled);
-    const [photos, setPhotos] = useState([]);
+    const [photos, setPhotos] = useState(() => (
+        Array.isArray(initialDraft?.photos)
+            ? initialDraft.photos.filter((file) => file && typeof file.size === "number").map((file, index) => ({
+                file,
+                preview: URL.createObjectURL(file),
+                key: `${file.name || "draft-photo"}-${file.lastModified || index}-restored-${index}`,
+            }))
+            : []
+    ));
     const [photoError, setPhotoError] = useState("");
-    const [gpsLocation, setGpsLocation] = useState(null);
+    const [gpsLocation, setGpsLocation] = useState(initialDraft?.gpsLocation || null);
     const [gpsMessage, setGpsMessage] = useState("");
     const [matches, setMatches] = useState([]);
     const [checkingMatches, setCheckingMatches] = useState(false);
@@ -455,6 +467,21 @@ function GuidedGrievanceWizard({
     ].filter((item) => item.trim() && !item.endsWith(": ")).join("\n\n"), [answers, affectedLabel, locationText, c]);
 
     const generatedTitle = aiDraft?.title?.trim() || answers.issue.trim().split(/[.!?\n]/)[0].slice(0, 120);
+
+    const getDraftData = () => ({
+        step,
+        answers,
+        selectedCategoryCode,
+        urgency,
+        gpsLocation,
+        photos: photos.map((item) => item.file),
+    });
+
+    useEffect(() => {
+        if (typeof onDraftChange === "function" && answers.issue.trim()) {
+            onDraftChange(getDraftData());
+        }
+    }, [step, answers, selectedCategoryCode, urgency, gpsLocation, photos, onDraftChange]);
 
     const speak = useCallback((text) => {
         const synthesis = window.speechSynthesis;
@@ -743,6 +770,17 @@ function GuidedGrievanceWizard({
                         </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                        {onSaveDraft && (
+                            <button
+                                type="button"
+                                onClick={() => onSaveDraft(getDraftData())}
+                                disabled={!answers.issue.trim()}
+                                className="inline-flex items-center gap-2 rounded-xl border border-sage/25 bg-white px-3 py-2.5 text-xs font-semibold text-sage transition hover:border-sage hover:bg-sage-light/10 disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                                <FilePlus2 size={15} />
+                                {languageKey === "mr" ? "मसुदा जतन करा" : languageKey === "hi" ? "ड्राफ्ट सहेजें" : "Save draft"}
+                            </button>
+                        )}
                         <label className="sr-only" htmlFor="guided-language">{c.language}</label>
                         <select
                             id="guided-language"
