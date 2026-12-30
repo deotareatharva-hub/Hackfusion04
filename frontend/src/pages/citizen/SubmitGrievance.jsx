@@ -306,7 +306,6 @@ function SubmitGrievance() {
                     categoryError={categoryError}
                     submitting={submitting}
                     submitError={submitError}
-                    key={activeDraft?.id || "new-grievance"}
                     initialDraft={activeDraft?.data || null}
                     onDraftChange={handleDraftChange}
                     onSaveDraft={handleSaveDraft}
