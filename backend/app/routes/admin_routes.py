@@ -703,16 +703,23 @@ def _create_approved_department_tasks(
     ]
     if len(set(selected_pairs)) != len(selected_pairs):
         raise HTTPException(status_code=422, detail="A dependency can be confirmed only once.")
+
+    # The primary department uses the parent grievance Resolution workflow, not
+    # a GrievanceTask row. A dependency edge involving that department cannot be
+    # represented in task_dependencies. Keep it explicitly unconfirmed instead
+    # of aborting the entire approval/routing transaction.
+    primary_department_dependencies: set[tuple[str, str]] = set()
+    representable_selected_pairs: list[tuple[str, str]] = []
     for waiting_code, prerequisite_code in selected_pairs:
         if (waiting_code, prerequisite_code) not in suggested_pairs:
             raise HTTPException(status_code=422, detail="Only dependencies suggested by the impact analysis can be confirmed.")
         if waiting_code not in impacts_by_code or prerequisite_code not in impacts_by_code:
             raise HTTPException(status_code=422, detail="A confirmed dependency must reference detected departments.")
         if primary_code in {waiting_code, prerequisite_code}:
-            raise HTTPException(
-                status_code=422,
-                detail="Dependencies involving the primary department cannot be linked to secondary tasks. The primary department uses the parent grievance workflow.",
-            )
+            primary_department_dependencies.add((waiting_code, prerequisite_code))
+            continue
+        representable_selected_pairs.append((waiting_code, prerequisite_code))
+    selected_pairs = representable_selected_pairs
 
     existing_tasks = db.query(GrievanceTask).filter(
         GrievanceTask.grievance_id == grievance.id
@@ -836,19 +843,29 @@ def _create_approved_department_tasks(
         })
 
     confirmed_set = set(selected_pairs)
-    unconfirmed = [
-        {
-            "task_department_code": str(edge.get("task_department_code") or "").strip().upper(),
-            "depends_on_department_code": str(edge.get("depends_on_department_code") or "").strip().upper(),
-            "reason": edge.get("reason") or "",
-        }
-        for edge in suggestions
-        if isinstance(edge, dict)
-        and (
+    unconfirmed = []
+    for edge in suggestions:
+        if not isinstance(edge, dict):
+            continue
+        pair = (
             str(edge.get("task_department_code") or "").strip().upper(),
             str(edge.get("depends_on_department_code") or "").strip().upper(),
-        ) not in confirmed_set
-    ]
+        )
+        if pair in confirmed_set:
+            continue
+        reason = edge.get("reason") or ""
+        if pair in primary_department_dependencies:
+            reason = (
+                "This flow touches the primary department, which is routed through "
+                "the parent grievance workflow and cannot be represented as a "
+                "secondary-task dependency. The additional department task was "
+                "created without this prerequisite."
+            )
+        unconfirmed.append({
+            "task_department_code": pair[0],
+            "depends_on_department_code": pair[1],
+            "reason": reason,
+        })
     routing = {
         "status": "completed",
         "primary_department_id": grievance.department_id,
@@ -1006,8 +1023,24 @@ def review_grievance(
                 "Grievance approved and routed. Created "
                 + str(department_task_routing.get("created_count", 0))
                 + " additional department task(s)."
+                + (
+                    " "
+                    + str(len(department_task_routing.get("unconfirmed_dependencies", [])))
+                    + " suggested dependency link(s) remain advisory because they were not selected or cannot be represented against the primary department workflow."
+                    if department_task_routing.get("unconfirmed_dependencies")
+                    else ""
+                )
                 if action == "approve" and department_task_routing.get("created_count")
-                else "Grievance approved and routed." if action == "approve"
+                else (
+                    "Grievance approved and routed."
+                    + (
+                        " "
+                        + str(len(department_task_routing.get("unconfirmed_dependencies", [])))
+                        + " suggested dependency link(s) remain advisory because they were not selected or cannot be represented against the primary department workflow."
+                        if department_task_routing.get("unconfirmed_dependencies")
+                        else ""
+                    )
+                ) if action == "approve"
                 else "Grievance rejected."
             ),
             "grievance_id": grievance.id,
