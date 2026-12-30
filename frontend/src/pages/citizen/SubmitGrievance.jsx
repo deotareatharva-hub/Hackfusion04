@@ -198,20 +198,26 @@ function SubmitGrievance() {
         return () => window.clearInterval(timer);
     }, [pendingSubmissions.length, syncPendingSubmissions]);
 
+    const draftSaveSequenceRef = useRef(0);
+
     const handleDraftChange = useCallback((data) => {
         if (!user?.id) return;
+        // Keep the debounce short: the previous 700ms window could be interrupted
+        // by a refresh before the first IndexedDB transaction even started.
+        const sequence = ++draftSaveSequenceRef.current;
         window.clearTimeout(draftTimerRef.current);
         draftTimerRef.current = window.setTimeout(async () => {
             try {
                 const local = await saveLocalDraft(user.id, data, activeDraftRef.current || {});
+                if (sequence !== draftSaveSequenceRef.current) return;
                 activeDraftRef.current = local;
                 setActiveDraft(local);
-                await refreshLocalState();
+                setDraftMessage("");
             } catch (error) {
-                setDraftMessage("Automatic saving is unavailable in this browser. Use Save draft and keep this page open.");
+                setDraftMessage("Automatic saving failed: " + getErrorMessage(error) + ". Please use Save draft before leaving this page.");
             }
-        }, 700);
-    }, [user?.id, refreshLocalState]);
+        }, 150);
+    }, [user?.id]);
 
     const handleSaveDraft = useCallback(async (data) => {
         if (!user?.id) return;
