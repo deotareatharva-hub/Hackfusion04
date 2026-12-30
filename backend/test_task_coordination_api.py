@@ -25,6 +25,7 @@ from app.models.role_profiles import DepartmentAdmin, Officer
 from app.models.task_coordination import (
     GrievanceTask,
     TaskDependency,
+    TaskParentDependency,
     TaskEscalation,
     TaskTransferHistory,
 )
@@ -49,6 +50,7 @@ TEST_TABLES = [
     Officer.__table__,
     GrievanceTask.__table__,
     TaskDependency.__table__,
+    TaskParentDependency.__table__,
     TaskTransferHistory.__table__,
     TaskEscalation.__table__,
     Notification.__table__,
