@@ -145,7 +145,11 @@ def process_due_citizen_followups(db, now=None):
                 "title": "Confidential grievance" if private_case else grievance.title,
             },
             "request": {
-                "note": metadata.get("request_note", ""),
+                "note": (
+                    "Please sign in to GrievSathi to view the additional information request."
+                    if private_case
+                    else metadata.get("request_note", "")
+                ),
                 "requested_at": requested_at.isoformat(),
                 "response_deadline_at": deadline.isoformat(),
             },
@@ -167,12 +171,13 @@ def process_due_citizen_followups(db, now=None):
                     + ". Open the grievance details page to reply to the System Admin's request."
                 ),
             ))
-            event_id = _queue_email_event(db, "citizen.response_reminder", {
-                **email_context,
-                "reminder": {"number": number, "sent_at": sent_at},
-            })
-            if event_id:
-                result["automation_event_ids"].append(event_id)
+            if citizen and citizen.email:
+                event_id = _queue_email_event(db, "citizen.response_reminder", {
+                    **email_context,
+                    "reminder": {"number": number, "sent_at": sent_at},
+                })
+                if event_id:
+                    result["automation_event_ids"].append(event_id)
 
         triage = score_human_review_item(grievance, now=now)
         urgent_case = (
@@ -204,16 +209,17 @@ def process_due_citizen_followups(db, now=None):
                 + ("Urgent triage requires prompt human attention." if urgent_case else "Please decide the next appropriate review action.")
             )
             _notify_system_admins(db, grievance, title, message)
-            event_id = _queue_email_event(db, "citizen.response_overdue", {
-                **email_context,
-                "attention": {
-                    "urgent": urgent_case,
-                    "flagged_at": now.isoformat(),
-                    "deadline_passed": deadline_passed,
-                },
-            })
-            if event_id:
-                result["automation_event_ids"].append(event_id)
+            if citizen and citizen.email:
+                event_id = _queue_email_event(db, "citizen.response_overdue", {
+                    **email_context,
+                    "attention": {
+                        "urgent": urgent_case,
+                        "flagged_at": now.isoformat(),
+                        "deadline_passed": deadline_passed,
+                    },
+                })
+                if event_id:
+                    result["automation_event_ids"].append(event_id)
 
         if reminders != metadata.get("reminders_sent", []):
             metadata["reminders_sent"] = reminders
