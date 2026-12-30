@@ -1326,6 +1326,9 @@ def request_resolution_rework(
     if current_user.role != "citizen":
         raise HTTPException(status_code=403, detail="Only a linked citizen can request additional work.")
 
+    # Serialize concurrent disputes so only one request can move this case
+    # out of awaiting_citizen and create its escalation event.
+    db.query(Grievance).filter(Grievance.id == grievance_id).with_for_update().first()
     grievance = _get_grievance(db, grievance_id)
     is_original_citizen = grievance.citizen_id == current_user.id
     is_supporter = db.query(GrievanceSupporter.id).filter(
