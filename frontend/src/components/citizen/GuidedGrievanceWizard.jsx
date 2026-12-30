@@ -561,7 +561,15 @@ function GuidedGrievanceWizard({
     }, [step, language, autoRead, c.prompts, speak]);
 
     const updateAnswer = (field, value) => {
-        setAnswers((current) => ({ ...current, [field]: value }));
+        const nextAnswers = { ...answers, [field]: value };
+        setAnswers(nextAnswers);
+
+        // Trigger the synchronous local snapshot from the input event itself.
+        // The effect below still captures other state changes such as step, GPS and photos.
+        if (typeof onDraftChange === "function" && nextAnswers.issue.trim()) {
+            onDraftChange({ ...getDraftData(), answers: nextAnswers });
+        }
+
         setFormError("");
         setGateNotice(null);
         setMatches([]);
