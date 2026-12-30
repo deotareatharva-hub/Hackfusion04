@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.grievance import Grievance
 from app.models.grievance_escalation import GrievanceEscalation
 from app.models.role_profiles import DepartmentAdmin, Supervisor
+from app.models.user import User
 from app.models.workflow import Notification
 
 
@@ -67,7 +68,12 @@ def escalate_grievance(db: Session, grievance: Grievance, trigger_type: str, rea
         data = dict(grievance.ai_review_data or {})
         data["human_intervention_required"] = True
         data["escalation_reason"] = reason
+        data["pre_escalation_status"] = grievance.status
         grievance.ai_review_data = data
+        grievance.status = "pending_review"
+        admins = db.query(User.id).filter(User.role == "system_admin", User.is_active.is_(True)).all()
+        for (admin_id,) in admins:
+            _notify(db, admin_id, grievance.id, f"Human intervention required for grievance #{grievance.id}", reason)
     elif new_owner:
         _notify(db, new_owner, grievance.id, f"Grievance #{grievance.id} escalated to you", reason)
     else:
@@ -83,7 +89,8 @@ def process_due_escalations(db: Session, now: datetime | None = None, limit: int
     due = db.query(Grievance).filter(
         Grievance.sla_due_at.is_not(None),
         Grievance.sla_due_at <= now,
-        Grievance.status.notin_(( "resolved", "rejected", "closed" )),
+        Grievance.assigned_officer_id.is_not(None),
+        Grievance.status.notin_(("resolved", "rejected", "closed", "pending_review")),
     ).order_by(Grievance.sla_due_at.asc()).with_for_update(skip_locked=True).limit(limit).all()
     processed = 0
     for grievance in due:
