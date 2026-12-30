@@ -71,8 +71,10 @@ def _parse_csv(filename: str, raw: bytes, errors: list) -> list[dict]:
 def _unique(rows, key, filename, errors, composite=False):
     seen = set()
     for row_no, row in enumerate(rows, start=2):
-        value = (row.get(key, ""), row.get("taluka", "")) if composite else row.get(key, "")
-        if (not value[0] or (composite and not value[1])):
+        key_value = row.get(key, "")
+        taluka_value = row.get("taluka", "") if composite else None
+        value = (key_value, taluka_value) if composite else key_value
+        if not key_value or (composite and not taluka_value):
             errors.append({"file": filename, "row": row_no,
                            "message": f"{key} and taluka must not be empty." if composite else f"{key} must not be empty."})
         if value in seen:
