@@ -249,17 +249,29 @@ def find_similar_grievances(data: GrievanceCreate, db: Session = Depends(get_db)
     if current_user.role != "citizen":
         raise HTTPException(status_code=403, detail="Only citizens can search for similar grievances.")
     candidates = db.query(Grievance).filter(
-        Grievance.status.notin_(["pending_review", "resolved"]),
+        Grievance.status.notin_(["resolved", "rejected", "closed", "cancelled"]),
         Grievance.is_sensitive.is_(False), Grievance.identity_hiding.is_(False),
     ).order_by(Grievance.created_at.desc()).limit(250).all()
     matches = []
     for item in candidates:
-        if item.citizen_id == current_user.id:
-            continue
         score = _similarity_score(data.title, data.description, data.location, item)
+        is_own = item.citizen_id == current_user.id
+        # Same-citizen duplicates use the same high-confidence threshold as the
+        # authoritative submission guard. Other citizens' reports remain support suggestions.
         if score >= 58:
             count = db.query(GrievanceSupporter.id).filter(GrievanceSupporter.grievance_id == item.id).count()
-            matches.append({"id": item.id, "title": item.title, "description": item.description[:500], "location": item.location, "status": item.status, "created_at": item.created_at, "similarity_score": score, "supporter_count": count + 1})
+            matches.append({
+                "id": item.id,
+                "title": item.title,
+                "description": item.description[:500],
+                "location": item.location,
+                "status": item.status,
+                "created_at": item.created_at,
+                "similarity_score": score,
+                "supporter_count": count + 1,
+                "is_own": is_own,
+                "is_duplicate": is_own and score >= 94,
+            })
     matches.sort(key=lambda row: row["similarity_score"], reverse=True)
     return {"matches": matches[:5]}
 
