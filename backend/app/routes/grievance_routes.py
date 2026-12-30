@@ -27,6 +27,7 @@ from app.services.incident_notifications import notify_incident_citizens
 from app.services.human_review_triage import score_human_review_item
 from app.services.automation_outbox import dispatch_automation_event
 from app.services.grievance_email_events import queue_grievance_submission_email_event
+from app.security.untrusted_input import apply_security_policy, assess_citizen_complaint
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
 from app.services.observability import current_trace_context, observe_step, safe_update, trace_grievance_submission
 
@@ -304,6 +305,13 @@ def create_grievance(
         "errors": [],
         "audit_actions": [],
     }
+    # Inspect both fields before any AI call. Preserve the original report; store only
+    # code-only findings in the internal review metadata.
+    state["security_assessment"] = assess_citizen_complaint(
+        state["title"],
+        state["description"],
+    )
+    apply_security_policy(state)
 
     # This check is mandatory even when the citizen manually chooses a category.
     # Out-of-scope and unclear reports must not be stored or sent for admin review.
@@ -370,6 +378,10 @@ def create_grievance(
     if grievance_data.category_code or state.get("errors"):
         state = _run_policy_agent(state)
 
+    # Re-apply after all model and policy steps so generated output cannot clear a
+    # current-input security hold or identity-protection requirement.
+    apply_security_policy(state)
+
     category = None
     category_code = state.get("category_code")
     if category_code:
@@ -406,6 +418,7 @@ def create_grievance(
         "category_match_details": state.get("category_match_details", {}),
         "policy_flags": state.get("policy_flags", []),
         "human_review_reason": state.get("human_review_reason", ""),
+        "security_assessment": state.get("security_assessment", {}),
         "is_multi_department": state.get("is_multi_department"),
         "multi_department_detection_status": state.get("multi_department_detection_status", "unavailable"),
         "multi_department_detection_error": state.get("multi_department_detection_error", ""),

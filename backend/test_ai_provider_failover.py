@@ -109,6 +109,9 @@ class AIProviderFailoverTests(unittest.TestCase):
             self.assertEqual(result["category_code"], "C004")
             self.assertEqual(provider, "gemini")
             self.assertIsNone(fallback_reason)
+            config = gemini_client.return_value.models.generate_content.call_args.kwargs["config"]
+            self.assertIn("untrusted data", config.system_instruction.lower())
+            self.assertIn("server-verified", config.system_instruction.lower())
             groq_client.assert_not_called()
 
     def test_groq_is_used_when_gemini_call_fails(self):
@@ -146,7 +149,9 @@ class AIProviderFailoverTests(unittest.TestCase):
             self.assertEqual(result["category_code"], "C004")
             self.assertEqual(provider, "groq")
             self.assertEqual(fallback_reason, "TimeoutError")
-            groq_client.return_value.chat.completions.create.assert_called_once()
+            groq_call = groq_client.return_value.chat.completions.create.call_args.kwargs
+            self.assertIn("untrusted data", groq_call["messages"][0]["content"].lower())
+            self.assertIn("server-verified", groq_call["messages"][0]["content"].lower())
 
     def test_groq_is_used_when_gemini_output_is_invalid(self):
         with patch.dict(
