@@ -655,11 +655,22 @@ def request_grievance_information(
         str(grievance.priority or "").strip().lower() in {"urgent", "critical"}
         or triage.get("triage_band") in {"P0", "P1"}
     )
-    try:
-        response_deadline_hours = int(os.getenv("CITIZEN_RESPONSE_DEADLINE_HOURS", "72"))
-    except (TypeError, ValueError):
-        response_deadline_hours = 72
-    response_deadline_hours = max(1, min(720, response_deadline_hours))
+    def _bounded_followup_hours(name, default, minimum, maximum):
+        try:
+            value = int(os.getenv(name, str(default)))
+        except (TypeError, ValueError):
+            value = default
+        return max(minimum, min(maximum, value))
+
+    first_reminder_hours = _bounded_followup_hours(
+        "CITIZEN_FIRST_REMINDER_HOURS", 24, 1, 168
+    )
+    second_reminder_hours = _bounded_followup_hours(
+        "CITIZEN_SECOND_REMINDER_HOURS", 48, first_reminder_hours + 1, 336
+    )
+    response_deadline_hours = _bounded_followup_hours(
+        "CITIZEN_RESPONSE_DEADLINE_HOURS", 72, second_reminder_hours + 1, 720
+    )
     _append_review_history(
         grievance,
         system_admin,
@@ -668,7 +679,7 @@ def request_grievance_information(
             "request_note": note,
             "requested_at": now.isoformat(),
             "response_deadline_at": (now + timedelta(hours=response_deadline_hours)).isoformat(),
-            "reminder_intervals_hours": [24, 48],
+            "reminder_intervals_hours": [first_reminder_hours, second_reminder_hours],
             "reminders_sent": [],
             "silence_status": "awaiting_response",
             "human_attention_required": False,
