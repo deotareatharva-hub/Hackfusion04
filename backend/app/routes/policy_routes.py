@@ -108,6 +108,48 @@ async def validate_csv_policy(
     }
 
 
+@router.post("/api/policy/csv/activate")
+async def activate_csv_policy(
+    version: int = Form(...),
+    files: list[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(_require_system_admin),
+):
+    """Revalidate and atomically activate the complete four-file CSV snapshot."""
+    if version not in {2, 3, 4}:
+        raise HTTPException(status_code=422, detail="Only policy versions V2, V3 and V4 are supported.")
+    active = live_policy.active_version(db)
+    if version != active + 1:
+        raise HTTPException(
+            status_code=409,
+            detail=f"V{version} cannot be activated while V{active} is active. Apply V{active + 1} first.",
+        )
+    if len(files) != 4:
+        raise HTTPException(status_code=422, detail="Select exactly four configuration CSV files together.")
+    contents = {}
+    for upload in files:
+        name = Path(upload.filename or "").name
+        if name in contents:
+            raise HTTPException(status_code=422, detail=f"{name} was selected more than once.")
+        raw = await upload.read()
+        if len(raw) > 5 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail=f"{name} exceeds the 5 MB file limit.")
+        contents[name] = raw
+    try:
+        snapshot = validate_policy_csv_files(contents, version)
+        return live_policy.apply_csv_snapshot(db, snapshot, admin.id)
+    except CsvPolicyValidationError as exc:
+        raise HTTPException(status_code=422, detail={
+            "message": "CSV validation failed. The active policy was not changed.",
+            "errors": exc.errors,
+        }) from exc
+    except live_policy.UpdateRejected as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=f"{exc.message} Previous rules (version {live_policy.active_version(db)}) remain active.",
+        ) from exc
+
+
 @router.get("/api/policy/form")
 def complaint_form(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     """Extra questions per category for the complaint form."""

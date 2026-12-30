@@ -80,10 +80,40 @@ def active_version(db) -> int:
 
 
 def load_rules(db) -> dict:
-    """category_code -> {department_code?, sla_days?, fields: [...], version}."""
+    """Return active dynamic fields while retaining support for legacy JSON updates."""
+    updates = applied_updates(db)
+    # A CSV snapshot is a complete replacement, not another incremental JSON layer.
+    snapshot_update = next(
+        (row for row in reversed(updates)
+         if isinstance(row.payload, dict) and row.payload.get("kind") == "csv_policy_snapshot"),
+        None,
+    )
     rules: dict = {}
-    for update in applied_updates(db):
-        for change in update.payload["changes"]:
+    if snapshot_update:
+        fields_by_id = {f["field_id"]: f for f in snapshot_update.payload.get("fields", [])}
+        for item in snapshot_update.payload.get("categories", []):
+            fields = []
+            for field_id in filter(None, item.get("required_fields", "").split("|")):
+                definition = fields_by_id.get(field_id)
+                if definition:
+                    fields.append({
+                        "key": field_id,
+                        "label": definition.get("prompt", field_id),
+                        "required": True,
+                        "type": definition.get("type", "text"),
+                        "constraint": definition.get("constraint", ""),
+                    })
+            rules[item["category_id"].upper()] = {
+                "fields": fields,
+                "version": snapshot_update.version,
+                "evidence_mode": item.get("evidence_mode") or "default",
+                "escalation_hours": item.get("escalation_hours") or "24|12",
+            }
+        return rules
+
+    for update in updates:
+        payload = update.payload if isinstance(update.payload, dict) else {}
+        for change in payload.get("changes", []):
             code = change["category_code"].upper()
             rule = rules.setdefault(code, {"fields": []})
             for name in ("department_code", "sla_days"):
@@ -319,3 +349,159 @@ def apply_update(db, payload, user_id: int | None) -> dict:
                                 payload=payload, error=rejected.message, applied_by_user_id=user_id))
             db.commit()
         raise rejected
+
+
+
+def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
+    """Apply a fully validated CSV policy snapshot as one atomic transaction."""
+    checksum = _checksum(snapshot)
+    version = snapshot.get("version")
+    already = db.query(PolicyUpdate).filter(
+        PolicyUpdate.status == "applied", PolicyUpdate.checksum == checksum
+    ).first()
+    if already:
+        return {"status": "already_applied", "version": already.version,
+                "active_version": active_version(db), "cases": []}
+    try:
+        current = active_version(db)
+        if version != current + 1 or version not in {2, 3, 4}:
+            raise UpdateRejected(f"V{version} cannot be activated while V{current} is active.", 409)
+
+        departments = {d.department_code: d for d in db.query(Department).with_for_update().all()}
+        for item in snapshot["departments"]:
+            code = item["department_id"]
+            department = departments.get(code)
+            if department is None:
+                department = Department(department_code=code, name=item["department_name"])
+                db.add(department)
+                departments[code] = department
+            department.name = item["department_name"]
+            department.description = item.get("service_scope") or None
+            department.jurisdiction_type = item.get("jurisdiction_type") or None
+            department.jurisdiction_mapping = item.get("jurisdiction_mapping") or None
+            department.contact_email_demo = item.get("contact_email_demo") or None
+            department.contact_channel = item.get("contact_channel") or None
+            department.mock_webhook_id = item.get("mock_webhook_id") or None
+            department.is_real_contact = False
+            department.notes = item.get("notes") or None
+            department.is_active = True
+        db.flush()
+
+        department_ids = {d.department_code: d.id for d in departments.values()}
+        categories = {
+            c.category_code.upper(): c
+            for c in db.query(GrievanceCategory).with_for_update().all()
+        }
+        snapshot_codes = set()
+        for item in snapshot["categories"]:
+            code = item["category_id"].upper()
+            snapshot_codes.add(code)
+            department_code = item["responsible_department_id"]
+            category = categories.get(code)
+            if category is None:
+                category = GrievanceCategory(category_code=code, category=item["category"],
+                    subcategory=item["subcategory"], responsible_department_id=department_ids[department_code],
+                    responsible_department=item["responsible_department"], sla_days=int(item["sla_days"]),
+                    default_priority=item["default_priority"])
+                db.add(category)
+                categories[code] = category
+            category.category = item["category"]
+            category.subcategory = item["subcategory"]
+            category.responsible_department_id = department_ids[department_code]
+            category.responsible_department = item["responsible_department"]
+            category.default_assignee = item.get("default_assignee") or None
+            category.sla_days = int(item["sla_days"])
+            category.sensitive = item["sensitive"].lower() == "true"
+            category.identity_hiding = item["identity_hiding"].lower() == "true"
+            category.default_priority = item["default_priority"]
+            category.auto_resolution_allowed = item["auto_resolution_allowed"].lower() == "true"
+            category.policy_note = item.get("policy_note") or None
+        db.flush()
+
+        db.add(PolicyUpdate(version=version, status="applied", checksum=checksum,
+                            payload=snapshot, applied_by_user_id=user_id))
+        db.flush()
+
+        # Re-evaluate every open grievance from its original submission timestamp.
+        cases_out = []
+        cases = db.query(Grievance).filter(
+            Grievance.status.notin_(CLOSED_STATUSES),
+            Grievance.category_code.in_(snapshot_codes),
+        ).with_for_update().all()
+        for case in cases:
+            category = categories[case.category_code.upper()]
+            previous_department_id = case.department_id
+            previous_due_at = case.sla_due_at
+            target_department_id = category.responsible_department_id
+            resolution = db.query(Resolution).filter(Resolution.grievance_id == case.id).first()
+            work_started = bool(resolution and (
+                resolution.citizen_rework_count or resolution.status != "assigned"
+            ))
+            moved = (
+                case.status in REASSIGNABLE_STATUSES and not work_started
+                and case.department_id != target_department_id
+            )
+            if moved:
+                case.department_id = target_department_id
+                case.assigned_officer_id = None
+                case.status = "submitted"
+                if resolution:
+                    db.delete(resolution)
+
+            case.sla_days_snapshot = category.sla_days
+            if case.created_at:
+                case.sla_due_at = _utc(case.created_at) + timedelta(days=category.sla_days)
+            protected = bool(category.sensitive or category.identity_hiding or
+                             not category.auto_resolution_allowed)
+            case.is_sensitive = bool(case.is_sensitive or category.sensitive)
+            case.identity_hiding = bool(case.identity_hiding or category.identity_hiding)
+            case.requires_human_review = bool(case.requires_human_review or protected)
+
+            db.flush()
+            upsert_work_order(db, case, version)
+            rules = load_rules(db)
+            missing = missing_fields(db, case, rules)
+            case.review_history = (list(case.review_history or []) + [{
+                "action": "policy_updated",
+                "occurred_at": datetime.now(timezone.utc).isoformat(),
+                "metadata": {
+                    "policy_version": version,
+                    "previous_department_id": previous_department_id,
+                    "department_id": case.department_id,
+                    "previous_sla_due_at": _utc(previous_due_at).isoformat() if previous_due_at else None,
+                    "sla_due_at": _utc(case.sla_due_at).isoformat() if case.sla_due_at else None,
+                },
+            }])[-100:]
+            message = f"The rules for grievance #{case.id} changed (version {version})."
+            if missing:
+                message += " Please add: " + ", ".join(f["label"] for f in missing) + "."
+            db.add(Notification(user_id=case.citizen_id, grievance_id=case.id, type="status",
+                                title="Grievance rules updated", message=message[:1000]))
+            if moved:
+                for (user_id_for_notice,) in db.query(DepartmentAdmin.user_id).filter(
+                    DepartmentAdmin.department_id == case.department_id
+                ).all():
+                    db.add(Notification(user_id=user_id_for_notice, grievance_id=case.id,
+                        type="assignment", title="Grievance moved to your department",
+                        message=f"Grievance #{case.id} is now handled by your department."))
+            cases_out.append({"grievance_id": case.id, "reassigned": moved,
+                "department_id": case.department_id,
+                "sla_due_at": _utc(case.sla_due_at).isoformat() if case.sla_due_at else None,
+                "missing_questions": [f["label"] for f in missing]})
+
+        db.commit()
+        return {"status": "applied", "version": version, "active_version": version,
+                "counts": {"departments": len(snapshot["departments"]),
+                           "fields": len(snapshot["fields"]),
+                           "categories": len(snapshot["categories"]),
+                           "local_rules": len(snapshot["local_rules"])},
+                "cases": cases_out}
+    except Exception as exc:
+        db.rollback()
+        if isinstance(exc, UpdateRejected):
+            raise
+        if isinstance(exc, IntegrityError):
+            raise UpdateRejected(
+                "Another policy change was saved at the same time. Reload and try again.", 409
+            ) from exc
+        raise
