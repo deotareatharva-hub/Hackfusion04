@@ -2,8 +2,9 @@
 
 ## Implemented backend behaviour
 
-- Citizen-owned drafts are stored in PostgreSQL and can be listed, resumed, updated and deleted.
-- The browser should also persist form data and pending submission payloads in IndexedDB so they survive refreshes and connectivity loss.
+- The browser continuously saves draft fields and attached photo files in IndexedDB so they survive refreshes and connectivity loss on the same device/browser.
+- The explicit **Save draft** action also synchronises the structured draft fields to PostgreSQL, allowing the citizen to resume the report after signing in on another device. Draft photo binaries remain local until the grievance is submitted; they are not copied into server draft JSON.
+- PostgreSQL drafts are citizen-owned and can be listed, resumed, updated and deleted through authenticated endpoints.
 - The grievance create endpoint accepts an `Idempotency-Key`. The database unique constraint maps one citizen/key pair to one grievance. A retry with the same payload returns the original grievance; the same key with different content returns HTTP 409.
 - Existing human-review information requests retain their current workflow. Each new request gets a response deadline, reminder thresholds and audit metadata.
 - The protected follow-up scheduler creates in-app reminders, queues email events through the existing encrypted automation outbox, and marks overdue or urgent unanswered requests for human attention.
@@ -20,6 +21,8 @@ Header:
 `X-GrievSathi-Secret: {{$env.N8N_WEBHOOK_SECRET}}`
 
 This uses the same secret as the existing automation receipt/retry endpoints. The endpoint dispatches due outbox events through the existing n8n integration.
+
+The backend route and outbox event names are wired in code. The recurring Schedule Trigger and the two email-template branches still need to be added to the existing n8n workflow and published before email reminders are actually delivered. In-app reminders and human-attention flags are created when the scheduler endpoint runs.
 
 The email workflow should handle:
 
