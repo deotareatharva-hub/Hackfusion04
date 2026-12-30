@@ -73,7 +73,7 @@ def _unique(rows, key, filename, errors, composite=False):
     for row_no, row in enumerate(rows, start=2):
         value = (row.get(key, ""), row.get("taluka", "")) if composite else row.get(key, "")
         if (not value[0] or (composite and not value[1])):
-            errors.append({"file": filename, "row": row_no + 2,
+            errors.append({"file": filename, "row": row_no,
                            "message": f"{key} and taluka must not be empty." if composite else f"{key} must not be empty."})
         if value in seen:
             errors.append({"file": filename, "row": row_no, "message": f"Duplicate key: {value}."})
