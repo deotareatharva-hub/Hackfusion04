@@ -17,6 +17,7 @@ function AllGrievances() {
                 basePath="/admin/grievances"
                 showDepartment
                 showPriority
+                compactCards
                 emptyMessage="No grievances have been submitted yet."
             />
         </>
