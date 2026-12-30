@@ -20,4 +20,4 @@ from app.models.workflow import AutomationOutbox, GrievanceSupporter, Notificati
 from app.models.grievance_attachment import GrievanceAttachment
 from app.models.sla_risk_alert import SlaRiskAlert
 from app.models.workflow import CommunityPost, CommunityFeedback
-from app.models.task_coordination import GrievanceTask, TaskDependency, TaskTransferHistory, TaskEscalation
+from app.models.task_coordination import GrievanceTask, TaskDependency, TaskParentDependency, TaskTransferHistory, TaskEscalation
