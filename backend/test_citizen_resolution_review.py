@@ -70,7 +70,8 @@ class CitizenResolutionReviewTests(unittest.TestCase):
 
     def test_citizen_can_request_additional_work_and_task_returns_to_assigned_queue(self):
         patches = self.common_patches()
-        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6]:
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], \
+                patch.object(workflow_routes, "escalate_grievance", return_value=None):
             result = workflow_routes.request_resolution_rework(
                 77,
                 workflow_routes.RequestResolutionReworkRequest(
