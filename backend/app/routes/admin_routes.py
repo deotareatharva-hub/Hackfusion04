@@ -23,7 +23,11 @@ from app.models.user import User
 from app.models.user_security import MFARecoveryCode, StaffInvitation, UserMFA
 from app.models.grievance import Grievance
 from app.models.grievance_category import GrievanceCategory
-from app.models.task_coordination import GrievanceTask, TaskDependency
+from app.models.task_coordination import (
+    GrievanceTask,
+    TaskDependency,
+    TaskParentDependency,
+)
 from app.models.audit_log import AuditLog
 from app.models.workflow import Notification
 from app.services.task_coordination import dependency_would_create_cycle
@@ -704,19 +708,26 @@ def _create_approved_department_tasks(
     if len(set(selected_pairs)) != len(selected_pairs):
         raise HTTPException(status_code=422, detail="A dependency can be confirmed only once.")
 
-    # The primary department uses the parent grievance Resolution workflow, not
-    # a GrievanceTask row. A dependency edge involving that department cannot be
-    # represented in task_dependencies. Keep it explicitly unconfirmed instead
-    # of aborting the entire approval/routing transaction.
-    primary_department_dependencies: set[tuple[str, str]] = set()
+    # Secondary tasks can depend on another secondary task, or on the primary
+    # grievance workflow. The reverse direction (the parent workflow waiting on
+    # a secondary task) is not represented by this task-centric model and remains
+    # advisory rather than blocking the primary department's own resolution.
+    parent_dependency_pairs: set[tuple[str, str]] = set()
+    primary_waiting_pairs: set[tuple[str, str]] = set()
     representable_selected_pairs: list[tuple[str, str]] = []
     for waiting_code, prerequisite_code in selected_pairs:
         if (waiting_code, prerequisite_code) not in suggested_pairs:
             raise HTTPException(status_code=422, detail="Only dependencies suggested by the impact analysis can be confirmed.")
         if waiting_code not in impacts_by_code or prerequisite_code not in impacts_by_code:
             raise HTTPException(status_code=422, detail="A confirmed dependency must reference detected departments.")
-        if primary_code in {waiting_code, prerequisite_code}:
-            primary_department_dependencies.add((waiting_code, prerequisite_code))
+        if prerequisite_code == primary_code and waiting_code != primary_code:
+            parent_dependency_pairs.add((waiting_code, prerequisite_code))
+            continue
+        if waiting_code == primary_code:
+            primary_waiting_pairs.add((waiting_code, prerequisite_code))
+            continue
+        if prerequisite_code == primary_code:
+            primary_waiting_pairs.add((waiting_code, prerequisite_code))
             continue
         representable_selected_pairs.append((waiting_code, prerequisite_code))
     selected_pairs = representable_selected_pairs
@@ -842,7 +853,32 @@ def _create_approved_department_tasks(
             "depends_on_department_code": prerequisite_code,
         })
 
-    confirmed_set = set(selected_pairs)
+    for waiting_code, prerequisite_code in parent_dependency_pairs:
+        waiting_task = task_by_code.get(waiting_code)
+        if waiting_task is None:
+            raise HTTPException(
+                status_code=422,
+                detail="A task waiting on the primary department must have an additional department task.",
+            )
+        existing_parent_edge = db.query(TaskParentDependency.id).filter(
+            TaskParentDependency.task_id == waiting_task.id,
+            TaskParentDependency.depends_on_grievance_id == grievance.id,
+        ).first()
+        if existing_parent_edge is None:
+            db.add(TaskParentDependency(
+                task_id=waiting_task.id,
+                depends_on_grievance_id=grievance.id,
+                created_by_user_id=actor.id,
+            ))
+        if grievance.status not in {"awaiting_citizen", "resolved"}:
+            waiting_task.status = "blocked"
+        confirmed_records.append({
+            "task_department_code": waiting_code,
+            "depends_on_department_code": prerequisite_code,
+            "dependency_type": "parent_grievance_workflow",
+        })
+
+    confirmed_set = set(selected_pairs) | parent_dependency_pairs
     unconfirmed = []
     for edge in suggestions:
         if not isinstance(edge, dict):
@@ -854,12 +890,11 @@ def _create_approved_department_tasks(
         if pair in confirmed_set:
             continue
         reason = edge.get("reason") or ""
-        if pair in primary_department_dependencies:
+        if pair in primary_waiting_pairs:
             reason = (
-                "This flow touches the primary department, which is routed through "
-                "the parent grievance workflow and cannot be represented as a "
-                "secondary-task dependency. The additional department task was "
-                "created without this prerequisite."
+                "The primary department is the parent grievance workflow, not a "
+                "secondary task. A prerequisite that makes the parent workflow "
+                "wait for a secondary task remains advisory and is not enforced."
             )
         unconfirmed.append({
             "task_department_code": pair[0],
