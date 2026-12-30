@@ -182,6 +182,43 @@ class TaskDependency(Base):
     )
 
 
+class TaskParentDependency(Base):
+    """A departmental task waits for the primary parent grievance workflow."""
+
+    __tablename__ = "task_parent_dependencies"
+    __table_args__ = (
+        UniqueConstraint(
+            "task_id",
+            "depends_on_grievance_id",
+            name="uq_task_parent_dependencies_pair",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    task_id = Column(
+        Integer,
+        ForeignKey("grievance_tasks.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    depends_on_grievance_id = Column(
+        Integer,
+        ForeignKey("grievances.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_by_user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class TaskTransferHistory(Base):
     """Append-only record of every department-to-department task hand-off."""
 
