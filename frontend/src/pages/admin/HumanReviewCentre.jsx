@@ -313,22 +313,12 @@ function HumanReviewCentre() {
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <div className="flex items-center gap-2">
-                        <ShieldAlert size={21} className="text-sage" />
-                        <h1 className="text-2xl font-bold text-slate-800">Human Review Centre</h1>
-                    </div>
-                    <p className="mt-1 text-sm text-slate-500">Risk-ranked review queue. Safety, SLA pressure, vulnerable impact, related reports and waiting time inform the order.</p>
+                    <h1 className="text-2xl font-bold text-slate-800">Human Review</h1>
+                    <p className="mt-1 text-sm text-slate-500">Check flagged grievances, then approve, reject or ask the citizen for details.</p>
                 </div>
                 <Button variant="secondary" icon={RefreshCw} onClick={load} loading={loading}>Refresh</Button>
-            </div>
-
-            <div className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-900">
-                <ShieldCheck size={21} className="mt-0.5 shrink-0" />
-                <p className="text-sm leading-6">
-                    Only System Admins can access this queue. The triage score is a transparent operational aid, not an AI probability or an automatic approval/rejection. Sensitive cases receive protected handling separately from urgency.
-                </p>
             </div>
 
             {error && <Notice tone="error">{error}</Notice>}
@@ -336,23 +326,20 @@ function HumanReviewCentre() {
 
             <CitizenFollowUpPanel />
 
-            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-                <MetricCard label="Pending review" value={counts.all} detail="All cases in this queue" tone="slate" icon={FileClock} />
-                <MetricCard label="P0 critical" value={counts.critical} detail="Highest attention first" tone="red" icon={Siren} />
-                <MetricCard label="P1 urgent" value={counts.urgent} detail="Same-day review recommended" tone="amber" icon={AlertTriangle} />
-                <MetricCard label="Protected cases" value={counts.sensitive} detail="Restricted information handling" tone="blue" icon={ShieldCheck} />
-                <MetricCard label="SLA at risk" value={counts.sla} detail="Breached or due within 72 hours" tone="amber" icon={Clock3} />
-                <MetricCard label="Review overdue" value={counts.reviewOverdue} detail="Waiting more than 24 hours" tone="red" icon={FileClock} />
+            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <MetricCard label="To review" value={counts.all} tone="slate" />
+                <MetricCard label="Critical / urgent" value={counts.critical + counts.urgent} tone="red" />
+                <MetricCard label="SLA at risk" value={counts.sla} tone="amber" />
+                <MetricCard label="Protected" value={counts.sensitive} tone="blue" />
             </section>
 
             <section className="overflow-hidden rounded-2xl border border-beige bg-white shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-beige/70 p-4">
                     <div>
-                        <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Filter size={16} /> Queue filters</h2>
-                        <p className="mt-1 text-xs text-slate-500">Default order is highest risk first, then nearest SLA deadline and oldest submission.</p>
+                        <h2 className="text-sm font-bold text-slate-900">Find a case</h2>
                     </div>
                     <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                        Sort by
+                        Order
                         <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} className="rounded-lg border border-beige bg-white px-3 py-2 text-xs">
                             <option value="priority">Recommended priority</option>
                             <option value="sla">Nearest SLA deadline</option>
@@ -394,7 +381,7 @@ function HumanReviewCentre() {
                         {items.length > 0 && <button type="button" onClick={() => setFilter("all")} className="mt-3 text-sm font-semibold text-sage">Show all cases</button>}
                     </div>
                 ) : (
-                    <div className="space-y-5 p-4 sm:p-5">
+                    <div className="space-y-3 p-3 sm:p-4">
                         {shown.map((item) => {
                             const evidence = item.ai_review_data || {};
                             const securityAssessment = evidence.security_assessment || {};
@@ -432,7 +419,7 @@ function HumanReviewCentre() {
                                         <div className="min-w-0">
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Grievance #{item.id}</span>
-                                                <span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ring-1 ${band.pill}`}>{band.label}</span>
+                                                <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${band.pill}`}>{item.triage_band || "Normal"}</span>
                                                 {item.sensitivity_level === "protected" && <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-1 text-[10px] font-bold text-violet-800"><ShieldCheck size={12} /> Protected handling</span>}
                                                 {item.sla_state === "breached" && <span className="rounded-full bg-red-100 px-2.5 py-1 text-[10px] font-bold text-red-800">Resolution SLA breached</span>}
                                                 {item.review_overdue && <span className="rounded-full bg-rose-100 px-2.5 py-1 text-[10px] font-bold text-rose-800">Review overdue</span>}
@@ -440,13 +427,7 @@ function HumanReviewCentre() {
                                             <h2 className="mt-2 text-lg font-bold leading-snug text-slate-900">{displayProtectedText(item.title)}</h2>
                                             <p className="mt-1 text-xs text-slate-500">{displayProtectedText(item.location) || "Location not provided"}</p>
                                         </div>
-                                        <div className="flex shrink-0 items-center gap-3 rounded-xl border border-white/80 bg-white/90 px-3 py-2 shadow-sm">
-                                            <div className="text-right">
-                                                <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Triage score</p>
-                                                <p className="text-2xl font-extrabold tabular-nums text-slate-900">{item.triage_score}<span className="text-xs font-semibold text-slate-400">/100</span></p>
-                                            </div>
-                                            <div className={`h-10 w-2 overflow-hidden rounded-full bg-slate-100 ${band.bar}`} />
-                                        </div>
+                                        <span className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-slate-600">Score {item.triage_score ?? "—"}/100</span>
                                     </div>
 
                                     <div className="grid gap-3 border-b border-beige/60 bg-white/70 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4 sm:px-5">
