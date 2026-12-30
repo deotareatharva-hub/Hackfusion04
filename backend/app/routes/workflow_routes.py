@@ -863,6 +863,8 @@ def upload_resolution_photo(
         ResolutionPhoto.resolution_id == resolution.id,
         ResolutionPhoto.photo_type == photo_type,
     ).first()
+    previous_photo_data = photo.file_data if photo is not None else None
+    previous_photo_uploaded_at = photo.uploaded_at if photo is not None else None
     original_name = Path(file.filename or f"{photo_type}.jpg").name
     safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", original_name)[:255] or f"{photo_type}.jpg"
     if photo is None:
@@ -910,6 +912,12 @@ def upload_resolution_photo(
     review_data = dict(grievance.ai_review_data or {})
     stored_photo_metadata = dict(review_data.get("field_verification_photo_metadata") or {})
     prior_metadata = stored_photo_metadata.get(photo_type)
+    if photo is not None and previous_photo_data and not prior_metadata:
+        prior_metadata = build_photo_metadata(
+            previous_photo_data,
+            uploaded_at=previous_photo_uploaded_at,
+        )
+        prior_metadata["photo_id"] = photo.id
     if photo is not None and prior_metadata and prior_metadata.get("fingerprint"):
         prior_sha = (prior_metadata.get("fingerprint") or {}).get("sha256")
         evidence_request_pending = (
