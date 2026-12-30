@@ -190,6 +190,14 @@ function SubmitGrievance() {
         return () => window.removeEventListener("online", handleOnline);
     }, [syncPendingSubmissions]);
 
+    useEffect(() => {
+        if (pendingSubmissions.length === 0) return undefined;
+        const timer = window.setInterval(() => {
+            if (navigator.onLine) syncPendingSubmissions();
+        }, 60000);
+        return () => window.clearInterval(timer);
+    }, [pendingSubmissions.length, syncPendingSubmissions]);
+
     const handleDraftChange = useCallback((data) => {
         if (!user?.id) return;
         window.clearTimeout(draftTimerRef.current);
