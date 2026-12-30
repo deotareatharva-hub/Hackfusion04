@@ -45,10 +45,20 @@ function SubmitGrievance() {
 
     const refreshLocalState = useCallback(async () => {
         if (!user?.id) return;
-        const [drafts, pending] = await Promise.all([
-            listLocalDrafts(user.id),
-            listPendingSubmissions(user.id),
-        ]);
+        let drafts = await listLocalDrafts(user.id);
+        // A synchronous text-only backup protects the latest answers if the tab is
+        // refreshed before an IndexedDB write finishes. Photos remain in IndexedDB.
+        try {
+            const backupKey = "grievsathi-draft-backup-v1:" + user.id;
+            const backup = JSON.parse(localStorage.getItem(backupKey) || "null");
+            if (backup?.data && backup?.id && !drafts.some((item) => item.id === backup.id)) {
+                const recovered = await saveLocalDraft(user.id, backup.data, { id: backup.id });
+                drafts = [recovered, ...drafts];
+            }
+        } catch (error) {
+            console.warn("Could not recover the latest local draft backup:", error);
+        }
+        const pending = await listPendingSubmissions(user.id);
         setSavedDrafts(drafts);
         setPendingSubmissions(pending);
         return { drafts, pending };
@@ -205,6 +215,17 @@ function SubmitGrievance() {
         // Keep the debounce short: the previous 700ms window could be interrupted
         // by a refresh before the first IndexedDB transaction even started.
         const sequence = ++draftSaveSequenceRef.current;
+        const backup = {
+            id: activeDraftRef.current?.id || "draft-" + user.id + "-active",
+            data: { ...data, photos: [] },
+            updatedAt: new Date().toISOString(),
+        };
+        try {
+            // localStorage writes synchronously, covering the refresh-before-IDB race.
+            localStorage.setItem("grievsathi-draft-backup-v1:" + user.id, JSON.stringify(backup));
+        } catch (error) {
+            setDraftMessage("Browser storage is full or blocked. Use Save draft before refreshing.");
+        }
         window.clearTimeout(draftTimerRef.current);
         draftTimerRef.current = window.setTimeout(async () => {
             try {
