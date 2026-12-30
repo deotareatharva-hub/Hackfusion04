@@ -8,6 +8,7 @@ from app.models.grievance_escalation import GrievanceEscalation
 from app.models.role_profiles import DepartmentAdmin, Supervisor
 from app.models.user import User
 from app.models.workflow import Notification
+from app.services.live_policy import load_rules
 
 
 LEVELS = ("duty_officer", "supervisor", "senior_officer", "human_intervention")
@@ -38,7 +39,19 @@ def escalate_grievance(db: Session, grievance: Grievance, trigger_type: str, rea
         return None
     to_level = LEVELS[LEVELS.index(from_level) + 1]
     old_deadline = grievance.sla_due_at
+    # V4 policy may define separate supervisor and senior-officer timers.
+    # Legacy cases and categories without a CSV override keep the environment default.
     hours = max(1, int(os.getenv("GRIEVANCE_ESCALATION_HOURS", "24")))
+    rule = load_rules(db).get(str(grievance.category_code or "").upper(), {})
+    configured = rule.get("escalation_hours")
+    if configured and to_level in {"supervisor", "senior_officer"}:
+        try:
+            values = [int(value) for value in str(configured).split("|")]
+            position = 0 if to_level == "supervisor" else 1
+            if len(values) == 2 and all(1 <= value <= 720 for value in values):
+                hours = values[position]
+        except (TypeError, ValueError):
+            pass
     next_deadline = None if to_level == "human_intervention" else now + timedelta(hours=hours)
     trigger_basis = old_deadline.isoformat() if old_deadline else f"dispute-{getattr(grievance, 'updated_at', now).isoformat()}"
     trigger_key = f"g{grievance.id}:{trigger_type}:{from_level}:{trigger_basis}"
