@@ -129,6 +129,47 @@ class FieldVerificationTests(unittest.TestCase):
         self.assertIn("NO_CLEAR_VISUAL_CHANGE", codes)
         self.assertTrue(report["ai_cannot_prove_completion"])
 
+    def test_reused_photo_after_evidence_request_is_matched_to_same_photo_type_history(self):
+        before_bytes = sample_image("repair")
+        after_bytes = sample_image("after")
+        before = photo_record("before", before_bytes, "2026-12-30T08:00:00+00:00")
+        after = photo_record("after", after_bytes, "2026-12-30T09:00:00+00:00")
+        before_meta = build_photo_metadata(
+            before_bytes,
+            browser_location={"latitude": 20.0, "longitude": 75.0, "accuracy_m": 5},
+            uploaded_at=before.uploaded_at,
+        )
+        after_meta = build_photo_metadata(
+            after_bytes,
+            browser_location={"latitude": 20.0, "longitude": 75.0, "accuracy_m": 5},
+            uploaded_at=after.uploaded_at,
+        )
+        before_meta["exif_captured_at"] = "2026-12-30T08:01:00"
+        after_meta["exif_captured_at"] = "2026-12-30T09:01:00"
+        report = build_field_verification_report(
+            grievance=SimpleNamespace(latitude=20.0, longitude=75.0),
+            resolution=SimpleNamespace(start_at=None),
+            before_photo=before,
+            after_photo=after,
+            source_attachments=[],
+            photo_metadata={"before": before_meta, "after": after_meta},
+            previous_fingerprints=[{
+                "photo_type": "after",
+                "fingerprint": after_meta["fingerprint"],
+            }],
+            visual_assessment={
+                "status": "completed",
+                "visual_change": "visible",
+                "consistency_with_report": "consistent",
+                "photo_clarity": "clear",
+                "what_changed": "A visible change appears in the repair area.",
+                "uncertainties": [],
+            },
+        )
+        codes = {item["code"] for item in report["warnings"]}
+        self.assertIn("POSSIBLE_PRIOR_PHOTO_REUSE", codes)
+        self.assertTrue(report["requires_human_review"])
+
     def test_location_mismatch_is_a_review_signal_not_a_fraud_decision(self):
         before_bytes = sample_image("repair")
         after_bytes = sample_image("after")
