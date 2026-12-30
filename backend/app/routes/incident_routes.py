@@ -12,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.security.untrusted_input import staff_view
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.department import Department
@@ -342,10 +343,10 @@ def list_incidents(
             {
                 "id": g.id,
                 "reference": f"GRV-{g.id:06d}",
-                "title": g.title,
+                "title": staff_view(g, g.title),
                 "status": g.status,
                 "priority": g.priority,
-                "location": g.location,
+                "location": staff_view(g, g.location),
                 "created_at": g.created_at,
                 "assigned_officer_id": g.assigned_officer_id,
                 "is_sensitive": bool(g.is_sensitive or g.identity_hiding),

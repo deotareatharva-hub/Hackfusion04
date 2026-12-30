@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
+from app.security.untrusted_input import staff_view
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.department import Department
@@ -656,12 +657,12 @@ def get_department_resolution_approvals(
     return [
         {
             "id": grievance.id,
-            "title": grievance.title,
-            "description": grievance.description,
+            "title": staff_view(grievance, grievance.title),
+            "description": staff_view(grievance, grievance.description),
             "category_code": grievance.category_code,
             "priority": grievance.priority,
             "status": "awaiting_department",
-            "location": grievance.location,
+            "location": staff_view(grievance, grievance.location),
             "assigned_officer_id": grievance.assigned_officer_id,
             "created_at": grievance.created_at,
             "resolution_status": resolution.status,
@@ -694,12 +695,12 @@ def get_department_resolved_issues(
     return [
         {
             "id": grievance.id,
-            "title": grievance.title,
-            "description": grievance.description,
+            "title": staff_view(grievance, grievance.title),
+            "description": staff_view(grievance, grievance.description),
             "category_code": grievance.category_code,
             "priority": grievance.priority,
             "status": "resolved",
-            "location": grievance.location,
+            "location": staff_view(grievance, grievance.location),
             "assigned_officer_id": grievance.assigned_officer_id,
             "created_at": grievance.created_at,
             "resolution_message": resolution.resolution_message,

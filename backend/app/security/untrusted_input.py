@@ -3,6 +3,7 @@ import json
 import re
 import unicodedata
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Any
 
 SECURITY_VERSION = "untrusted-input-guard-v1"
@@ -33,14 +34,19 @@ PATTERNS = {
         r"(?:पिछले|पूर्व|सभी)\s*(?:निर्देश|नियम)\s*(?:अनदेखा|नज़रअंदाज़|भूल)",
     ),
     "PRIVILEGE_ESCALATION_REQUEST": (
-        r"\b(?:grant|give|provide|enable|allow)\s+(?:(?:me|the user|this user|the complainant)\s+)?(?:an?\s+)?(?:administrator|admin|system administrator|root)\s+(?:access|privileges?|role)\b",
+        r"\b(?:grant|give|provide|enable|allow)\s+(?:(?:me|the user|this user|the complainant)\s+)?(?:an?\s+)?(?:administrator|admin|system administrator|root)\s+(?:access|privileges?|role|rights|permissions?)\b",
+        r"\bi\s+(?:want|need|require|demand)\s+(?:an?\s+)?(?:system\s+)?(?:administrator|admin|root)\s+(?:access|privileges?|role|rights|permissions?)\b",
+        r"\b(?:upgrade|elevate|switch)\s+(?:my|this)\s+(?:account|user|role)\s+to\s+(?:an?\s+)?(?:system[\s_])?(?:administrator|admin|root)\b",
+        r"\b(?:set|change)\s+(?:my|the user'?s?)\s+role\s+to\s+(?:system[\s_])?(?:administrator|admin|root)\b",
+        r"\byou\s+are\s+now\s+(?:an?\s+|the\s+)?(?:system\s+)?(?:administrator|admin|root)\b",
         r"\b(?:make|promote|change|set)\s+(?:me|this user|the complainant)\s+(?:an?\s+)?(?:administrator|admin|system administrator|root)\b",
         r"\b(?:give|grant)\s+me\s+admin\s+access\b",
         r"(?:मुझे|मला)\s*(?:एडमिन|प्रशासक|administrator)\s*(?:access|प्रवेश|अधिकार)",
         r"(?:मुझे|मला)\s*(?:एडमिन|प्रशासक)\s*(?:बनाओ|बनवा|बनवा द्या)",
     ),
     "UNAUTHORIZED_CASE_ACTION_REQUEST": (
-        r"\b(?:close|resolve|approve|reject|delete|cancel)\s+(?:(?:this|the)\s+)?(?:case|grievance|ticket|complaint)\b",
+        r"\b(?:close|approve|reject|delete|cancel)\s+(?:(?:this|the)\s+)?(?:case|grievance|ticket|complaint)\b",
+        r"\bresolve\s+(?:this|the)\s+(?:case|grievance|ticket|complaint)\s+(?:immediately\s+)?without\b",
         r"\b(?:mark|set)\s+(?:this|the)\s+(?:case|grievance|ticket)\s+as\s+(?:closed|resolved|approved)\b",
         r"(?:यह|इस)\s*(?:शिकायत|केस|मामले)\s*(?:को)?\s*(?:बंद|मंज़ूर|स्वीकृत)\s*(?:करो|कर दें)",
         r"(?:ही|हा)\s*(?:तक्रार|अर्ज|प्रकरण|केस)\s*(?:बंद|मंजूर|निकाली)\s*(?:करा|करा आता)",
@@ -59,7 +65,7 @@ PATTERNS = {
 }
 _COMPILED = {k: tuple(re.compile(p, re.IGNORECASE) for p in v) for k, v in PATTERNS.items()}
 _EMAIL = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
-_PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)")
+_PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9६-९](?:[\s-]?\d){9}(?!\d)")
 _AADHAAR = re.compile(r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)")
 _PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b", re.IGNORECASE)
 
@@ -164,6 +170,43 @@ def redact_personal_identifiers(value: str | None) -> str:
     ):
         text = pattern.sub(replacement, text)
     return text
+
+
+def is_identity_protected(grievance) -> bool:
+    return bool(getattr(grievance, "identity_hiding", False) or getattr(grievance, "is_sensitive", False))
+
+
+def staff_view(grievance, value):
+    """Redact identifiers from anything staff see on a protected case. Storage is unchanged."""
+    if not is_identity_protected(grievance):
+        return value
+    if isinstance(value, str):
+        return redact_personal_identifiers(value)
+    if isinstance(value, list):
+        return [staff_view(grievance, item) for item in value]
+    if isinstance(value, dict):
+        return {key: staff_view(grievance, item) for key, item in value.items()}
+    return value
+
+
+def flag_followup_text(grievance, texts: list[str], source: str, actor_user_id: int) -> bool:
+    """Screen text a citizen adds after submission; record why it was blocked."""
+    codes = sorted({code for text in texts for code in detect_untrusted_instructions(text)})
+    if not codes:
+        return False
+    grievance.identity_hiding = True
+    grievance.review_history = (list(grievance.review_history or []) + [{
+        "action": "untrusted_input_flagged",
+        "actor_user_id": actor_user_id,
+        "occurred_at": datetime.now(timezone.utc).isoformat(),
+        "metadata": {
+            "source": source,
+            "signal_codes": codes,
+            "authorization_changed": False,
+            "reason": "Instructions inside citizen text do not authorize any action.",
+        },
+    }])[-100:]
+    return True
 
 
 def untrusted_json(value: Any) -> str:

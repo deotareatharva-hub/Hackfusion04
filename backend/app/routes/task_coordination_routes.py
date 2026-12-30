@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.security.untrusted_input import staff_view
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.audit_log import AuditLog
@@ -425,8 +426,8 @@ def list_multi_department_recommendations(
 
         recommendations.append({
             "grievance_id": grievance.id,
-            "title": grievance.title,
-            "location": grievance.location,
+            "title": staff_view(grievance, grievance.title),
+            "location": staff_view(grievance, grievance.location),
             "status": grievance.status,
             "priority": grievance.priority,
             "category_code": grievance.category_code,

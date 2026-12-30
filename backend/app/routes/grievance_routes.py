@@ -31,7 +31,7 @@ from app.services.incident_notifications import notify_incident_citizens
 from app.services.human_review_triage import score_human_review_item
 from app.services.automation_outbox import dispatch_automation_event
 from app.services.grievance_email_events import queue_grievance_submission_email_event
-from app.security.untrusted_input import apply_security_policy, assess_citizen_complaint
+from app.security.untrusted_input import apply_security_policy, assess_citizen_complaint, flag_followup_text, staff_view
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
 from app.services import live_policy
 from app.services.observability import current_trace_context, observe_step, safe_update, trace_grievance_submission
@@ -580,6 +580,7 @@ def create_grievance(
         db.add(new_grievance)
         db.flush()
         live_policy.save_answers(db, new_grievance.id, extra_answers)
+        flag_followup_text(new_grievance, list(extra_answers.values()), "complaint_form_answers", current_user.id)
         if policy and policy["version"]:
             live_policy.upsert_work_order(db, new_grievance, policy["version"])
         if submission_attempt is not None:
@@ -801,7 +802,8 @@ def create_grievance(
         return new_grievance
     except Exception as exc:
         db.rollback()
-        print("GRIEVANCE DATABASE ERROR:", repr(exc))
+        # Database errors can echo complaint text, so log the type only.
+        logger.error("Grievance database error: %s", type(exc).__name__)
         raise HTTPException(status_code=500, detail="Failed to submit grievance.") from exc
 
 
@@ -836,9 +838,21 @@ def get_grievance_observability_trace(
     }
 
 
+def _for_viewer(grievance: Grievance, user: User):
+    """Staff receive identifier-redacted text for protected cases."""
+    if user.role == "citizen":
+        return grievance
+    response = GrievanceResponse.model_validate(grievance)
+    return response.model_copy(update={
+        name: staff_view(grievance, getattr(response, name))
+        for name in ("title", "description", "location")
+    })
+
+
 @router.get("/", response_model=list[GrievanceResponse])
 def get_grievances(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    return get_visible_grievances(db, current_user).order_by(Grievance.created_at.desc()).all()
+    rows = get_visible_grievances(db, current_user).order_by(Grievance.created_at.desc()).all()
+    return [_for_viewer(row, current_user) for row in rows]
 
 
 @router.get("/{grievance_id}", response_model=GrievanceResponse)
@@ -846,7 +860,7 @@ def get_grievance(grievance_id: int, db: Session = Depends(get_db), current_user
     grievance = get_visible_grievances(db, current_user).filter(Grievance.id == grievance_id).first()
     if not grievance:
         raise HTTPException(status_code=404, detail="Grievance not found.")
-    return grievance
+    return _for_viewer(grievance, current_user)
 
 
 
@@ -952,6 +966,7 @@ def submit_review_information_response(
         "metadata": {"response_length": len(response_text)},
     })
     grievance.review_history = history[-100:]
+    flag_followup_text(grievance, [response_text], "review_response", current_user.id)
     grievance.review_stage = "claimed" if grievance.review_assigned_to_user_id else "queued"
 
     recipients = set()

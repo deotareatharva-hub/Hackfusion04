@@ -13,6 +13,7 @@ from app.models.grievance import Grievance
 from app.models.policy import PolicyUpdate
 from app.models.user import User
 from app.routes.grievance_routes import get_visible_grievances
+from app.security.untrusted_input import flag_followup_text, staff_view
 from app.services import live_policy
 
 router = APIRouter(tags=["Live Policy"])
@@ -87,7 +88,7 @@ def _case_policy(db, case, user) -> dict:
         "policy_version": rule.get("version"),
         "department": department.name if department else None,
         "sla_due_at": case.sla_due_at,
-        "answers": [{"key": k, "label": labels.get(k, k.replace("_", " ").capitalize()), "value": v}
+        "answers": [{"key": k, "label": labels.get(k, k.replace("_", " ").capitalize()), "value": v if is_owner else staff_view(case, v)}
                     for k, v in answers.items()],
         "missing_fields": live_policy.missing_fields(db, case, rules) if is_owner else [],
     }
@@ -115,6 +116,7 @@ def add_case_answers(grievance_id: int, data: AnswersRequest, db: Session = Depe
     if new_answers:
         try:
             live_policy.save_answers(db, case.id, new_answers)
+            flag_followup_text(case, list(new_answers.values()), "policy_answers", current_user.id)
             db.commit()
         except IntegrityError:
             db.rollback()  # A repeated request already saved the same answer.

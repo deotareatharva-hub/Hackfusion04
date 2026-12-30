@@ -10,6 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
+from app.security.untrusted_input import staff_view
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.department import Department
@@ -475,21 +476,21 @@ def list_grievance_review_queue(
         result.append({
             "id": item.id,
             "citizen_id": item.citizen_id,
-            "title": item.title,
-            "description": item.description,
-            "location": item.location,
+            "title": staff_view(item, item.title),
+            "description": staff_view(item, item.description),
+            "location": staff_view(item, item.location),
             "category_code": item.category_code,
             "priority": item.priority,
             "is_sensitive": item.is_sensitive,
             "identity_hiding": item.identity_hiding,
             "requires_human_review": item.requires_human_review,
-            "ai_review_data": item.ai_review_data or {},
+            "ai_review_data": staff_view(item, item.ai_review_data or {}),
             "created_at": item.created_at,
             "review_assigned_to_user_id": item.review_assigned_to_user_id,
             "review_assigned_to_name": reviewer_names.get(item.review_assigned_to_user_id),
             "review_assigned_at": item.review_assigned_at,
             "review_stage": item.review_stage or "queued",
-            "review_history": (item.review_history or [])[-10:],
+            "review_history": staff_view(item, (item.review_history or [])[-10:]),
             **triage,
         })
 

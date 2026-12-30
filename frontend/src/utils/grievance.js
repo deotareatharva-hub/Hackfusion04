@@ -16,7 +16,7 @@ export function enrichGrievance(grievance, categoryMap) {
         departmentId: grievance.department_id ?? category?.responsible_department_id ?? null,
         defaultAssignee: category?.default_assignee || null,
         slaDays: grievance.sla_days_snapshot ?? category?.sla_days ?? null,
-        identityHiding: Boolean(category?.identity_hiding),
+        identityHiding: Boolean(grievance.identity_hiding || category?.identity_hiding),
         policyNote: category?.policy_note || "",
     };
 }
