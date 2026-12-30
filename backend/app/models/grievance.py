@@ -1,7 +1,9 @@
 from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, JSON, Float
 from pgvector.sqlalchemy import Vector
+from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
+from app.models.department import Department  # noqa: F401 - relationship target
 
 
 class Grievance(Base):
@@ -41,6 +43,13 @@ class Grievance(Base):
     review_history = Column(JSON, nullable=False, default=list, server_default="[]")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    department = relationship("Department", viewonly=True)
+
+    @property
+    def department_name(self) -> str | None:
+        """Name of the department that owns this case now (not the category default)."""
+        return self.department.name if self.department else None
 
     @property
     def incident_clustering(self) -> dict | None:

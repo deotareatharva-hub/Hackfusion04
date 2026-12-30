@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "note": "SAMPLE with deliberate errors: unknown department and a zero-day deadline.",
+  "changes": [
+    {"category_code": "C001", "department_code": "D999", "sla_days": 0}
+  ]
+}

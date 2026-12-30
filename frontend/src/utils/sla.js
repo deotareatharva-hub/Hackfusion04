@@ -11,7 +11,9 @@ export function getSlaInfo(grievance) {
         return { available: false, slaDays };
     }
 
-    const due = new Date(new Date(grievance.created_at).getTime() + slaDays * DAY_MS);
+    const due = grievance.sla_due_at
+        ? new Date(grievance.sla_due_at)
+        : new Date(new Date(grievance.created_at).getTime() + slaDays * DAY_MS);
     const resolved = isResolved(grievance.statusKey);
     const end =
         resolved && grievance.updated_at ? new Date(grievance.updated_at) : new Date();

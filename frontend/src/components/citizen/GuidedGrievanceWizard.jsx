@@ -7,6 +7,7 @@ import {
     Volume2, VolumeX, X, Zap,
 } from "lucide-react";
 import api from "../../services/api";
+import { getPolicyForm } from "../../services/policyService";
 import Button from "../common/Button";
 import Notice from "../common/Notice";
 import { getErrorMessage } from "../../utils/errors";
@@ -345,6 +346,8 @@ function GuidedGrievanceWizard({
         impact: "",
         ...(initialDraft?.answers || {})
     }));
+    // Questions added by live schema updates, per category. The landmark is already asked.
+    const [policyForm, setPolicyForm] = useState({});
     const [locationStates, setLocationStates] = useState([]);
     const [locationDistricts, setLocationDistricts] = useState([]);
     const [locationCities, setLocationCities] = useState([]);
@@ -381,6 +384,12 @@ function GuidedGrievanceWizard({
     const galleryRef = useRef(null);
     const cameraRef = useRef(null);
     const photosRef = useRef(photos);
+
+    useEffect(() => {
+        getPolicyForm().then(setPolicyForm).catch(() => {});
+    }, [step]);
+
+    const extraFields = (policyForm[selectedCategoryCode] || []).filter((field) => field.key !== "nearest_landmark");
 
     const languageKey = language.slice(0, 2);
     const c = COPY[languageKey] || COPY.mr;
@@ -609,6 +618,10 @@ function GuidedGrievanceWizard({
         description: descriptionText.slice(0, 10000),
         location: locationText.slice(0, 255),
         category_code: selectedCategoryCode || "",
+        extra_answers: {
+            ...(answers.extra || {}),
+            nearest_landmark: answers.landmark.trim(),
+        },
         urgency: urgency || "medium",
         gpsLocation,
         photos: photos.map((item) => item.file)
@@ -663,6 +676,11 @@ function GuidedGrievanceWizard({
             if (!isValidCivicIssue) return;
         }
         if (step === 4) {
+            const unanswered = extraFields.filter((field) => field.required && !answers.extra?.[field.key]?.trim());
+            if (unanswered.length) {
+                setFormError("Please answer: " + unanswered.map((field) => field.label).join(", "));
+                return;
+            }
             const canContinue = await findSimilar();
             if (!canContinue) return;
         }
@@ -1089,6 +1107,17 @@ function GuidedGrievanceWizard({
                                 {selectedCategoryCode === suggestedCategory.category_code && <span className="inline-flex items-center gap-1 text-xs font-semibold text-sage"><BadgeCheck size={15} /> Selected</span>}
                             </div>
                         )}
+                        {extraFields.map((field) => (
+                            <SectionField key={field.key} label={field.label} required={field.required}>
+                                <input
+                                    aria-label={field.label}
+                                    maxLength={500}
+                                    value={answers.extra?.[field.key] || ""}
+                                    onChange={(event) => updateAnswer("extra", { ...(answers.extra || {}), [field.key]: event.target.value })}
+                                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition hover:border-sage/50 focus:border-sage focus:ring-4 focus:ring-sage/10"
+                                />
+                            </SectionField>
+                        ))}
                         {!suggestedCategory && <p className="rounded-xl bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-600">{c.noSuggestion}</p>}
                         <div className="space-y-3">
                             <p className="text-sm font-semibold text-slate-800">{c.urgency}</p>

@@ -58,6 +58,7 @@ export const NAVIGATION = {
         { name: "Manage Users", to: "/admin/users", icon: Users },
         { name: "Manage Departments", to: "/admin/departments", icon: Building2 },
         { name: "Manage Categories", to: "/admin/categories", icon: Tags },
+        { name: "Live Updates", to: "/admin/live-updates", icon: Clock3 },
         { name: "Analytics & Reports", to: "/admin/analytics", icon: BarChart3 },
         { name: "AI Workflow", to: "/admin/ai", icon: Sparkles },
         { name: "Notifications", to: "/admin/notifications", icon: Bell },

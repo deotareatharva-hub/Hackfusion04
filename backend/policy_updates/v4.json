@@ -1,0 +1,10 @@
+{
+  "version": 4,
+  "note": "SAMPLE: ask how large the pothole is.",
+  "changes": [
+    {
+      "category_code": "C001",
+      "add_fields": [{"key": "pothole_size", "label": "Approximate size of the pothole", "required": true}]
+    }
+  ]
+}

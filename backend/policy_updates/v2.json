@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "note": "SAMPLE: potholes move to Road Inspection, 4 days, ask for nearest landmark.",
+  "departments": [{"department_code": "D021", "name": "Road Inspection Department"}],
+  "changes": [
+    {
+      "category_code": "C001",
+      "department_code": "D021",
+      "sla_days": 4,
+      "add_fields": [{"key": "nearest_landmark", "label": "Nearest landmark", "required": true}]
+    }
+  ]
+}

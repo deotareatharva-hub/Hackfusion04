@@ -12,10 +12,10 @@ export function enrichGrievance(grievance, categoryMap) {
             ? category.category
             : grievance.category_code || "Uncategorized",
         subcategory: category?.subcategory || "",
-        departmentName: category?.responsible_department || "Unassigned",
-        departmentId: category?.responsible_department_id ?? null,
+        departmentName: grievance.department_name || category?.responsible_department || "Unassigned",
+        departmentId: grievance.department_id ?? category?.responsible_department_id ?? null,
         defaultAssignee: category?.default_assignee || null,
-        slaDays: category?.sla_days ?? null,
+        slaDays: grievance.sla_days_snapshot ?? category?.sla_days ?? null,
         identityHiding: Boolean(category?.identity_hiding),
         policyNote: category?.policy_note || "",
     };

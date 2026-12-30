@@ -288,6 +288,7 @@ function SubmitGrievance() {
             longitude: payload.gpsLocation?.longitude ?? null,
             category_code: payload.category_code || null,
             urgency: payload.urgency || "medium",
+            extra_answers: payload.extra_answers || {},
         };
         try {
             const existingQueue = await listPendingSubmissions(user.id);

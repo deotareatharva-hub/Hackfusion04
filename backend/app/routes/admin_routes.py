@@ -30,6 +30,7 @@ from app.models.task_coordination import (
 )
 from app.models.audit_log import AuditLog
 from app.models.workflow import Notification
+from app.services import live_policy
 from app.services.task_coordination import dependency_would_create_cycle
 from app.services.automation_outbox import dispatch_automation_event, queue_automation_event
 from app.services.grievance_email_events import queue_grievance_status_email_event
@@ -1066,11 +1067,12 @@ def review_grievance(
                 )
 
             grievance.category_code = category.category_code
-            grievance.department_id = category.responsible_department_id
+            policy = live_policy.effective_policy(db, category)
+            grievance.department_id = policy["department_id"]
             # Start the official resolution SLA from the original submission timestamp.
             sla_start = grievance.created_at or datetime.now(timezone.utc)
-            grievance.sla_days_snapshot = int(category.sla_days)
-            grievance.sla_due_at = sla_start + timedelta(days=int(category.sla_days))
+            grievance.sla_days_snapshot = policy["sla_days"]
+            grievance.sla_due_at = sla_start + timedelta(days=policy["sla_days"])
             grievance.priority = selected_priority
             if selected_priority == "critical":
                 grievance.priority = "urgent"
@@ -1078,9 +1080,11 @@ def review_grievance(
             grievance.requires_human_review = False
             grievance.is_sensitive = bool(grievance.is_sensitive or category.sensitive)
             grievance.identity_hiding = bool(grievance.identity_hiding or category.identity_hiding)
+            if policy["version"]:
+                live_policy.upsert_work_order(db, grievance, policy["version"])
 
             admins = db.query(DepartmentAdmin.user_id).filter(
-                DepartmentAdmin.department_id == category.responsible_department_id
+                DepartmentAdmin.department_id == policy["department_id"]
             ).all()
             for (admin_user_id,) in admins:
                 db.add(Notification(

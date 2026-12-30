@@ -41,6 +41,7 @@ import ManageCategories from "./pages/admin/ManageCategories";
 import AllGrievances from "./pages/admin/AllGrievances";
 import Analytics from "./pages/admin/Analytics";
 import AIWorkflow from "./pages/admin/AIWorkflow";
+import LiveUpdates from "./pages/admin/LiveUpdates";
 import HumanReviewCentre from "./pages/admin/HumanReviewCentre";
 import DepartmentCoordination from "./pages/admin/DepartmentCoordination";
 
@@ -122,6 +123,7 @@ function App() {
                                     <Route path="/admin/users" element={<ManageUsers />} />
                                     <Route path="/admin/departments" element={<ManageDepartments />} />
                                     <Route path="/admin/categories" element={<ManageCategories />} />
+                                    <Route path="/admin/live-updates" element={<LiveUpdates />} />
                                     <Route path="/admin/analytics" element={<Analytics />} />
                                     <Route path="/admin/ai" element={<AIWorkflow />} />
                                     <Route path="/admin/notifications" element={<Notifications />} />

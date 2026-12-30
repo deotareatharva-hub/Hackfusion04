@@ -1,6 +1,7 @@
+import re
 from datetime import datetime
 from typing import Any
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class GrievanceCreate(BaseModel):
@@ -11,6 +12,15 @@ class GrievanceCreate(BaseModel):
     longitude: float | None = Field(default=None, ge=-180, le=180)
     category_code: str | None = Field(default=None, min_length=2, max_length=20)
     urgency: str | None = Field(default=None, pattern="^(low|medium|high|critical)$")
+    extra_answers: dict[str, str] = Field(default_factory=dict, max_length=10)
+
+    @field_validator("extra_answers")
+    @classmethod
+    def clean_answers(cls, value):
+        cleaned = {k: v.strip() for k, v in value.items() if v.strip()}
+        if any(not re.fullmatch(r"[a-z][a-z0-9_]{1,49}", k) or len(v) > 500 for k, v in cleaned.items()):
+            raise ValueError("Invalid extra answer.")
+        return cleaned
 
 
 class GrievanceResponse(BaseModel):
@@ -34,3 +44,4 @@ class GrievanceResponse(BaseModel):
     sla_due_at: datetime | None = None
     sla_days_snapshot: int | None = None
     incident_clustering: dict[str, Any] | None = None
+    department_name: str | None = None

@@ -33,6 +33,7 @@ from app.services.automation_outbox import dispatch_automation_event
 from app.services.grievance_email_events import queue_grievance_submission_email_event
 from app.security.untrusted_input import apply_security_policy, assess_citizen_complaint
 from app.schemas.grievance import GrievanceCreate, GrievanceResponse
+from app.services import live_policy
 from app.services.observability import current_trace_context, observe_step, safe_update, trace_grievance_submission
 
 
@@ -337,6 +338,9 @@ def create_grievance(
             "category_code": grievance_data.category_code,
             "urgency": grievance_data.urgency,
         }
+        # Added only when present so earlier queued retries keep the same hash.
+        if getattr(grievance_data, "extra_answers", None):
+            fingerprint_payload["extra_answers"] = grievance_data.extra_answers
         payload_hash = hashlib.sha256(
             json.dumps(
                 fingerprint_payload,
@@ -400,6 +404,8 @@ def create_grievance(
                 detail="This submission is already being processed. Retry using the same key.",
             )
 
+    extra_answers = getattr(grievance_data, "extra_answers", None) or {}
+
     state = {
         "citizen_id": current_user.id,
         "title": grievance_data.title.strip(),
@@ -448,6 +454,13 @@ def create_grievance(
         ).first()
         if not selected_category:
             raise HTTPException(status_code=422, detail="Please select a valid grievance category.")
+        missing = [
+            field["label"]
+            for field in live_policy.effective_policy(db, selected_category)["fields"]
+            if field.get("required", True) and field["key"] not in extra_answers
+        ]
+        if missing:
+            raise HTTPException(status_code=422, detail="Please answer: " + ", ".join(missing) + ".")
         state["category_code"] = selected_category.category_code
         state["ai_category"] = f"{selected_category.category} / {selected_category.subcategory}"
         state["confidence"] = 1.0
@@ -540,7 +553,9 @@ def create_grievance(
         "audit_actions": state.get("audit_actions", []),
     }
     submitted_at = datetime.now(timezone.utc)
-    sla_days_snapshot = int(category.sla_days) if category else None
+    # Live rules: new complaints follow the latest applied update immediately.
+    policy = live_policy.effective_policy(db, category) if category else None
+    sla_days_snapshot = policy["sla_days"] if policy else None
     new_grievance = Grievance(
         citizen_id=current_user.id,
         title=grievance_data.title.strip(),
@@ -553,7 +568,7 @@ def create_grievance(
         created_at=submitted_at,
         sla_days_snapshot=sla_days_snapshot,
         sla_due_at=(submitted_at + timedelta(days=sla_days_snapshot)) if sla_days_snapshot else None,
-        department_id=category.responsible_department_id if category and not requires_review else None,
+        department_id=policy["department_id"] if policy and not requires_review else None,
         is_sensitive=bool(state.get("is_sensitive", False)),
         requires_human_review=requires_review,
         identity_hiding=bool(state.get("identity_hiding", False)),
@@ -564,6 +579,9 @@ def create_grievance(
     try:
         db.add(new_grievance)
         db.flush()
+        live_policy.save_answers(db, new_grievance.id, extra_answers)
+        if policy and policy["version"]:
+            live_policy.upsert_work_order(db, new_grievance, policy["version"])
         if submission_attempt is not None:
             submission_attempt.grievance_id = new_grievance.id
             submission_attempt.completed_at = datetime.now(timezone.utc)
@@ -659,7 +677,7 @@ def create_grievance(
                 ))
         else:
             admins = db.query(DepartmentAdmin.user_id).filter(
-                DepartmentAdmin.department_id == category.responsible_department_id
+                DepartmentAdmin.department_id == policy["department_id"]
             ).all()
             for (admin_user_id,) in admins:
                 db.add(Notification(

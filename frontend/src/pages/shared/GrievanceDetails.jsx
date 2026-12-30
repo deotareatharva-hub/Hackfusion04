@@ -6,6 +6,7 @@ import { LoadingState } from "../../components/common/Loading";
 import { EmptyState, ErrorState } from "../../components/common/States";
 import GrievanceDetailView from "../../components/grievance/GrievanceDetailView";
 import CitizenGrievanceDetailView from "../../components/grievance/CitizenGrievanceDetailView";
+import PolicyPanel from "../../components/grievance/PolicyPanel";
 import ResolutionReviewPanel from "../../components/grievance/ResolutionReviewPanel";
 import { useAuth } from "../../context/AuthContext";
 import useGrievance from "../../hooks/useGrievance";
@@ -53,6 +54,7 @@ function GrievanceDetails() {
         return (
             <>
                 {backButton}
+                <div className="mb-6"><PolicyPanel grievanceId={id} /></div>
                 <CitizenGrievanceDetailView grievance={displayGrievance} />
                 <div className="mt-6">
                     <ResolutionReviewPanel grievanceId={id} role="citizen" onConfirmed={() => setResolutionConfirmed(true)} />
@@ -64,6 +66,7 @@ function GrievanceDetails() {
     return (
         <>
             {backButton}
+            <div className="mb-6"><PolicyPanel grievanceId={id} /></div>
             <GrievanceDetailView grievance={displayGrievance} role={user.role} actions={actions} />
             {user.role === "department_admin" && (
                 <div className="mt-6">
