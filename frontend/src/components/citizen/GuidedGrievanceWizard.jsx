@@ -375,6 +375,7 @@ function GuidedGrievanceWizard({
     const [matches, setMatches] = useState([]);
     const [checkingMatches, setCheckingMatches] = useState(false);
     const [matchMessage, setMatchMessage] = useState("");
+    const [duplicateBlocked, setDuplicateBlocked] = useState(false);
     const [supportingId, setSupportingId] = useState(null);
     const recognitionRef = useRef(null);
     const galleryRef = useRef(null);
@@ -661,6 +662,10 @@ function GuidedGrievanceWizard({
             const isValidCivicIssue = await checkCivicScope();
             if (!isValidCivicIssue) return;
         }
+        if (step === 4) {
+            const canContinue = await findSimilar();
+            if (!canContinue) return;
+        }
         if (step < 5) setStep((current) => current + 1);
     };
 
@@ -717,6 +722,7 @@ function GuidedGrievanceWizard({
         setCheckingMatches(true);
         setMatchMessage("");
         setMatches([]);
+        setDuplicateBlocked(false);
         try {
             const payload = getPayload();
             const response = await api.post("/api/grievances/similar", {
@@ -726,9 +732,26 @@ function GuidedGrievanceWizard({
             });
             const found = response.data.matches || [];
             setMatches(found);
+            const duplicate = found.find((match) => match.is_duplicate);
+            if (duplicate) {
+                setDuplicateBlocked(true);
+                setMatchMessage(
+                    (languageKey === "mr"
+                        ? "ही तक्रार तुम्ही आधीच नोंदवली आहे. कृपया नवीन तक्रार करण्याऐवजी विद्यमान तक्रार क्रमांक "
+                        : languageKey === "hi"
+                            ? "आपने यह शिकायत पहले ही दर्ज की है। कृपया दोबारा जमा करने के बजाय मौजूदा शिकायत संख्या "
+                            : "You have already submitted this grievance. Please track existing grievance #")
+                    + duplicate.id
+                    + (languageKey === "mr" ? " तपासा." : languageKey === "hi" ? " देखें।" : " instead of submitting it again.")
+                );
+                return false;
+            }
             if (!found.length) setMatchMessage(c.noMatches);
+            return true;
         } catch (error) {
             setMatchMessage(getErrorMessage(error));
+            // The server still performs an authoritative duplicate check at submission.
+            return true;
         } finally {
             setCheckingMatches(false);
         }
@@ -1152,7 +1175,13 @@ function GuidedGrievanceWizard({
                                                 <span className="rounded-full bg-sage-light/20 px-2 py-1 text-[10px] font-bold text-sage">{match.similarity_score}%</span>
                                             </div>
                                             <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{match.description}</p>
-                                            <Button size="sm" variant="soft" className="mt-3" loading={supportingId === match.id} disabled={!!supportingId} onClick={() => supportExisting(match)}>{c.support}</Button>
+                                            {match.is_own ? (
+                                                <p className="mt-3 text-xs font-semibold text-amber-700">
+                                                    {languageKey === "mr" ? "ही तुमची आधीची तक्रार आहे." : languageKey === "hi" ? "यह आपकी पहले से दर्ज शिकायत है।" : "You have already reported this issue."}
+                                                </p>
+                                            ) : (
+                                                <Button size="sm" variant="soft" className="mt-3" loading={supportingId === match.id} disabled={!!supportingId} onClick={() => supportExisting(match)}>{c.support}</Button>
+                                            )}
                                         </div>
                                     ))}
                                 </div>
@@ -1194,7 +1223,7 @@ function GuidedGrievanceWizard({
                         {step === 3 ? c.checkNext : c.next}
                     </Button>
                 ) : (
-                    <Button type="button" icon={ShieldCheck} loading={submitting} disabled={submitting} onClick={submit}>
+                    <Button type="button" icon={ShieldCheck} loading={submitting} disabled={submitting || duplicateBlocked} onClick={submit}>
                         {submitting ? c.submitting : c.submit}
                     </Button>
                 )}
