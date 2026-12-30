@@ -1,6 +1,7 @@
 import unittest
 
 from app.services.policy_csv import CsvPolicyValidationError, validate_policy_csv_files
+from app.services.live_policy import _local_rule_for_case
 
 
 def csv_bytes(header, rows):
@@ -29,6 +30,25 @@ def valid_files():
 
 
 class PolicyCsvValidationTests(unittest.TestCase):
+
+    def test_local_rule_matches_taluka_inside_full_citizen_address(self):
+        snapshot = {"local_rules": [
+            {"category_id": "C001", "taluka": "Nanded", "department_id": "D002",
+             "sla_days": "3", "require_review": "True"}
+        ]}
+        match = _local_rule_for_case(
+            snapshot, "C001", "Maharashtra, Nanded, Nanded, Nanded, Shivaji Nagar, Bus Stand"
+        )
+        self.assertIsNotNone(match)
+        self.assertEqual(match["department_id"], "D002")
+
+    def test_local_rule_does_not_match_partial_taluka_name(self):
+        snapshot = {"local_rules": [
+            {"category_id": "C001", "taluka": "Nanded", "department_id": "D002",
+             "sla_days": "3", "require_review": "True"}
+        ]}
+        self.assertIsNone(_local_rule_for_case(snapshot, "C001", "Maharashtra, Nanded Road, Ward 4"))
+
     def test_valid_four_file_snapshot_is_normalized(self):
         snapshot = validate_policy_csv_files(valid_files(), 2)
         self.assertEqual(snapshot["kind"], "csv_policy_snapshot")

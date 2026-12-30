@@ -184,6 +184,27 @@ def _checksum(payload) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _normalise_location_part(value: str) -> str:
+    """Normalise a selected LGD location name for safe exact taluka matching."""
+    return " ".join(str(value or "").casefold().strip().split())
+
+
+def _local_rule_for_case(snapshot: dict, category_code: str, location: str | None):
+    """Match a local rule against one comma-separated component of the stored address.
+
+    The citizen wizard stores state, district, optional city, taluka, area and
+    landmark in that order. Matching an individual component avoids requiring
+    the entire address to equal the taluka name.
+    """
+    parts = {_normalise_location_part(part) for part in str(location or "").split(",")}
+    code = str(category_code or "").upper()
+    for item in snapshot.get("local_rules", []):
+        taluka = _normalise_location_part(item.get("taluka"))
+        if item.get("category_id", "").upper() == code and taluka and taluka in parts:
+            return item
+    return None
+
+
 def _validate(db, payload) -> UpdateSpec:
     try:
         spec = UpdateSpec.model_validate(payload)
@@ -423,10 +444,6 @@ def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
         db.flush()
 
         # Re-evaluate every open grievance from its original submission timestamp.
-        local_rules = {
-            (item["category_id"].upper(), item["taluka"].strip().casefold()): item
-            for item in snapshot.get("local_rules", [])
-        }
         cases_out = []
         cases = db.query(Grievance).filter(
             Grievance.status.notin_(CLOSED_STATUSES),
@@ -434,7 +451,7 @@ def apply_csv_snapshot(db, snapshot: dict, user_id: int | None) -> dict:
         ).with_for_update().all()
         for case in cases:
             category = categories[case.category_code.upper()]
-            local = local_rules.get((case.category_code.upper(), (case.location or "").strip().casefold()))
+            local = _local_rule_for_case(snapshot, case.category_code, case.location)
             previous_department_id = case.department_id
             previous_due_at = case.sla_due_at
             target_department_id = (
