@@ -148,6 +148,27 @@ class LivePolicyTests(unittest.TestCase):
         self.assertEqual(self.db.query(GrievanceWorkOrder).count(), 1)
         self.assertEqual(len(self.case.review_history), 1)
 
+    def test_csv_escalation_hours_apply_to_supervisor_and_senior_levels(self):
+        self.case.status = "in_progress"
+        self.db.commit()
+        live_policy.apply_csv_snapshot(self.db, self.csv_snapshot(), None)
+        # Replace the snapshot timer with the V4-style two-stage policy.
+        snapshot = self.csv_snapshot()
+        snapshot["version"] = 3
+        snapshot["categories"][0]["escalation_hours"] = "6|9"
+        live_policy.apply_csv_snapshot(self.db, snapshot, None)
+        from app.services.grievance_escalation import escalate_grievance
+        now = datetime(2026, 12, 30, 10, 0, tzinfo=timezone.utc)
+        first = escalate_grievance(self.db, self.case, "sla_missed", "First deadline missed", now)
+        self.db.flush()
+        self.assertEqual(first.to_level, "supervisor")
+        self.assertEqual(first.next_deadline, now + timedelta(hours=6))
+        second = escalate_grievance(self.db, self.case, "sla_missed", "Supervisor deadline missed",
+                                    now + timedelta(hours=6))
+        self.db.flush()
+        self.assertEqual(second.to_level, "senior_officer")
+        self.assertEqual(second.next_deadline, now + timedelta(hours=9))
+
     def test_csv_snapshot_out_of_order_does_not_mutate_database(self):
         with self.assertRaises(live_policy.UpdateRejected):
             live_policy.apply_csv_snapshot(self.db, self.csv_snapshot(version=3), None)
