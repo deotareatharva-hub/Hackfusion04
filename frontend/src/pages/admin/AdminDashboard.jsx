@@ -86,7 +86,7 @@ function AdminDashboard() {
                                     <div className="min-w-0">
                                         <p className="truncate text-sm font-semibold text-slate-800">{grievance.title}</p>
                                         <p className="mt-1 text-xs text-slate-500">
-                                            {formatGrievanceId(grievance.id)} · {grievance.departmentName || t("Department not assigned")}
+                                            {formatGrievanceId(grievance.id)} · {grievance.departmentName || t("Unassigned")}
                                         </p>
                                     </div>
                                     <StatusBadge status={grievance.status} />
