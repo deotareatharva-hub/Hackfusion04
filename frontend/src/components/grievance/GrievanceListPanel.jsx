@@ -27,6 +27,7 @@ function GrievanceListPanel({
     toolbarExtra,
     emptyAction,
     emptyMessage = "No grievances to show yet.",
+    compactCards = false,
 }) {
     const navigate = useNavigate();
     const { t } = useLocale();
@@ -137,12 +138,41 @@ function GrievanceListPanel({
                 <EmptyState icon={FileText} title={t("No grievances found")} message={t(emptyMessage)} action={emptyAction} />
             ) : (
                 <>
+                    {compactCards ? (
+                        <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                            {filtered.slice(0, visible).map((g) => (
+                                <button
+                                    key={g.id}
+                                    type="button"
+                                    onClick={() => navigate(`${basePath}/${g.id}`)}
+                                    className="rounded-xl border border-beige bg-white p-4 text-left transition hover:border-sage/60 hover:bg-cream/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                                >
+                                    <div className="flex items-start justify-between gap-2">
+                                        <span className="text-xs font-bold text-sage">{formatGrievanceId(g.id)}</span>
+                                        <StatusBadge status={g.status} />
+                                    </div>
+                                    <p className="mt-2 line-clamp-2 text-sm font-semibold text-slate-800">
+                                        {g.identityHiding ? maskPersonalIdentifiers(g.title) : g.title}
+                                    </p>
+                                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                                        <span>{g.categoryName || "Uncategorised"}</span>
+                                        {showDepartment && g.departmentName && <span>· {g.departmentName}</span>}
+                                    </div>
+                                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-beige/70 pt-3">
+                                        {showPriority ? <PriorityBadge priority={g.priority} /> : <span className="text-xs text-slate-500">{formatDate(g.created_at, "—")}</span>}
+                                        <span className="text-xs font-semibold text-sage">View details →</span>
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    ) : (
                     <DataTable
                         columns={columns}
                         rows={filtered.slice(0, visible)}
                         onRowClick={(g) => navigate(`${basePath}/${g.id}`)}
                         emptyMessage={t("No grievances match your search or filters.")}
                     />
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-beige/70 px-5 py-4 text-xs text-slate-500">
                         <span>
                             {t("Showing")} {Math.min(visible, filtered.length)} {t("of")} {filtered.length}
