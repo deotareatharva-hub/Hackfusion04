@@ -88,6 +88,34 @@ class CitizenResolutionReviewTests(unittest.TestCase):
         self.assertEqual(self.resolution.citizen_rework_requested_by_user_id, self.citizen.id)
         self.assertEqual(self.resolution.citizen_rework_count, 1)
         self.assertIsNone(self.resolution.resolution_message)
+
+    def test_duplicate_dispute_is_rejected_after_first_rework_request(self):
+        patches = self.common_patches()
+        with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], \
+                patch.object(workflow_routes, "escalate_grievance", return_value=None):
+            workflow_routes.request_resolution_rework(
+                77,
+                workflow_routes.RequestResolutionReworkRequest(
+                    reason="The leak is still visible near the school."
+                ),
+                self.db,
+                self.citizen,
+                None,
+            )
+            with self.assertRaises(Exception) as raised:
+                workflow_routes.request_resolution_rework(
+                    77,
+                    workflow_routes.RequestResolutionReworkRequest(
+                        reason="The same dispute was submitted again."
+                    ),
+                    self.db,
+                    self.citizen,
+                    None,
+                )
+        self.assertEqual(getattr(raised.exception, "status_code", None), 409)
+        self.assertEqual(self.resolution.citizen_rework_count, 1)
+        self.db.commit.assert_called_once()
+
         self.assertIsNone(self.resolution.start_at)
         self.assertIsNone(self.resolution.completed_at)
         self.assertIsNone(self.resolution.department_approved_at)
