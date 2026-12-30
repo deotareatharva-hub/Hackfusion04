@@ -1,7 +1,10 @@
+import hashlib
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
+from sqlalchemy.exc import IntegrityError
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -17,6 +20,7 @@ from app.ai.nodes.historical_retriever import historical_retriever
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.grievance import Grievance
+from app.models.citizen_extension import SubmissionAttempt
 from app.models.user import User
 from app.models.role_profiles import DepartmentAdmin, Officer, SystemAdmin
 from app.models.grievance_category import GrievanceCategory
@@ -292,10 +296,92 @@ def create_grievance(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     background_tasks: BackgroundTasks = None,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
-    """Run AI intake; uncertain cases go to the System Admin review queue."""
+    """Run AI intake; uncertain cases go to the System Admin review queue.
+
+    When supplied, Idempotency-Key makes network retries return the original
+    grievance rather than creating a second official reference.
+    """
     if current_user.role != "citizen":
         raise HTTPException(status_code=403, detail="Only citizens can submit grievances.")
+
+    submission_attempt = None
+    if idempotency_key is not None:
+        normalized_key = idempotency_key.strip()
+        if len(normalized_key) < 16 or len(normalized_key) > 128:
+            raise HTTPException(status_code=400, detail="Invalid submission idempotency key.")
+        fingerprint_payload = {
+            "title": grievance_data.title.strip(),
+            "description": grievance_data.description.strip(),
+            "location": grievance_data.location.strip(),
+            "latitude": grievance_data.latitude,
+            "longitude": grievance_data.longitude,
+            "category_code": grievance_data.category_code,
+            "urgency": grievance_data.urgency,
+        }
+        payload_hash = hashlib.sha256(
+            json.dumps(
+                fingerprint_payload,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()
+
+        existing_attempt = db.query(SubmissionAttempt).filter(
+            SubmissionAttempt.citizen_id == current_user.id,
+            SubmissionAttempt.idempotency_key == normalized_key,
+        ).with_for_update().first()
+        if existing_attempt:
+            if existing_attempt.payload_hash != payload_hash:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This submission key was already used with different grievance details.",
+                )
+            if existing_attempt.grievance_id:
+                existing_grievance = db.query(Grievance).filter(
+                    Grievance.id == existing_attempt.grievance_id,
+                    Grievance.citizen_id == current_user.id,
+                ).first()
+                if existing_grievance:
+                    return existing_grievance
+            raise HTTPException(
+                status_code=409,
+                detail="This submission is still being processed. Retry using the same key.",
+            )
+
+        submission_attempt = SubmissionAttempt(
+            citizen_id=current_user.id,
+            idempotency_key=normalized_key,
+            payload_hash=payload_hash,
+        )
+        db.add(submission_attempt)
+        try:
+            # The unique constraint serializes concurrent retries for this key.
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            existing_attempt = db.query(SubmissionAttempt).filter(
+                SubmissionAttempt.citizen_id == current_user.id,
+                SubmissionAttempt.idempotency_key == normalized_key,
+            ).first()
+            if existing_attempt and existing_attempt.payload_hash != payload_hash:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This submission key was already used with different grievance details.",
+                )
+            if existing_attempt and existing_attempt.grievance_id:
+                existing_grievance = db.query(Grievance).filter(
+                    Grievance.id == existing_attempt.grievance_id,
+                    Grievance.citizen_id == current_user.id,
+                ).first()
+                if existing_grievance:
+                    return existing_grievance
+            raise HTTPException(
+                status_code=409,
+                detail="This submission is already being processed. Retry using the same key.",
+            )
 
     state = {
         "citizen_id": current_user.id,
@@ -461,6 +547,9 @@ def create_grievance(
     try:
         db.add(new_grievance)
         db.flush()
+        if submission_attempt is not None:
+            submission_attempt.grievance_id = new_grievance.id
+            submission_attempt.completed_at = datetime.now(timezone.utc)
         incident_result = {"status": "skipped", "reason": "human_review_required"}
         if not requires_review:
             logger.info(
@@ -773,6 +862,10 @@ def get_review_information_request(
         "pending": not bool(response),
         "request_note": metadata.get("request_note"),
         "requested_at": metadata.get("requested_at") or event.get("occurred_at"),
+        "response_deadline_at": metadata.get("response_deadline_at"),
+        "reminder_count": len(metadata.get("reminders_sent", [])) if isinstance(metadata.get("reminders_sent"), list) else 0,
+        "silence_status": metadata.get("silence_status", "awaiting_response" if not response else "responded"),
+        "human_attention_required": bool(metadata.get("human_attention_required", False)),
         "response": response,
         "responded_at": metadata.get("responded_at"),
     }
@@ -810,6 +903,9 @@ def submit_review_information_response(
         "response": response_text,
         "responded_at": now.isoformat(),
         "responded_by_user_id": current_user.id,
+        "silence_status": "responded",
+        "human_attention_required": False,
+        "reminders_cancelled_at": now.isoformat(),
     })
     updated_event["metadata"] = updated_metadata
     history[request_index] = updated_event
