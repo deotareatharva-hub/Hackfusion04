@@ -150,6 +150,11 @@ function SubmitGrievance() {
                     api.delete("/api/grievance-drafts/" + draft.serverDraftId).catch(() => {});
                 }
             }
+            try {
+                const backupKey = "grievsathi-draft-backup-v1:" + user?.id;
+                const backup = JSON.parse(localStorage.getItem(backupKey) || "null");
+                if (backup?.id === entry.draftId) localStorage.removeItem(backupKey);
+            } catch { /* The submitted grievance is already safely recorded. */ }
         }
         await refreshLocalState();
         return {
@@ -294,6 +299,11 @@ function SubmitGrievance() {
 
     const removeDraft = async (draft) => {
         await deleteLocalDraft(draft.id);
+        try {
+            const backupKey = "grievsathi-draft-backup-v1:" + user?.id;
+            const backup = JSON.parse(localStorage.getItem(backupKey) || "null");
+            if (backup?.id === draft.id) localStorage.removeItem(backupKey);
+        } catch { /* Continue with the IndexedDB deletion. */ }
         if (draft.serverDraftId && navigator.onLine) {
             try { await api.delete("/api/grievance-drafts/" + draft.serverDraftId); } catch { /* local deletion still succeeds */ }
         }
