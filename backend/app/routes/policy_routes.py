@@ -198,6 +198,11 @@ def add_case_answers(grievance_id: int, data: AnswersRequest, db: Session = Depe
     case = _visible_case(db, current_user, grievance_id)
     if current_user.id != case.citizen_id:
         raise HTTPException(status_code=403, detail="Only the complainant can add these details.")
+    active_fields = live_policy.load_rules(db).get((case.category_code or "").upper(), {}).get("fields", [])
+    allowed = {field["key"] for field in active_fields}
+    unknown = sorted(set(data.answers) - allowed)
+    if unknown:
+        raise HTTPException(status_code=422, detail="Unknown policy field(s): " + ", ".join(unknown))
     missing = {f["key"] for f in live_policy.missing_fields(db, case)}
     # Only missing details are accepted; saved answers are never overwritten.
     candidate_answers = {k: v for k, v in data.answers.items() if k in missing}
