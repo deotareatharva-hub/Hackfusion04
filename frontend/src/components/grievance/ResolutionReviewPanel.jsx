@@ -337,7 +337,13 @@ function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed, onA
                 </div>
             )}
 
-            {resolution.status === "awaiting_citizen" && role === "citizen" && (
+            {resolution.status === "awaiting_citizen" && role === "citizen" && resolution.required_department_tasks_remaining > 0 && (
+                <Notice tone="info" title="Other departments are still working">
+                    The primary department has approved its repair, but {resolution.required_department_tasks_remaining} required linked department task(s) are not complete yet. You will be able to confirm the overall grievance after all departments finish and their work is approved.
+                </Notice>
+            )}
+
+            {resolution.status === "awaiting_citizen" && role === "citizen" && !(resolution.required_department_tasks_remaining > 0) && (
                 <div className="mt-6 space-y-5 border-t border-beige pt-5">
                     <div>
                         <h3 className="text-base font-bold text-slate-900">Is your problem resolved?</h3>
