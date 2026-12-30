@@ -148,6 +148,25 @@ class LivePolicyTests(unittest.TestCase):
         self.assertEqual(self.case.review_history[0]["index"], 0)
         self.assertEqual(self.case.review_history[-1]["action"], "policy_updated")
 
+    def test_csv_local_override_applies_to_new_case_policy_resolution(self):
+        snapshot = self.csv_snapshot()
+        snapshot["departments"].append({
+            "department_id": "D002", "department_name": "Taluka Road Cell",
+            "service_scope": "Local road work", "jurisdiction_type": "taluka",
+            "jurisdiction_mapping": "Nanded", "contact_email_demo": "",
+            "contact_channel": "email", "mock_webhook_id": "mock-d002",
+            "is_real_contact": "False", "notes": "Synthetic",
+        })
+        snapshot["local_rules"][0]["department_id"] = "D002"
+        live_policy.apply_csv_snapshot(self.db, snapshot, None)
+        policy = live_policy.effective_policy(
+            self.db, self.db.query(GrievanceCategory).filter_by(category_code="C001").one(),
+            "Maharashtra, Nanded, Nanded, Nanded, Shivaji Nagar",
+        )
+        self.assertEqual(policy["department_name"], "Taluka Road Cell")
+        self.assertEqual(policy["sla_days"], 3)
+        self.assertTrue(policy["require_review"])
+
     def test_csv_snapshot_repeat_is_idempotent(self):
         snapshot = self.csv_snapshot()
         live_policy.apply_csv_snapshot(self.db, snapshot, None)
