@@ -312,6 +312,9 @@ def _resolution_payload(
         "citizen_confirmed_at": resolution.citizen_confirmed_at,
         "citizen_confirmed_by_user_id": resolution.citizen_confirmed_by_user_id,
         "field_verification": field_verification if include_field_verification else None,
+        "field_verification_request": (
+            review_data.get("field_verification_request") if include_field_verification else None
+        ),
         "photos": [
             {
                 "id": photo.id,
@@ -905,10 +908,33 @@ def upload_resolution_photo(
     photo_metadata["photo_id"] = photo.id
     review_data = dict(grievance.ai_review_data or {})
     stored_photo_metadata = dict(review_data.get("field_verification_photo_metadata") or {})
+    prior_metadata = stored_photo_metadata.get(photo_type)
+    if photo is not None and prior_metadata and prior_metadata.get("fingerprint"):
+        prior_sha = (prior_metadata.get("fingerprint") or {}).get("sha256")
+        if prior_sha and prior_sha != photo_metadata["fingerprint"]["sha256"]:
+            photo_history = list(review_data.get("field_verification_photo_history") or [])
+            photo_history.append({
+                "photo_type": photo_type,
+                "photo_id": prior_metadata.get("photo_id"),
+                "fingerprint": prior_metadata.get("fingerprint"),
+                "uploaded_at": prior_metadata.get("uploaded_at"),
+                "replaced_at": datetime.now(timezone.utc).isoformat(),
+            })
+            review_data["field_verification_photo_history"] = photo_history[-50:]
     stored_photo_metadata[photo_type] = photo_metadata
     review_data["field_verification_photo_metadata"] = stored_photo_metadata
-    # A replacement photo invalidates the previous assessment so the reviewer
-    # never sees a stale result for a different file.
+    # Preserve the last assessment in a compact audit history when an officer
+    # supplies a replacement photo after the department requests more evidence.
+    prior_assessment = review_data.get("field_verification")
+    if isinstance(prior_assessment, dict):
+        assessment_history = list(review_data.get("field_verification_history") or [])
+        assessment_history.append({
+            "assessed_at": prior_assessment.get("assessed_at"),
+            "status": prior_assessment.get("status"),
+            "warnings": prior_assessment.get("warnings", []),
+            "visual_assessment": prior_assessment.get("visual_assessment", {}),
+        })
+        review_data["field_verification_history"] = assessment_history[-20:]
     review_data.pop("field_verification", None)
     grievance.ai_review_data = review_data
     flag_modified(grievance, "ai_review_data")
@@ -961,6 +987,14 @@ def complete_resolution(
         review_data["field_verification"] = field_verification
         grievance.ai_review_data = review_data
         flag_modified(grievance, "ai_review_data")
+    review_data = dict(grievance.ai_review_data or {})
+    evidence_request = dict(review_data.get("field_verification_request") or {})
+    if evidence_request.get("status") == "requested":
+        evidence_request["status"] = "resubmitted"
+        evidence_request["resubmitted_at"] = datetime.now(timezone.utc).isoformat()
+        review_data["field_verification_request"] = evidence_request
+        grievance.ai_review_data = review_data
+        flag_modified(grievance, "ai_review_data")
     citizen_review_message = (
         f"The officer submitted completion details for grievance #{grievance.id}. "
         "The department will review the proof before asking you to confirm."
@@ -993,6 +1027,87 @@ def complete_resolution(
 
 class DepartmentApprovalRequest(BaseModel):
     review_note: str | None = Field(default=None, max_length=2000)
+
+
+class FieldEvidenceRequest(BaseModel):
+    note: str = Field(min_length=10, max_length=2000)
+
+
+@router.post("/grievances/{grievance_id}/request-field-evidence")
+def request_field_evidence(
+    grievance_id: int,
+    data: FieldEvidenceRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return doubtful completion evidence to the assigned officer for follow-up."""
+    if current_user.role != "department_admin":
+        raise HTTPException(status_code=403, detail="Only the department admin can request additional repair evidence.")
+    department_id = _department_id_for_admin(db, current_user)
+    grievance = _get_grievance(db, grievance_id)
+    if grievance.department_id != department_id:
+        raise HTTPException(status_code=404, detail="Grievance not found in your department.")
+    resolution = _get_resolution(db, grievance_id)
+    if resolution.status != "awaiting_department":
+        raise HTTPException(status_code=409, detail="This resolution is not waiting for department evidence review.")
+    review_data = dict(grievance.ai_review_data or {})
+    assessment = review_data.get("field_verification")
+    if not isinstance(assessment, dict) or not assessment.get("requires_human_review"):
+        raise HTTPException(status_code=409, detail="Additional evidence can be requested from this action only when field verification has unresolved signals.")
+
+    note = data.note.strip()
+    now = datetime.now(timezone.utc)
+    previous_request = dict(review_data.get("field_verification_request") or {})
+    review_data["field_verification_request"] = {
+        "status": "requested",
+        "note": note,
+        "requested_by_user_id": current_user.id,
+        "requested_by_name": current_user.full_name,
+        "requested_at": now.isoformat(),
+        "request_count": int(previous_request.get("request_count") or 0) + 1,
+        "previous_assessment_status": assessment.get("status"),
+        "previous_warning_codes": [
+            item.get("code")
+            for item in assessment.get("warnings", [])
+            if isinstance(item, dict) and item.get("code")
+        ],
+    }
+    grievance.ai_review_data = review_data
+    resolution.status = "in_progress"
+    resolution.completed_at = None
+    resolution.completed_by_user_id = None
+    resolution.department_approved_at = None
+    resolution.department_approved_by_user_id = None
+    resolution.department_review_note = note
+    grievance.status = "in_progress"
+
+    if resolution.assigned_officer_id:
+        _notify(
+            db,
+            resolution.assigned_officer_id,
+            grievance.id,
+            "resolution",
+            "Additional repair evidence requested",
+            (
+                f"Department Admin requested more evidence for grievance #{grievance.id}: "
+                + note
+                + " Open your resolution task, review the request, replace the unclear or mismatched photo, and submit completion again."
+            )[:1000],
+        )
+    _notify_grievance_citizens(
+        db,
+        grievance,
+        "status",
+        "Your repair evidence is being rechecked",
+        f"The department requested additional evidence for grievance #{grievance.id}. The officer will update the proof before the department reviews it again.",
+    )
+    db.commit()
+    db.refresh(resolution)
+    return {
+        "success": True,
+        "message": "Additional evidence requested. The resolution was returned to the assigned officer.",
+        "resolution": _resolution_payload(db, resolution, include_field_verification=True),
+    }
 
 
 @router.post("/grievances/{grievance_id}/approve-resolution")
