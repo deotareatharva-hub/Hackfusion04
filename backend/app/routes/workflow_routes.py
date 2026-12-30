@@ -1051,7 +1051,7 @@ def approve_resolution(
     if email_event is not None and background_tasks is not None:
         background_tasks.add_task(dispatch_automation_event, email_event.event_id)
     db.refresh(resolution)
-    return _resolution_payload(db, resolution)
+    return _resolution_payload(db, resolution, include_field_verification=True)
 
 
 @router.post("/grievances/{grievance_id}/confirm")
