@@ -6,6 +6,7 @@ import Button from "../common/Button";
 import Notice from "../common/Notice";
 import { Textarea } from "../common/FormFields";
 import { getErrorMessage } from "../../utils/errors";
+import FieldVerificationPanel from "./FieldVerificationPanel";
 
 function ProofPhoto({ photo }) {
     const [src, setSrc] = useState("");
@@ -35,6 +36,34 @@ function ProofPhoto({ photo }) {
     );
 }
 
+function SourceProofPhoto({ photo }) {
+    const [src, setSrc] = useState("");
+    const [error, setError] = useState("");
+    useEffect(() => {
+        let active = true;
+        let objectUrl = "";
+        api.get("/api/workflow/attachments/" + photo.id, { responseType: "blob" })
+            .then((response) => {
+                objectUrl = URL.createObjectURL(response.data);
+                if (active) setSrc(objectUrl);
+            })
+            .catch(() => { if (active) setError("Unable to load original complaint photo."); });
+        return () => {
+            active = false;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [photo.id]);
+    return (
+        <figure className="overflow-hidden rounded-2xl border border-blue-100 bg-white">
+            {src ? <img src={src} alt="Original citizen complaint evidence" className="h-52 w-full object-cover" /> :
+                <div className="flex h-52 items-center justify-center bg-cream text-xs text-slate-500">{error || "Loading original photo…"}</div>}
+            <figcaption className="px-3 py-2.5 text-xs font-semibold text-slate-700">
+                Original complaint photo · {photo.file_name}
+            </figcaption>
+        </figure>
+    );
+}
+
 function StarRating({ value, onChange, disabled = false }) {
     return (
         <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Rate the completed work">
@@ -51,6 +80,7 @@ function StarRating({ value, onChange, disabled = false }) {
 
 function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed, onApproved, onReworkRequested }) {
     const [resolution, setResolution] = useState(null);
+    const [sourceAttachments, setSourceAttachments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [feedback, setFeedback] = useState("");
@@ -65,8 +95,15 @@ function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed, onA
         if (showLoading) setLoading(true);
         setError("");
         try {
-            const response = await api.get("/api/workflow/grievances/" + grievanceId + "/resolution");
+            const reviewAttachmentsRequest = role === "department_admin" || role === "officer"
+                ? api.get("/api/workflow/grievances/" + grievanceId + "/attachments").catch(() => ({ data: [] }))
+                : Promise.resolve({ data: [] });
+            const [response, attachmentsResponse] = await Promise.all([
+                api.get("/api/workflow/grievances/" + grievanceId + "/resolution"),
+                reviewAttachmentsRequest,
+            ]);
             setResolution(response.data.resolution);
+            setSourceAttachments(Array.isArray(attachmentsResponse.data) ? attachmentsResponse.data : []);
         } catch (err) {
             setError(getErrorMessage(err));
         } finally {
@@ -128,6 +165,10 @@ function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed, onA
     };
 
     const approve = async () => {
+        if (resolution?.field_verification?.requires_human_review && reviewNote.trim().length < 10) {
+            setError("Field verification needs human review. Add at least 10 characters describing what you inspected or what evidence you checked.");
+            return;
+        }
         setConfirming(true);
         setError("");
         setSuccess("");
@@ -207,6 +248,22 @@ function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed, onA
                             <p className="sm:col-span-2">Completed by: {resolution.completed_by || "Assigned officer"}</p>
                         </div>
                     </div>
+                    {role !== "citizen" && sourceAttachments.length > 0 && (
+                        <div className="mt-5 space-y-3">
+                            <div>
+                                <p className="text-xs font-bold text-slate-800">Original complaint photos</p>
+                                <p className="mt-1 text-xs text-slate-500">Compare the original report evidence with the officer's before/after photos.</p>
+                            </div>
+                            <div className="grid gap-4 md:grid-cols-2">
+                                {sourceAttachments.map((photo) => <SourceProofPhoto key={photo.id} photo={photo} />)}
+                            </div>
+                        </div>
+                    )}
+                    {role !== "citizen" && resolution.field_verification && (
+                        <div className="mt-5">
+                            <FieldVerificationPanel assessment={resolution.field_verification} />
+                        </div>
+                    )}
                     {resolution.photos?.length > 0 ? (
                         <div className="mt-5 grid gap-4 md:grid-cols-2">{resolution.photos.map((photo) => <ProofPhoto key={photo.id} photo={photo} />)}</div>
                     ) : (
@@ -217,8 +274,19 @@ function ResolutionReviewPanel({ grievanceId, role = "citizen", onConfirmed, onA
 
             {resolution.status === "awaiting_department" && role === "department_admin" && (
                 <div className="mt-5 space-y-4 border-t border-beige pt-5">
-                    <Textarea label="Department review note (optional)" rows={3} value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} placeholder="Add a note for the audit record." />
-                    <div className="flex justify-end"><Button icon={CheckCircle2} onClick={approve} loading={confirming}>Approve completion evidence</Button></div>
+                    <Textarea
+                        label={resolution.field_verification?.requires_human_review ? "Human review note (required)" : "Department review note (optional)"}
+                        rows={3}
+                        value={reviewNote}
+                        onChange={(event) => setReviewNote(event.target.value)}
+                        placeholder={resolution.field_verification?.requires_human_review
+                            ? "Describe what you inspected, what matched, and what additional evidence or site check you considered."
+                            : "Add a note for the audit record."}
+                    />
+                    {resolution.field_verification?.requires_human_review && (
+                        <Notice tone="warn">This evidence has unresolved signals. Inspect the original complaint and both work photos. Approval requires a written note of at least 10 characters; the note does not turn the AI assessment into proof.</Notice>
+                    )}
+                    <div className="flex justify-end"><Button icon={CheckCircle2} onClick={approve} loading={confirming} disabled={Boolean(resolution.field_verification?.requires_human_review && reviewNote.trim().length < 10)}>Approve completion evidence</Button></div>
                 </div>
             )}
 
