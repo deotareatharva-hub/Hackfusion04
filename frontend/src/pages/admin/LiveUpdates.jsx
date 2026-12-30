@@ -27,10 +27,6 @@ export default function LiveUpdates() {
     }, []);
 
     const version = Math.min((history.active_version || 1) + 1, 4);
-    const selectedNames = files.map((file) => file.name);
-    const selectionValid = files.length === 4 &&
-        REQUIRED_FILES.every((name) => selectedNames.filter((item) => item === name).length === 1);
-
     const removeFile = (index) => {
         setFiles((current) => current.filter((_, fileIndex) => fileIndex !== index));
         setPreview(null);
@@ -124,7 +120,7 @@ export default function LiveUpdates() {
                 )}
 
                 <div className="mt-4 flex flex-wrap gap-2">
-                    <Button onClick={validate} disabled={busy || !selectionValid || history.active_version >= 4}>
+                    <Button onClick={validate} disabled={busy || files.length === 0 || history.active_version >= 4}>
                         {busy ? "Checking…" : "Validate files"}
                     </Button>
                     <Button variant="secondary" onClick={activate} disabled={busy || !preview}>
@@ -135,7 +131,7 @@ export default function LiveUpdates() {
                 {preview && (
                     <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                         <p className="font-semibold text-emerald-900">Validation successful · V{preview.version}</p>
-                        <p className="mt-1 text-sm text-emerald-800">All four files passed validation. Review the counts, then activate.</p>
+                        <p className="mt-1 text-sm text-emerald-800">The selected configuration files passed validation. Review the counts, then activate.</p>
                         <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                             {Object.entries(preview.counts).map(([label, count]) => (
                                 <div key={label} className="rounded-lg bg-white/80 p-3">
