@@ -37,6 +37,11 @@ function SubmitGrievance() {
     const draftTimerRef = useRef(null);
     const syncInProgressRef = useRef(false);
     const submissionKeyRef = useRef(null);
+    const activeDraftRef = useRef(null);
+
+    useEffect(() => {
+        activeDraftRef.current = activeDraft;
+    }, [activeDraft]);
 
     const refreshLocalState = useCallback(async () => {
         if (!user?.id) return;
@@ -171,6 +176,7 @@ function SubmitGrievance() {
 
     useEffect(() => {
         const handleOnline = () => { syncPendingSubmissions(); };
+        if (navigator.onLine) syncPendingSubmissions();
         window.addEventListener("online", handleOnline);
         return () => window.removeEventListener("online", handleOnline);
     }, [syncPendingSubmissions]);
@@ -180,19 +186,35 @@ function SubmitGrievance() {
         window.clearTimeout(draftTimerRef.current);
         draftTimerRef.current = window.setTimeout(async () => {
             try {
-                const local = await saveLocalDraft(user.id, data, activeDraft || {});
+                let local = await saveLocalDraft(user.id, data, activeDraftRef.current || {});
+                if (navigator.onLine) {
+                    try {
+                        const serverData = { ...data, photos: [] };
+                        const response = local.serverDraftId
+                            ? await api.put("/api/grievance-drafts/" + local.serverDraftId, { data: serverData })
+                            : await api.post("/api/grievance-drafts/", { data: serverData });
+                        local = await saveLocalDraft(user.id, data, {
+                            ...local,
+                            serverDraftId: response.data.id,
+                        });
+                    } catch {
+                        // The IndexedDB copy remains the source for offline recovery.
+                    }
+                }
+                activeDraftRef.current = local;
                 setActiveDraft(local);
                 await refreshLocalState();
             } catch (error) {
                 setDraftMessage("Automatic saving is unavailable in this browser. Use Save draft and keep this page open.");
             }
         }, 700);
-    }, [user?.id, activeDraft, refreshLocalState]);
+    }, [user?.id, refreshLocalState]);
 
     const handleSaveDraft = useCallback(async (data) => {
         if (!user?.id) return;
         try {
-            const local = await saveLocalDraft(user.id, data, activeDraft || {});
+            const local = await saveLocalDraft(user.id, data, activeDraftRef.current || {});
+            activeDraftRef.current = local;
             setActiveDraft(local);
             let saved = local;
             if (navigator.onLine) {
@@ -212,14 +234,16 @@ function SubmitGrievance() {
             } else {
                 setDraftMessage("Draft saved on this device. It will synchronise when you reconnect.");
             }
+            activeDraftRef.current = saved;
             setActiveDraft(saved);
             await refreshLocalState();
         } catch (error) {
             setDraftMessage("Could not save this draft: " + getErrorMessage(error));
         }
-    }, [user?.id, activeDraft, refreshLocalState]);
+    }, [user?.id, refreshLocalState]);
 
     const startNewDraft = () => {
+        activeDraftRef.current = null;
         setActiveDraft(null);
         submissionKeyRef.current = null;
         setDraftMessage("");
@@ -228,6 +252,7 @@ function SubmitGrievance() {
     };
 
     const resumeDraft = (draft) => {
+        activeDraftRef.current = draft;
         setActiveDraft(draft);
         submissionKeyRef.current = null;
         setDraftMessage("");
@@ -241,37 +266,61 @@ function SubmitGrievance() {
             try { await api.delete("/api/grievance-drafts/" + draft.serverDraftId); } catch { /* local deletion still succeeds */ }
         }
         await refreshLocalState();
-        if (activeDraft?.id === draft.id) setActiveDraft(null);
+        if (activeDraftRef.current?.id === draft.id) {
+            activeDraftRef.current = null;
+            setActiveDraft(null);
+        }
     };
 
     const handleSubmit = async (payload) => {
         setSubmitting(true);
         setSubmitError("");
-        const idempotencyKey = submissionKeyRef.current || globalThis.crypto?.randomUUID?.()
-            || ("grievsathi-" + Date.now() + "-" + Math.random().toString(16).slice(2));
-        submissionKeyRef.current = idempotencyKey;
-        const entry = {
-            idempotencyKey,
-            userId: Number(user?.id),
-            draftId: activeDraft?.id || null,
-            createdAt: new Date().toISOString(),
-            payload: {
-                title: payload.title.trim(),
-                description: payload.description.trim(),
-                location: payload.location.trim(),
-                latitude: payload.gpsLocation?.latitude ?? null,
-                longitude: payload.gpsLocation?.longitude ?? null,
-                category_code: payload.category_code || null,
-                urgency: payload.urgency || "medium",
-            },
-            photos: payload.photos || [],
+        const normalizedPayload = {
+            title: payload.title.trim(),
+            description: payload.description.trim(),
+            location: payload.location.trim(),
+            latitude: payload.gpsLocation?.latitude ?? null,
+            longitude: payload.gpsLocation?.longitude ?? null,
+            category_code: payload.category_code || null,
+            urgency: payload.urgency || "medium",
         };
         try {
+            const existingQueue = await listPendingSubmissions(user.id);
+            const existingEntry = existingQueue.find((item) => (
+                (activeDraftRef.current?.id && item.draftId === activeDraftRef.current.id)
+                || (
+                    item.payload?.title === normalizedPayload.title
+                    && item.payload?.description === normalizedPayload.description
+                    && item.payload?.location === normalizedPayload.location
+                )
+            ));
+            const idempotencyKey = existingEntry?.idempotencyKey
+                || submissionKeyRef.current
+                || globalThis.crypto?.randomUUID?.()
+                || ("grievsathi-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+            submissionKeyRef.current = idempotencyKey;
+            const entry = existingEntry || {
+                idempotencyKey,
+                userId: Number(user?.id),
+                draftId: activeDraftRef.current?.id || null,
+                createdAt: new Date().toISOString(),
+                payload: normalizedPayload,
+                photos: payload.photos || [],
+            };
+
             // Persist the exact payload and key before the first network attempt.
-            await savePendingSubmission(entry);
+            if (!existingEntry) {
+                try {
+                    await savePendingSubmission(entry);
+                } catch (storageError) {
+                    setSubmitError("This browser could not safely store the submission for offline retry. Please enable site storage and try again while connected. " + getErrorMessage(storageError));
+                    return;
+                }
+            }
             await refreshLocalState();
             const grievance = await sendQueuedSubmission(entry);
             setSubmitted(grievance);
+            activeDraftRef.current = null;
             setActiveDraft(null);
             submissionKeyRef.current = null;
             setView("success");
@@ -280,8 +329,6 @@ function SubmitGrievance() {
             if (retryableSubmissionError(error)) {
                 setSubmitError("Your submission is safely saved on this device and is waiting for a connection. GrievSathi will retry automatically. Do not create a new submission for the same report.");
             } else {
-                await deletePendingSubmission(idempotencyKey).catch(() => {});
-                await refreshLocalState().catch(() => {});
                 setSubmitError(getErrorMessage(error));
             }
         } finally {
