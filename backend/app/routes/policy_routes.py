@@ -118,12 +118,8 @@ async def activate_csv_policy(
     """Revalidate and atomically activate the complete four-file CSV snapshot."""
     if version not in {2, 3, 4}:
         raise HTTPException(status_code=422, detail="Only policy versions V2, V3 and V4 are supported.")
-    active = live_policy.active_version(db)
-    if version != active + 1:
-        raise HTTPException(
-            status_code=409,
-            detail=f"V{version} cannot be activated while V{active} is active. Apply V{active + 1} first.",
-        )
+    # Check the checksum before sequential-version enforcement in the service.
+    # Re-uploading an already applied snapshot must be idempotent.
     if len(files) != 4:
         raise HTTPException(status_code=422, detail="Select exactly four configuration CSV files together.")
     contents = {}
